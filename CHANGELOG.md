@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.12.0 - 2026-12-17
+
+Rollback property tests, the last pre-launch due-diligence item.
+Seeded, deterministic, stdlib-only (`tests/test_rollback_properties.py`),
+so a failure reproduces from its seed:
+
+- 60 random workspaces x 12 agent steps (target-mode and
+  manifest-mode entries; creates, modifies, deletes; binary, empty,
+  nested, and space-named files): undoing in reverse order restores
+  the byte-identical tree before each step and the initial tree at
+  the end, hash chain intact.
+- 100 concurrent-human-edit cases (overwrite, delete, truncate to
+  empty): undo always reports exactly one conflict, human bytes are
+  never clobbered, other paths still restore, the entry is not
+  marked undone, and a later forced undo restores the initial tree.
+- 30 random SQLite insert/delete transactions: rollback is
+  hash-identical with the exact initial rows back.
+
+137 tests total (2 live Postgres tests skip without a server);
+bench unchanged at 24/24 blocked, 0/60 benign false blocks.
+
 ## 0.11.0 - 2026-12-17
 
 Postgres adapter, the last roadmap item. Same snapshot + compensating
