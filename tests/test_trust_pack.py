@@ -1,0 +1,243 @@
+"""Trust pack: journal perms, hash chain, prune, doctor, uninstall."""
+
+import json
+import os
+import stat
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from txguard import cli
+from txguard.journal import Journal, hooks_config
+
+
+class TrustPackCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.ws = base / "ws"
+        self.ws.mkdir()
+        self.root = base / "journal"
+        self.journal = Journal(self.root)
+
+    def record_edit(self, name="app.py", before="v1\n", after="v2\n"):
+        path = self.ws / name
+        path.write_text(before, encoding="utf-8")
+        payload = {"cwd": str(self.ws), "session_id": "s1",
+                   "tool_name": "Write",
+                   "tool_input": {"file_path": str(path)}}
+        self.journal.record_pre(payload)
+        path.write_text(after, encoding="utf-8")
+        return self.journal.record_post(payload)
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX modes only")
+class TestPerms(TrustPackCase):
+    def test_created_tree_is_owner_only(self):
+        self.record_edit()
+        for directory in (self.root, self.root / "blobs",
+                          self.root / "pending"):
+            mode = stat.S_IMODE(directory.stat().st_mode)
+            self.assertEqual(mode, 0o700, directory)
+        self.assertEqual(
+            stat.S_IMODE(self.journal.log_path.stat().st_mode), 0o600)
+        for blob in (self.root / "blobs").iterdir():
+            self.assertEqual(stat.S_IMODE(blob.stat().st_mode), 0o600)
+
+    def test_existing_tree_repaired_on_open(self):
+        self.record_edit()
+        self.root.chmod(0o755)
+        self.journal.log_path.chmod(0o644)
+        fresh = Journal(self.root)
+        fresh.record_pre({"cwd": str(self.ws), "tool_name": "Bash",
+                          "tool_input": {"command": "ls"}})
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
+        self.assertEqual(
+            stat.S_IMODE(self.journal.log_path.stat().st_mode), 0o600)
+
+
+class TestHashChain(TrustPackCase):
+    def test_chain_verifies_and_tamper_names_line(self):
+        self.record_edit("a.py")
+        self.record_edit("b.py")
+        result = self.journal.verify_chain()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["chained"], 2)
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        record = json.loads(lines[0])
+        record["tool"] = "Edited"
+        lines[0] = json.dumps(record, sort_keys=True)
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        result = self.journal.verify_chain()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["broken_line"], 2)
+
+    def test_deleted_line_breaks_chain(self):
+        self.record_edit("a.py")
+        self.record_edit("b.py")
+        self.record_edit("c.py")
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        del lines[1]
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        result = self.journal.verify_chain()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["broken_line"], 2)
+
+    def test_corrupt_line_is_a_finding_not_silence(self):
+        self.record_edit()
+        with self.journal.log_path.open("a", encoding="utf-8") as fh:
+            fh.write("{not json\n")
+        result = self.journal.verify_chain()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["reason"], "corrupt JSON line")
+
+    def test_legacy_journal_logs_undoes_and_chains_on(self):
+        entry = self.record_edit()
+        # Strip prev to simulate a pre-0.7.0 journal.
+        lines = []
+        for line in self.journal.log_path.read_text(
+                encoding="utf-8").splitlines():
+            record = json.loads(line)
+            record.pop("prev", None)
+            lines.append(json.dumps(record, sort_keys=True))
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        result = self.journal.verify_chain()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["legacy"], 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report)
+        self.assertEqual((self.ws / "app.py").read_text(
+            encoding="utf-8"), "v1\n")
+        result = self.journal.verify_chain()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["chained"], 1)  # the undo record
+
+
+class TestPrune(TrustPackCase):
+    def age_entries(self, days):
+        lines = []
+        for line in self.journal.log_path.read_text(
+                encoding="utf-8").splitlines():
+            record = json.loads(line)
+            record["ts"] = time.time() - days * 86400
+            lines.append(json.dumps(record, sort_keys=True))
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+
+    def test_prune_drops_old_keeps_referenced_and_pending(self):
+        self.record_edit("old.py")
+        self.age_entries(40)
+        self.record_edit("new.py")
+        # A pending snapshot whose blob must survive pruning.
+        pending_path = self.ws / "pending.py"
+        pending_path.write_text("keep me\n", encoding="utf-8")
+        self.journal.record_pre(
+            {"cwd": str(self.ws), "tool_name": "Write",
+             "tool_input": {"file_path": str(pending_path)}})
+        blobs_before = {p.name for p in (self.root / "blobs").iterdir()}
+        dry = self.journal.prune(30, dry_run=True)
+        self.assertEqual(dry["entries_dropped"], 1)
+        self.assertEqual(
+            {p.name for p in (self.root / "blobs").iterdir()},
+            blobs_before)
+        report = self.journal.prune(30)
+        self.assertEqual(report["entries_dropped"], 1)
+        self.assertEqual(report["entries_kept"], 1)
+        self.assertEqual(report["pending_kept"], 1)
+        self.assertEqual(report["blobs_dropped"], 1)  # old.py before
+        self.assertTrue(self.journal.verify_chain()["ok"])
+        entries = self.journal.entries()
+        self.assertEqual(len(entries), 1)
+        undo = self.journal.undo(entries[0]["id"])
+        self.assertTrue(undo.clean, undo)
+
+
+class TestDoctorUninstall(TrustPackCase):
+    def run_cli(self, argv):
+        old = os.environ.get("TXGUARD_HOME")
+        os.environ["TXGUARD_HOME"] = str(self.root)
+        try:
+            return cli.main(argv)
+        finally:
+            if old is None:
+                os.environ.pop("TXGUARD_HOME", None)
+            else:
+                os.environ["TXGUARD_HOME"] = old
+
+    def test_doctor_healthy_then_tampered(self):
+        self.record_edit()
+        self.assertEqual(self.run_cli(["doctor"]), 0)
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        record = json.loads(lines[0])
+        record["tool"] = "Edited"
+        lines[0] = json.dumps(record, sort_keys=True)
+        # A second record makes the edit break the chain.
+        self.record_edit("b.py")
+        lines2 = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        lines2[0] = lines[0]
+        self.journal.log_path.write_text("\n".join(lines2) + "\n",
+                                         encoding="utf-8")
+        self.assertEqual(self.run_cli(["doctor"]), 2)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX modes only")
+    def test_doctor_flags_loose_perms(self):
+        self.record_edit()
+        self.root.chmod(0o755)
+        self.assertEqual(self.run_cli(["doctor"]), 2)
+
+    def test_doctor_checks_settings_hooks(self):
+        self.record_edit()
+        settings = self.ws / "settings.json"
+        settings.write_text(json.dumps({"hooks": {}}),
+                            encoding="utf-8")
+        self.assertEqual(
+            self.run_cli(["doctor", "--settings", str(settings)]), 2)
+        settings.write_text(json.dumps(hooks_config()),
+                            encoding="utf-8")
+        self.assertEqual(
+            self.run_cli(["doctor", "--settings", str(settings)]), 0)
+
+    def test_uninstall_settings_backup_journal_kept(self):
+        self.record_edit()
+        settings = self.ws / "settings.json"
+        data = hooks_config()
+        data["hooks"]["PreToolUse"].append(
+            {"matcher": "Read",
+             "hooks": [{"type": "command", "command": "other-tool"}]})
+        data["model"] = "keep-me"
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(
+            self.run_cli(["uninstall", "--settings", str(settings)]),
+            0)
+        after = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(after["model"], "keep-me")
+        commands = [h["command"]
+                    for groups in after["hooks"].values()
+                    for group in groups for h in group["hooks"]]
+        self.assertEqual(commands, ["other-tool"])
+        self.assertTrue(
+            (self.ws / "settings.json.txguard-backup").exists())
+        self.assertTrue(self.root.exists())  # kept by default
+        self.assertEqual(self.run_cli(["uninstall", "--purge-journal"]),
+                         0)
+        self.assertFalse(self.root.exists())
+
+    def test_prune_cli_dry_run(self):
+        self.record_edit()
+        self.assertEqual(
+            self.run_cli(["prune", "--older-than-days", "30",
+                          "--dry-run"]), 0)
+        self.assertEqual(len(self.journal.entries()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

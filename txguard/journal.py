@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ MAX_MANIFEST_FILES = 5_000
 MAX_MANIFEST_BYTES = 50_000_000
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox"}
 TARGET_KEYS = ("file_path", "notebook_path", "path")
+GENESIS = "0" * 64  # prev value of the first hash-chained record
 
 
 def default_root() -> Path:
@@ -69,11 +71,34 @@ class Journal:
         self.log_path = self.root / "journal.jsonl"
         self.blobs = self.root / "blobs"
         self.pending_dir = self.root / "pending"
+        self._repaired = False
 
     # -- storage -----------------------------------------------------
+    @staticmethod
+    def _chmod(path: Path, mode: int) -> None:
+        if os.name != "posix":
+            return
+        try:
+            if stat.S_IMODE(path.stat().st_mode) != mode:
+                path.chmod(mode)
+        except OSError:
+            pass
+
     def _ensure(self) -> None:
-        self.blobs.mkdir(parents=True, exist_ok=True)
-        self.pending_dir.mkdir(parents=True, exist_ok=True)
+        # Before-image blobs are plaintext file bytes (an edited .env
+        # included), so the tree is owner-only on POSIX: dirs 0700,
+        # files 0600. Existing trees are repaired best-effort on open.
+        for directory in (self.root, self.blobs, self.pending_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+            self._chmod(directory, 0o700)
+        if self.log_path.exists():
+            self._chmod(self.log_path, 0o600)
+        if not self._repaired:  # full child repair once per process
+            self._repaired = True
+            for directory in (self.blobs, self.pending_dir):
+                for child in directory.iterdir():
+                    if child.is_file():
+                        self._chmod(child, 0o600)
 
     def _check_outside(self, workspace: Path) -> None:
         root = self.root.resolve()
@@ -91,26 +116,140 @@ class Journal:
         if not path.exists():
             tmp = self.blobs / f".{digest}.{uuid.uuid4().hex[:8]}.tmp"
             tmp.write_bytes(data)
+            self._chmod(tmp, 0o600)
             tmp.replace(path)
         return digest
 
+    def _last_line_hash(self) -> str:
+        if not self.log_path.exists():
+            return GENESIS
+        last = ""
+        with self.log_path.open(encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    last = line.rstrip("\n")
+        return _sha(last.encode("utf-8")) if last else GENESIS
+
     def _append(self, record: dict) -> None:
         self._ensure()
+        # Hash chain: prev is the SHA-256 of the previous raw line, so
+        # editing or deleting a past entry breaks verification at the
+        # next line. Detectable, not impossible (see docs/TRUST.md).
+        record = dict(record)
+        record["prev"] = self._last_line_hash()
         with self.log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
+        self._chmod(self.log_path, 0o600)
 
-    def records(self) -> list[dict]:
+    def _raw_lines(self) -> list[str]:
         if not self.log_path.exists():
             return []
+        return [line for line in
+                self.log_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()]
+
+    def records(self) -> list[dict]:
         out = []
-        for line in self.log_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line:
-                try:
-                    out.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
+        for line in self._raw_lines():
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue  # verify_chain() reports the corrupt line
         return out
+
+    def verify_chain(self) -> dict:
+        """Check the hash chain; legacy (pre-chain) prefix is allowed."""
+        lines = self._raw_lines()
+        result = {"ok": True, "lines": len(lines), "chained": 0,
+                  "legacy": 0, "broken_line": None, "reason": ""}
+        prev_hash = GENESIS
+        chained_started = False
+        for number, line in enumerate(lines, start=1):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                result.update(ok=False, broken_line=number,
+                              reason="corrupt JSON line")
+                return result
+            prev = record.get("prev") if isinstance(record, dict) else None
+            if prev is None:
+                if chained_started:
+                    result.update(ok=False, broken_line=number,
+                                  reason="record after chain start has "
+                                         "no prev hash")
+                    return result
+                result["legacy"] += 1
+            else:
+                chained_started = True
+                if prev != prev_hash:
+                    result.update(ok=False, broken_line=number,
+                                  reason="prev hash does not match "
+                                         "previous line (edited or "
+                                         "deleted entry?)")
+                    return result
+                result["chained"] += 1
+            prev_hash = _sha(line.encode("utf-8"))
+        return result
+
+    def prune(self, older_than_days: float,
+              dry_run: bool = False) -> dict:
+        """Drop old entries and blobs no surviving record references.
+
+        Pending snapshots are never pruned and their blobs are kept.
+        Surviving records are re-chained from genesis, so the chain
+        still verifies after a prune; that is a user-invoked rewrite,
+        stated in docs/TRUST.md.
+        """
+        cutoff = time.time() - older_than_days * 86400
+        records = self.records()
+        kept = [r for r in records
+                if not isinstance(r.get("ts"), (int, float))
+                or r["ts"] >= cutoff]
+        referenced = set()
+        for record in kept:
+            for change in record.get("changes") or []:
+                if change.get("before_blob"):
+                    referenced.add(change["before_blob"])
+        pending = 0
+        if self.pending_dir.exists():
+            for path in self.pending_dir.glob("*.json"):
+                pending += 1
+                try:
+                    rec = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                for snap in (rec.get("before") or {}).values():
+                    if isinstance(snap, dict) and snap.get("blob"):
+                        referenced.add(snap["blob"])
+        blob_files = ([p for p in self.blobs.iterdir() if p.is_file()]
+                      if self.blobs.exists() else [])
+        dead_blobs = [p for p in blob_files if p.name not in referenced]
+        report = {"entries_dropped": len(records) - len(kept),
+                  "entries_kept": len(kept),
+                  "blobs_dropped": len(dead_blobs),
+                  "blob_bytes_dropped": sum(p.stat().st_size
+                                            for p in dead_blobs),
+                  "pending_kept": pending, "dry_run": dry_run}
+        if dry_run:
+            return report
+        self._ensure()
+        tmp = self.root / f".journal.{uuid.uuid4().hex[:8]}.tmp"
+        prev_hash = GENESIS
+        with tmp.open("w", encoding="utf-8") as fh:
+            for record in kept:
+                record = dict(record)
+                record["prev"] = prev_hash
+                line = json.dumps(record, sort_keys=True)
+                fh.write(line + "\n")
+                prev_hash = _sha(line.encode("utf-8"))
+        self._chmod(tmp, 0o600)
+        tmp.replace(self.log_path)
+        for path in dead_blobs:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return report
 
     # -- snapshots ---------------------------------------------------
     def _snapshot_file(self, path: Path) -> dict:
@@ -201,8 +340,9 @@ class Journal:
             "truncated": truncated,
             "before": before,
         }
-        (self.pending_dir / f"{pending_id}.json").write_text(
-            json.dumps(record), encoding="utf-8")
+        pending_path = self.pending_dir / f"{pending_id}.json"
+        pending_path.write_text(json.dumps(record), encoding="utf-8")
+        self._chmod(pending_path, 0o600)
         return pending_id
 
     def _find_pending(self, payload: dict) -> Optional[dict]:
@@ -355,6 +495,41 @@ class Journal:
             self._append({"type": "undo", "entry": entry["id"],
                           "ts": time.time(), "force": force})
         return report
+
+
+    def stats(self) -> dict:
+        """Read-only journal summary for `txguard doctor`."""
+        blobs = ([p for p in self.blobs.iterdir() if p.is_file()]
+                 if self.blobs.exists() else [])
+        pending = ([p for p in self.pending_dir.glob("*.json")]
+                   if self.pending_dir.exists() else [])
+        oldest = None
+        for path in pending:
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+                ts = rec.get("ts")
+            except (OSError, json.JSONDecodeError):
+                ts = None
+            if isinstance(ts, (int, float)):
+                age = time.time() - ts
+                oldest = age if oldest is None else max(oldest, age)
+        def mode(path: Path) -> Optional[int]:
+            try:
+                return stat.S_IMODE(path.stat().st_mode)
+            except OSError:
+                return None
+        return {
+            "root": str(self.root),
+            "root_exists": self.root.exists(),
+            "root_mode": mode(self.root),
+            "log_mode": mode(self.log_path),
+            "entries": len(self.entries()),
+            "blob_count": len(blobs),
+            "blob_bytes": sum(p.stat().st_size for p in blobs),
+            "pending_count": len(pending),
+            "oldest_pending_age_s": oldest,
+            "chain": self.verify_chain(),
+        }
 
 
 def hooks_config(command: str = "txguard") -> dict:

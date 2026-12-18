@@ -1,0 +1,36 @@
+# Draft release workflow, disabled until the PyPI project exists.
+# To enable: create the txguard project on PyPI, add this repository
+# as a trusted publisher (PyPI project settings -> Publishing), then
+# rename this file to release.yml. Trusted publishing uses OIDC, so
+# no PyPI token is stored in GitHub. Artifact attestations give the
+# built distributions signed build provenance.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write       # PyPI trusted publishing + attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build distributions
+        run: |
+          pip install build
+          python -m build
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: Publish to PyPI (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1

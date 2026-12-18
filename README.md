@@ -2,10 +2,17 @@
 
 **Agents can act. Every action can be undone.**
 
-Transactional containment for AI agents: a deterministic tool firewall,
-dry-run diffs before commit, snapshot rollback verified by hash, and a
-per-task budget kill-switch. Stdlib-only Python, no model calls in the
-enforcement path, no paid APIs.
+A flight recorder for AI agents, with verified undo: every mutating
+tool call is journaled outside the workspace before it happens, so
+`txguard log` shows what your agent did while you slept and
+`txguard undo` restores the before-state, refusing to clobber a file
+that changed again since. Around the recorder sit a deterministic
+tool firewall, dry-run diffs, snapshot rollback verified by hash, and
+a per-task budget kill-switch. Stdlib-only Python, no model calls in
+the enforcement path, no telemetry, no paid APIs. What it does with
+its position in your tool path, stated verifiably:
+[docs/TRUST.md](docs/TRUST.md) · [docs/HOOKS.md](docs/HOOKS.md) ·
+[docs/MCP-PROXY.md](docs/MCP-PROXY.md)
 
 [![CI](https://github.com/aniketatgithub/txguard/actions/workflows/ci.yml/badge.svg)](https://github.com/aniketatgithub/txguard/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -39,7 +46,8 @@ The enforcement code path is the real one. Reproduce with
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
-| Unit tests | 90, CI on Python 3.10 to 3.13 |
+| Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
+| Unit tests | 102, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
 
 ## Install
 
@@ -132,6 +140,9 @@ with a JSON payload on stdin works), then:
 ```bash
 txguard log          # what the agent changed, entry by entry
 txguard undo last    # restore the before-state of the newest entry
+txguard doctor       # journal perms, hash chain, pending, hook wiring
+txguard prune --older-than-days 30   # retention cap for entries + blobs
+txguard uninstall --settings ~/.claude/settings.json  # unwire hooks
 ```
 
 Before a Write/Edit/Bash tool runs, the pre hook snapshots the
@@ -142,11 +153,17 @@ append-only journal outside the workspace
 inside the workspace is refused, so the agent cannot delete its own
 recorder). Raw tool inputs are never stored, since commands and
 contents can carry secrets: entries keep tool name, paths, hashes, and
-the before-image blobs undo needs. Hooks never block the agent; a
-recording failure goes to stderr and the hook exits 0. Undo refuses to
-clobber a file that changed again after the agent touched it, names
-the conflict, and exits 2; `--force` is the explicit override.
-Details and honest limits: [docs/HOOKS.md](docs/HOOKS.md).
+the before-image blobs undo needs. Those blobs are plaintext, so on
+POSIX the journal tree is owner-only (0700 directories, 0600 files,
+repaired on open), and records are hash-chained so editing or
+deleting a past entry is detectable with `txguard doctor`.
+Hooks never block the agent; a recording failure goes to stderr and
+the hook exits 0. Undo refuses to clobber a file that changed again
+after the agent touched it, names the conflict, and exits 2;
+`--force` is the explicit override. Prefer user-level hook settings
+(`~/.claude/settings.json`) over project-level so a workspace rewrite
+cannot quietly unwire the recorder. Details and honest limits:
+[docs/HOOKS.md](docs/HOOKS.md) and [docs/TRUST.md](docs/TRUST.md).
 
 
 ## MCP stdio proxy

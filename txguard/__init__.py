@@ -24,7 +24,7 @@ from .journal import Journal, UndoReport, hooks_config
 from .mcp_proxy import McpProxy
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "AuditEntry",

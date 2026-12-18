@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.7.0 - 2026-12-17
+
+Trust pack: what txguard does with its position in the tool path,
+stated verifiably in docs/TRUST.md, with the gaps behind the claims
+closed.
+
+- Journal tree is owner-only on POSIX: root/blobs/pending created
+  0700, journal/blobs/pending files 0600, existing trees repaired
+  best-effort on open. Before-image blobs are plaintext (an edited
+  .env included); TRUST.md says so plainly.
+- Hash-chained journal records: each record carries the SHA-256 of
+  the previous line. `txguard doctor` (new, read-only) verifies the
+  chain and names the first broken line, checks perms, blob/pending
+  counts, stale pending snapshots, journal-inside-workspace, and
+  hook wiring in a settings file; exit 2 on findings. Pre-0.7.0
+  records verify as a legacy prefix. Corrupt lines are a doctor
+  finding, no longer silently skipped.
+- `txguard prune [--older-than-days N] [--dry-run]`: retention cap
+  dropping old entries and blobs no surviving record or pending
+  snapshot references; pending is never pruned; survivors re-chain.
+- `txguard uninstall [--settings PATH] [--purge-journal]`: removes
+  txguard hook entries from a settings file with a backup; journal
+  kept unless purge is explicit.
+- SECURITY.md known-limits rewritten (encoded-secret staleness
+  removed; limits now match the README). README repositioned
+  flight-recorder-first. CI adds macOS + Windows (Python 3.10 and
+  3.13; Linux keeps the full 3.10-3.13 matrix). Release workflow
+  drafted disabled pending the PyPI project (trusted publishing +
+  artifact attestations, no stored token).
+- 102 unit tests (12 new). Bench unchanged: 24/24 blocked, 0/60
+  benign false blocks.
+
 ## 0.6.0 - 2026-12-17
 
 Shell denylist variants: the substring denylist blocked 13/39

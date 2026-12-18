@@ -4,6 +4,14 @@
   txguard hook pre|post     recorder hook; hook JSON payload on stdin
   txguard log [--session S] [--limit N]
   txguard undo [ID|last] [--force]
+  txguard doctor [--settings PATH]
+                            read-only health check: journal perms,
+                            hash chain, blobs, pending, hook wiring
+  txguard prune [--older-than-days N] [--dry-run]
+                            drop old entries + unreferenced blobs
+  txguard uninstall [--settings PATH] [--purge-journal]
+                            remove hook entries; journal kept unless
+                            --purge-journal is explicit
   txguard hooks-config      Claude Code settings fragment (JSON)
   txguard mcp-proxy [opts] -- <server command...>
                             MCP stdio proxy: pin tool descriptions,
@@ -17,12 +25,15 @@ nothing conflicting is touched unless --force is explicit.
 from __future__ import annotations
 
 import json
+import os
+import platform
+import shutil
 import sys
 import time
 from pathlib import Path
 from typing import Optional
 
-from . import demo
+from . import __version__, demo
 from .journal import Journal, hooks_config
 from .mcp_proxy import main as mcp_proxy_main
 
@@ -112,6 +123,196 @@ def _cmd_undo(args: list[str], journal: Journal) -> int:
     return 0
 
 
+def _settings_hooks(path: Path) -> Optional[dict]:
+    """Which txguard hook phases a settings file wires, or None."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    found = {"pre": False, "post": False}
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict):
+        return found
+    for event, phase in (("PreToolUse", "pre"), ("PostToolUse", "post")):
+        for group in hooks.get(event) or []:
+            for hook in (group.get("hooks") or []) \
+                    if isinstance(group, dict) else []:
+                command = str(hook.get("command", "")) \
+                    if isinstance(hook, dict) else ""
+                if "txguard" in command and f"hook {phase}" in command:
+                    found[phase] = True
+    return found
+
+
+def _cmd_doctor(args: list[str], journal: Journal) -> int:
+    settings = None
+    it = iter(args)
+    for arg in it:
+        if arg == "--settings":
+            settings = next(it, None)
+        else:
+            print(f"unknown doctor argument: {arg}", file=sys.stderr)
+            return 2
+    findings = []
+    stats = journal.stats()
+    print(f"txguard {__version__} on Python {platform.python_version()} "
+          f"({platform.system()})")
+    print(f"journal root: {stats['root']}")
+    root = Path(stats["root"]).resolve()
+    cwd = Path.cwd().resolve()
+    if root == cwd or cwd in root.parents:
+        findings.append("journal root is inside the current workspace; "
+                        "set TXGUARD_HOME outside it")
+    if not stats["root_exists"]:
+        print("journal: not created yet (no hook has run)")
+    else:
+        if os.name == "posix":
+            if stats["root_mode"] not in (None, 0o700):
+                findings.append(
+                    f"journal root mode is {stats['root_mode']:o}, "
+                    "expected 700 (before-images are plaintext)")
+            if stats["log_mode"] not in (None, 0o600):
+                findings.append(
+                    f"journal.jsonl mode is {stats['log_mode']:o}, "
+                    "expected 600")
+        chain = stats["chain"]
+        print(f"entries: {stats['entries']}, blobs: "
+              f"{stats['blob_count']} ({stats['blob_bytes']} bytes), "
+              f"pending: {stats['pending_count']}")
+        if stats["oldest_pending_age_s"] is not None and \
+                stats["oldest_pending_age_s"] > 86400:
+            findings.append(
+                f"oldest pending snapshot is "
+                f"{stats['oldest_pending_age_s'] / 86400:.1f} days old "
+                "(a post hook never ran?)")
+        if chain["ok"]:
+            print(f"hash chain: ok ({chain['chained']} chained, "
+                  f"{chain['legacy']} legacy)")
+        else:
+            findings.append(f"hash chain broken at line "
+                            f"{chain['broken_line']}: {chain['reason']}")
+    if settings:
+        found = _settings_hooks(Path(settings).expanduser())
+        if found is None:
+            findings.append(f"settings file {settings} unreadable or "
+                            "not JSON")
+        elif not all(found.values()):
+            missing = [p for p, ok in found.items() if not ok]
+            findings.append(f"settings {settings} missing txguard "
+                            f"hook(s): {', '.join(missing)} "
+                            "(recorder is not attached)")
+        else:
+            print(f"hooks: pre+post wired in {settings}")
+    else:
+        print("hooks: not checked (pass --settings PATH; user-level "
+              "~/.claude/settings.json is harder for an agent to "
+              "unwire than a project file)")
+    for finding in findings:
+        print(f"finding: {finding}", file=sys.stderr)
+    if findings:
+        return 2
+    print("doctor: healthy")
+    return 0
+
+
+def _cmd_prune(args: list[str], journal: Journal) -> int:
+    days, dry_run = 30.0, False
+    it = iter(args)
+    for arg in it:
+        if arg == "--older-than-days":
+            try:
+                days = float(next(it, ""))
+            except ValueError:
+                print("--older-than-days needs a number",
+                      file=sys.stderr)
+                return 2
+        elif arg == "--dry-run":
+            dry_run = True
+        else:
+            print(f"unknown prune argument: {arg}", file=sys.stderr)
+            return 2
+    report = journal.prune(days, dry_run=dry_run)
+    verb = "would drop" if dry_run else "dropped"
+    print(f"{verb} {report['entries_dropped']} entries and "
+          f"{report['blobs_dropped']} blobs "
+          f"({report['blob_bytes_dropped']} bytes); kept "
+          f"{report['entries_kept']} entries and "
+          f"{report['pending_kept']} pending snapshot(s)")
+    return 0
+
+
+def _cmd_uninstall(args: list[str], journal: Journal) -> int:
+    settings, purge = None, False
+    it = iter(args)
+    for arg in it:
+        if arg == "--settings":
+            settings = next(it, None)
+        elif arg == "--purge-journal":
+            purge = True
+        else:
+            print(f"unknown uninstall argument: {arg}", file=sys.stderr)
+            return 2
+    if settings:
+        path = Path(settings).expanduser()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"cannot read settings {path}: {exc}",
+                  file=sys.stderr)
+            return 2
+        removed = 0
+        hooks = data.get("hooks") if isinstance(data, dict) else None
+        if isinstance(hooks, dict):
+            for event in list(hooks):
+                groups = []
+                for group in hooks[event] or []:
+                    if not isinstance(group, dict):
+                        groups.append(group)
+                        continue
+                    kept = []
+                    for hook in group.get("hooks") or []:
+                        command = str(hook.get("command", "")) \
+                            if isinstance(hook, dict) else ""
+                        if "txguard" in command and "hook " in command:
+                            removed += 1
+                        else:
+                            kept.append(hook)
+                    if kept:
+                        group = dict(group)
+                        group["hooks"] = kept
+                        groups.append(group)
+                if groups:
+                    hooks[event] = groups
+                else:
+                    del hooks[event]
+            if not hooks:
+                del data["hooks"]
+        backup = path.with_name(path.name + ".txguard-backup")
+        shutil.copyfile(path, backup)
+        path.write_text(json.dumps(data, indent=2) + "\n",
+                        encoding="utf-8")
+        print(f"removed {removed} txguard hook(s) from {path} "
+              f"(backup: {backup})")
+    else:
+        print("remove the txguard PreToolUse/PostToolUse hook entries "
+              "from your agent settings (pass --settings PATH to do "
+              "it here, with a backup), then uninstall the package")
+    if purge:
+        root = journal.root.resolve()
+        if root in (Path.home().resolve(), Path("/")) or \
+                not (journal.log_path.exists()
+                     or journal.blobs.exists()):
+            print(f"refusing to purge {root}: not a txguard journal",
+                  file=sys.stderr)
+            return 2
+        shutil.rmtree(root)
+        print(f"purged journal at {root}")
+    else:
+        print(f"journal kept at {journal.root} "
+              "(--purge-journal deletes it)")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("demo", "bench"):
@@ -133,6 +334,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         return _cmd_log(rest, journal)
     if cmd == "undo":
         return _cmd_undo(rest, journal)
+    if cmd == "doctor":
+        return _cmd_doctor(rest, journal)
+    if cmd == "prune":
+        return _cmd_prune(rest, journal)
+    if cmd == "uninstall":
+        return _cmd_uninstall(rest, journal)
     print(USAGE, file=sys.stderr)
     return 2
 
