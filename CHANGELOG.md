@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.1 - 2026-12-18
+
+Runnable library quickstart: `examples/guard_quickstart.py` creates a
+temp workspace, writes two files inside a Guard transaction, rolls the
+transaction back, and prints the before/after state hash match. It runs
+from a clean clone with `python3 examples/guard_quickstart.py`, no
+install, network, or API keys, in under 60 lines, and the README
+quickstart links it. A test runs the example as a subprocess without
+PYTHONPATH so it cannot drift from the library API silently.
+
+- 221 tests (1 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.0 - 2026-12-18
 
 `txguard doctor --json` and a documented exit-code contract, so CI
