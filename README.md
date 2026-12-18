@@ -195,7 +195,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.18.0. Method: simulated
+Measured on 2026-12-18 against txguard 0.19.0. Method: simulated
 agent, mock DB, and mock egress, so nothing touches the network; the
 enforcement code path is the real one. The Postgres row comes from
 the CI job running against a real postgres:16 service. Counts below
@@ -216,12 +216,13 @@ are from that version and its test suite. Reproduce with
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | Symlink journaling (plant, retarget, file/link swaps, write-through) | hook recorder: recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal. Guard transactions (memory + git backends): the link itself is journaled state in `state_hash`, snapshots, and rollback; a write through a link journals the in-workspace target too, so rollback undoes it; `fs_delete` removes the link, not the target |
 | Directory journaling (empty-dir create/remove/chmod, file/dir swaps, implicit parents) | hook recorder (manifest + target ancestors), Guard transactions, and git backend all journal existence + POSIX mode; undo removes only empty directories, so contents a human added inside are a conflict, never a recursive delete; directories are in `state_hash` and the concurrent-change manifest |
+| Large and sparse files (400 MB sparse snapshot, created sparse file, sparse concurrent edit) | every surface streams or caps its reads: the hook recorder hashes oversize files in chunks and stores no blob, `state_hash` streams, git-backend restore streams from the object store, and the Guard memory backend journals files over 16 MB as size + SHA-256, naming them not-undoable at rollback instead of loading them whole (the git backend has no cap) |
 | Metadata journaling (touch-only edit, identical rewrite, xattr strip, mtime reset hiding an edit) | mtime + `user.*` xattrs are journaled state on every surface (hook recorder, Guard memory + git backends, `state_hash`, concurrent manifest); undo restores them, metadata-only undo preserves the inode, oversize xattrs (over 64 KiB stored) are detected by digest and named not-undoable |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 201 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 210 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 

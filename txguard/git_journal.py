@@ -45,6 +45,7 @@ git work tree cannot use this backend.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import os
 import stat
 import subprocess
@@ -52,8 +53,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .journal import (link_id, link_mtime_ns, restore_meta,
-                      special_type, xattr_state)
+from .journal import (link_id, link_mtime_ns, read_capped,
+                      restore_meta, special_type, xattr_state)
+
+# Diffs load both sides; past this, report difference without
+# loading (restore/snapshot/matches stream at any size).
+DIFF_MAX_BYTES = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -171,6 +176,48 @@ class GitJournal:
             return None
         return self._git("cat-file", "blob", snapshot.oid).stdout
 
+    def _cat_file(self, oid: str) -> subprocess.Popen:
+        env = dict(os.environ)
+        for var in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE"):
+            env.pop(var, None)
+        return subprocess.Popen(
+            ["git", "-C", str(self.root), "cat-file", "blob", oid],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+    def size_of(self, snapshot: GitSnapshot) -> Optional[int]:
+        if snapshot.oid is None:
+            return None
+        out = self._git("cat-file", "-s", snapshot.oid).stdout
+        return int(out.decode().strip())
+
+    def sha256_of(self, snapshot: GitSnapshot) -> Optional[str]:
+        """SHA-256 of the blob, streamed (hardlink sibling check
+        without loading a large prior file into memory)."""
+        if snapshot.oid is None:
+            return None
+        h = hashlib.sha256()
+        proc = self._cat_file(snapshot.oid)
+        assert proc.stdout is not None
+        with proc.stdout:
+            while chunk := proc.stdout.read(1_048_576):
+                h.update(chunk)
+        proc.stderr.close() if proc.stderr else None
+        if proc.wait() != 0:
+            raise RuntimeError("git cat-file failed")
+        return h.hexdigest()
+
+    def write_to(self, snapshot: GitSnapshot, path: Path) -> None:
+        """Stream the blob to ``path``; never loads it whole."""
+        assert snapshot.oid is not None
+        proc = self._cat_file(snapshot.oid)
+        assert proc.stdout is not None
+        with proc.stdout, path.open("wb") as fh:
+            while chunk := proc.stdout.read(1_048_576):
+                fh.write(chunk)
+        proc.stderr.close() if proc.stderr else None
+        if proc.wait() != 0:
+            raise RuntimeError("git cat-file failed")
+
     def matches(self, path: Path, snapshot: GitSnapshot,
                 include_mode: bool = True) -> bool:
         """Exact state check without loading either side into memory
@@ -281,7 +328,7 @@ class GitJournal:
             # file swapped for a directory restores over the empty
             # directory only.
             self._clear(path)
-        path.write_bytes(self.read(snapshot) or b"")
+        self.write_to(snapshot, path)
         if os.name == "posix":
             if snapshot.mode is not None:
                 path.chmod(snapshot.mode)
@@ -301,8 +348,21 @@ class GitJournal:
             if before_link == after_link:
                 return ""
             return (f"symlink {rel}: {before_link!r} -> {after_link!r}\n")
+        before_size = self.size_of(prior)
+        after_size = (current.stat().st_size
+                      if current.is_file()
+                      and not current.is_symlink() else None)
+        if (before_size or 0) > DIFF_MAX_BYTES or \
+                (after_size or 0) > DIFF_MAX_BYTES:
+            if prior.oid is not None and current.is_file() \
+                    and not current.is_symlink() \
+                    and self.oid_of(current) == prior.oid:
+                return ""
+            return (f"Files a/{rel} and b/{rel} differ "
+                    "(large file, diff omitted)\n")
         before = self.read(prior)
-        after = current.read_bytes() if current.is_file() else None
+        after = (read_capped(current, DIFF_MAX_BYTES)
+                 if current.is_file() else None)
         if before == after:
             return ""
         if (before and b"\x00" in before) or (after and b"\x00" in after):

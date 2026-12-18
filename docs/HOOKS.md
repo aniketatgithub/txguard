@@ -36,7 +36,9 @@ project (or `~/.claude/settings.json` for every project):
   of the target file. For Bash and other unscoped tools it snapshots a
   bounded manifest of the workspace (skipping `.git`, `node_modules`,
   virtualenvs; files over 2 MB are hashed but their bytes are not
-  stored, and undo says so instead of guessing).
+  stored, and undo says so instead of guessing. Hashing streams
+  in chunks, so a large or sparse file costs bounded memory,
+  not its full size).
 - After the tool runs, the post hook diffs and appends one entry to
   the journal: `~/.local/share/txguard/journal.jsonl` by default,
   override with `TXGUARD_HOME`. A journal root inside the workspace is

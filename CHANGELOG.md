@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.19.0 - 2026-12-18
+
+Large and sparse files are streamed or capped on every surface,
+closing a recorder-killing hole: the hook snapshot read the whole
+file into memory before applying its 2 MB oversize check, so a
+400 MB sparse file added ~382 MB of RSS and a multi-GB one would
+OOM the hook, which fails open and journals nothing.
+
+- Hook recorder: one streaming pass hashes the file and keeps
+  bytes only while they fit the 2 MB cap; symlink-target hashes,
+  manifest blob stores, and undo blob reads are capped reads, so
+  a file growing past the cap mid-read (or a tampered oversize
+  blob) is never loaded whole. Oversize semantics unchanged:
+  hashed, not stored, undo says so.
+- Guard transactions: `state_hash` streams file bytes. The memory
+  backend journals a file over 16 MB as size + SHA-256
+  (`MEMORY_SNAPSHOT_MAX_BYTES`) for prior, after-image, and
+  current state alike: a created sparse file still rolls back
+  clean, a small prior still restores over a sparse after-image,
+  a concurrent sparse edit is preserved, and a prior file over
+  the cap is named not-undoable at rollback instead of being
+  loaded whole. Metadata-only undo of an over-cap file still
+  works in place. The git backend has no cap.
+- Git backend: restore streams the blob to disk, the hardlink
+  sibling check compares streamed SHA-256 instead of loading the
+  prior blob, and `diff` reports difference without loading
+  either side past 2 MB. `fs_write`/`fs_delete` dry-run diffs no
+  longer load the file to count or diff it.
+- 210 tests (9 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.18.0 - 2026-12-18
 
 mtime and `user.*` extended attributes are journaled state on

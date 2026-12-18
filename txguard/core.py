@@ -48,8 +48,22 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
 from .git_journal import GitJournal, GitSnapshot
-from .journal import (inode_id, link_id, link_mtime_ns, restore_meta,
+from .journal import (hash_file, inode_id, link_id, link_mtime_ns,
+                      read_capped, restore_meta, scan_file,
                       special_type, xattr_state)
+
+# Memory-backend snapshot cap: prior bytes over this are journaled
+# as ("oversize", size, sha256) and named not-undoable at rollback
+# instead of being loaded whole (a sparse multi-GB file would OOM
+# the Guard process and take rollback with it). The git backend
+# has no such cap: blobs stream through git plumbing.
+MEMORY_SNAPSHOT_MAX_BYTES = 16_000_000
+
+
+def _file_state(path: Path):
+    """Bytes if within the memory cap, else ("oversize", size, hash)."""
+    digest, size, data = scan_file(path, MEMORY_SNAPSHOT_MAX_BYTES)
+    return data if data is not None else ("oversize", size, digest)
 
 __all__ = [
     "ApprovalRequest",
@@ -1120,7 +1134,9 @@ class Guard:
             h.update(b"\x00")
             h.update((xattr_state(path)[1] or "").encode())
             h.update(b"\x00")
-            h.update(path.read_bytes())
+            with path.open("rb") as fh:
+                while chunk := fh.read(1_048_576):
+                    h.update(chunk)
             h.update(b"\x00")
         h.update(b"DB\x00")
         h.update(self.db.canonical().encode())
@@ -1189,7 +1205,7 @@ class Guard:
             tx._file_modes[rel] = tx._file_snapshots[rel][2]
         else:
             tx._file_snapshots[rel] = (
-                path.read_bytes() if path.is_file() else None)
+                _file_state(path) if path.is_file() else None)
             tx._file_modes[rel] = _posix_mode(path)
             tx._file_link_ids[rel] = (
                 link_id(path.stat()) if path.is_file() else None)
@@ -1740,7 +1756,7 @@ class Transaction:
                     stat.S_IMODE(path.lstat().st_mode)
                     if os.name == "posix" else None)
             elif path.is_file():
-                self._file_after[rel] = path.read_bytes()
+                self._file_after[rel] = _file_state(path)
             elif path.exists():
                 self._file_after[rel] = _NON_FILE
             else:
@@ -1826,7 +1842,7 @@ class Transaction:
                        stat.S_IMODE(path.lstat().st_mode)
                        if os.name == "posix" else None)
         elif path.is_file():
-            current = path.read_bytes()
+            current = _file_state(path)
         elif path.exists():
             current = _NON_FILE
         else:
@@ -1845,6 +1861,11 @@ class Transaction:
         elif isinstance(prior, tuple) and prior[0] == "dir":
             meta_at_prior = (path.is_dir() and not path.is_symlink()
                              and prior_meta[2] == xattr_state(path)[1])
+        elif isinstance(prior, tuple) and prior[0] == "oversize":
+            meta_at_prior = (
+                path.is_file() and not path.is_symlink()
+                and prior_meta[0] == path.stat().st_mtime_ns
+                and prior_meta[2] == xattr_state(path)[1])
         elif isinstance(prior, tuple):  # special
             meta_at_prior = (
                 special_type(path) == prior[1]
@@ -1930,12 +1951,18 @@ class Transaction:
         # file relinks to a surviving sibling in the workspace
         # instead of returning as a copy that breaks the link.
         prior_link = self._file_link_ids.get(rel)
-        if isinstance(prior, bytes) and prior_link and not force:
+        if (isinstance(prior, bytes)
+                or (isinstance(prior, tuple)
+                    and prior[0] == "oversize")) \
+                and prior_link and not force:
             current_link = (link_id(path.stat())
                             if path.is_file() and not path.is_symlink()
                             else None)
             if current_link != prior_link:
-                sibling = self._hardlink_sibling(rel, prior_link, prior)
+                sibling = self._hardlink_sibling(
+                    rel, prior_link,
+                    prior if isinstance(prior, bytes) else None,
+                    prior[2] if isinstance(prior, tuple) else None)
                 if sibling is None:
                     conflicts.append(
                         f"file {rel} (hardlinked file deleted or "
@@ -1999,6 +2026,14 @@ class Transaction:
                 if prior_meta is not None:
                     restore_meta(path, prior_meta[0], prior_meta[1])
                 restored.append(f"file {rel} (prior FIFO restored)")
+            elif isinstance(prior, tuple) and prior[0] == "oversize":
+                conflicts.append(
+                    f"file {rel} (prior file {prior[1]} bytes, over "
+                    f"the memory-backend snapshot cap of "
+                    f"{MEMORY_SNAPSHOT_MAX_BYTES} bytes; bytes not "
+                    "journaled, rollback skipped; use the git "
+                    "journal backend for large files)")
+                return
             elif isinstance(prior, tuple):  # ("symlink", target)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if path.is_symlink() or path.is_file() \
@@ -2043,14 +2078,20 @@ class Transaction:
                 "not restored; values not journaled)")
 
     def _hardlink_sibling(self, rel: str, prior_link: str,
-                          prior_bytes: Optional[bytes]) -> Optional[Path]:
+                          prior_bytes: Optional[bytes],
+                          prior_hash: Optional[str] = None
+                          ) -> Optional[Path]:
         for candidate in self.guard._workspace_files():
             if candidate.relative_to(self.guard.root).as_posix() == rel:
                 continue
             if candidate.is_file() and not candidate.is_symlink() \
                     and inode_id(candidate.stat()) == prior_link \
                     and (prior_bytes is None
-                         or candidate.read_bytes() == prior_bytes):
+                         or read_capped(
+                             candidate,
+                             MEMORY_SNAPSHOT_MAX_BYTES) == prior_bytes) \
+                    and (prior_hash is None
+                         or hash_file(candidate) == prior_hash):
                 return candidate
         return None
 
@@ -2132,7 +2173,8 @@ class Transaction:
                             else None)
             if current_link != prior.link_id:
                 sibling = self._hardlink_sibling(
-                    rel, prior.link_id, journal.read(prior))
+                    rel, prior.link_id, None,
+                    journal.sha256_of(prior))
                 if sibling is None:
                     conflicts.append(
                         f"file {rel} (hardlinked file deleted or "
@@ -2296,6 +2338,9 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
     def fs_write_diff(args: dict) -> str:
         path, content = str(args["path"]), str(args["content"])
         p = guard._resolve(path)
+        if p.is_file() and p.stat().st_size > MEMORY_SNAPSHOT_MAX_BYTES:
+            return (f"~ modify {path} ({p.stat().st_size} bytes; "
+                    "diff omitted for large file)")
         before = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
         diff = difflib.unified_diff(
             before.splitlines(keepends=True),
@@ -2318,7 +2363,7 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
             return f"- delete symlink {path} -> {os.readlink(p)}"
         if special_type(p) is not None:
             return f"- delete {special_type(p)} {path}"
-        n = len(p.read_bytes()) if p.is_file() else 0
+        n = p.stat().st_size if p.is_file() else 0
         return f"- delete file {path} ({n} bytes)"
 
     def shell(command: str) -> str:

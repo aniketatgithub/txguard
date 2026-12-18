@@ -54,6 +54,50 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+_CHUNK = 1_048_576
+
+
+def hash_file(path: Path) -> str:
+    """SHA-256 of a file, streamed: a sparse multi-GB file must not
+    be loaded into memory to be recorded (the recorder would OOM
+    and, failing open, journal nothing)."""
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(_CHUNK):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def read_capped(path: Path, cap: int) -> Optional[bytes]:
+    """File bytes if at most ``cap``, else None. Reads at most
+    cap+1 bytes, so a file growing past the cap mid-read (or a
+    tampered oversize blob) is never loaded whole."""
+    with path.open("rb") as fh:
+        data = fh.read(cap + 1)
+    return data if len(data) <= cap else None
+
+
+def scan_file(path: Path, cap: int) -> tuple[str, int, Optional[bytes]]:
+    """One streaming pass: (sha256, size, bytes-or-None).
+
+    Bytes are kept only while the total fits ``cap``; past it the
+    pass keeps hashing and drops the buffer, so memory stays
+    bounded by cap + one chunk whatever the file size."""
+    h = hashlib.sha256()
+    size = 0
+    buf: Optional[bytearray] = bytearray()
+    with path.open("rb") as fh:
+        while chunk := fh.read(_CHUNK):
+            h.update(chunk)
+            size += len(chunk)
+            if buf is not None:
+                if size <= cap:
+                    buf += chunk
+                else:
+                    buf = None
+    return h.hexdigest(), size, bytes(buf) if buf is not None else None
+
+
 def special_type(path: Path) -> Optional[str]:
     """FIFO/socket/device kind of a non-file path, else None.
 
@@ -429,7 +473,9 @@ class Journal:
                 if path.is_file():
                     snap["target_mtime_ns"] = path.stat().st_mtime_ns
                     if path.stat().st_size <= MAX_FILE_BYTES:
-                        snap["hash"] = _sha(path.read_bytes())
+                        data = read_capped(path, MAX_FILE_BYTES)
+                        if data is not None:
+                            snap["hash"] = _sha(data)
                 return snap
             if path.is_dir():
                 stored, digest, oversize = xattr_state(path)
@@ -452,15 +498,15 @@ class Journal:
             st = path.stat()
             mode = (stat.S_IMODE(st.st_mode)
                     if os.name == "posix" else None)
-            data = path.read_bytes()
+            digest_hash, _size, data = scan_file(path, MAX_FILE_BYTES)
         except OSError:
             return dict(base, unreadable=True)
         stored, digest, oversize = xattr_state(path)
         snap = dict(base, mode=mode, nlink=st.st_nlink,
-                    link_id=link_id(st), hash=_sha(data),
+                    link_id=link_id(st), hash=digest_hash,
                     mtime_ns=st.st_mtime_ns, xattrs=stored,
                     xattrs_digest=digest, xattrs_oversize=oversize)
-        if len(data) > MAX_FILE_BYTES:
+        if data is None:
             snap["oversize"] = True
             return snap
         if store_blob and st.st_nlink <= 1:
@@ -517,10 +563,10 @@ class Journal:
                     groups[snap["link_id"]] < (snap.get("nlink") or 0):
                 continue
             try:
-                data = Path(path_str).read_bytes()
+                data = read_capped(Path(path_str), MAX_FILE_BYTES)
             except OSError:
                 continue
-            if _sha(data) == snap["hash"]:
+            if data is not None and _sha(data) == snap["hash"]:
                 snap["blob"] = self._store_blob(data)
 
     @staticmethod
@@ -1016,8 +1062,8 @@ class Journal:
                     report.conflicts.append(
                         f"{path} (before-image not stored: oversize)")
                 continue
-            data = (self.blobs / blob).read_bytes()
-            if _sha(data) != change.get("before_hash"):
+            data = read_capped(self.blobs / blob, MAX_FILE_BYTES)
+            if data is None or _sha(data) != change.get("before_hash"):
                 report.conflicts.append(f"{path} (blob hash mismatch)")
                 continue
             if change.get("before_link_id") and not force and \
