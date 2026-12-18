@@ -8,9 +8,13 @@
                             changes with path/kind/hashes/modes);
                             an empty journal is []
   txguard undo [ID|last] [--force]
-  txguard doctor [--settings PATH]
+  txguard doctor [--settings PATH] [--json]
                             read-only health check: journal perms,
-                            hash chain, blobs, pending, hook wiring
+                            hash chain, blobs, pending, hook wiring.
+                            Exit 0 when healthy, 2 on any finding
+                            (or a bad argument); --json emits one
+                            object with per-check pass/fail/skip and
+                            the first broken hash-chain line
   txguard prune [--older-than-days N] [--dry-run]
                             drop old entries + unreferenced blobs
   txguard uninstall [--settings PATH] [--purge-journal]
@@ -210,68 +214,158 @@ def _settings_hooks(path: Path) -> Optional[dict]:
 
 
 def _cmd_doctor(args: list[str], journal: Journal) -> int:
+    """Read-only health check.
+
+    Exit-code contract (CI/cron may rely on it): 0 when every check
+    passes or is skipped, 2 on any finding or a bad argument. With
+    --json the report is one JSON object on stdout: per-check
+    pass/fail/skip with details, the findings list, and, when the
+    hash chain is broken, the first broken line and its reason.
+    A bad argument still exits 2 with the message on stderr and no
+    JSON, so a parser never mistakes usage errors for a report.
+    """
     settings = None
+    as_json = False
     it = iter(args)
     for arg in it:
         if arg == "--settings":
             settings = next(it, None)
+            if settings is None:
+                print("--settings needs a path", file=sys.stderr)
+                return 2
+        elif arg == "--json":
+            as_json = True
         else:
             print(f"unknown doctor argument: {arg}", file=sys.stderr)
             return 2
-    findings = []
+    checks = []
+
+    def check(name: str, status: str, detail: str, **extra) -> None:
+        entry = {"name": name, "status": status, "detail": detail}
+        entry.update(extra)
+        checks.append(entry)
+
     stats = journal.stats()
-    print(f"txguard {__version__} on Python {platform.python_version()} "
-          f"({platform.system()})")
-    print(f"journal root: {stats['root']}")
     root = Path(stats["root"]).resolve()
     cwd = Path.cwd().resolve()
     if root == cwd or cwd in root.parents:
-        findings.append("journal root is inside the current workspace; "
-                        "set TXGUARD_HOME outside it")
+        check("journal_location", "fail",
+              "journal root is inside the current workspace; "
+              "set TXGUARD_HOME outside it")
+    else:
+        check("journal_location", "pass",
+              "journal root is outside the current workspace")
+    if not stats["root_exists"]:
+        check("journal_exists", "pass",
+              "journal not created yet (no hook has run)")
+        for name in ("root_permissions", "log_permissions",
+                     "pending_age", "hash_chain"):
+            check(name, "skip", "no journal yet")
+    else:
+        check("journal_exists", "pass", "journal root exists")
+        if os.name == "posix":
+            if stats["root_mode"] in (None, 0o700):
+                check("root_permissions", "pass",
+                      "journal root mode is 700")
+            else:
+                check("root_permissions", "fail",
+                      f"journal root mode is {stats['root_mode']:o}, "
+                      "expected 700 (before-images are plaintext)")
+            if stats["log_mode"] in (None, 0o600):
+                check("log_permissions", "pass",
+                      "journal.jsonl mode is 600")
+            else:
+                check("log_permissions", "fail",
+                      f"journal.jsonl mode is {stats['log_mode']:o}, "
+                      "expected 600")
+        else:
+            check("root_permissions", "skip",
+                  "POSIX modes do not apply on this platform")
+            check("log_permissions", "skip",
+                  "POSIX modes do not apply on this platform")
+        age = stats["oldest_pending_age_s"]
+        if age is not None and age > 86400:
+            check("pending_age", "fail",
+                  f"oldest pending snapshot is {age / 86400:.1f} "
+                  "days old (a post hook never ran?)",
+                  pending_count=stats["pending_count"],
+                  oldest_pending_age_s=age)
+        else:
+            check("pending_age", "pass",
+                  f"{stats['pending_count']} pending snapshot(s), "
+                  "none older than a day",
+                  pending_count=stats["pending_count"],
+                  oldest_pending_age_s=age)
+        chain = stats["chain"]
+        if chain["ok"]:
+            check("hash_chain", "pass",
+                  f"hash chain ok ({chain['chained']} chained, "
+                  f"{chain['legacy']} legacy)",
+                  chained=chain["chained"], legacy=chain["legacy"],
+                  broken_line=None)
+        else:
+            check("hash_chain", "fail",
+                  f"hash chain broken at line "
+                  f"{chain['broken_line']}: {chain['reason']}",
+                  chained=chain["chained"], legacy=chain["legacy"],
+                  broken_line=chain["broken_line"],
+                  reason=chain["reason"])
+    if settings:
+        found = _settings_hooks(Path(settings).expanduser())
+        if found is None:
+            check("hook_wiring", "fail",
+                  f"settings file {settings} unreadable or not JSON")
+        elif not all(found.values()):
+            missing = [p for p, ok in found.items() if not ok]
+            check("hook_wiring", "fail",
+                  f"settings {settings} missing txguard hook(s): "
+                  f"{', '.join(missing)} "
+                  "(recorder is not attached)",
+                  missing=missing)
+        else:
+            check("hook_wiring", "pass",
+                  f"pre+post hooks wired in {settings}")
+    else:
+        check("hook_wiring", "skip",
+              "not checked (pass --settings PATH; user-level "
+              "~/.claude/settings.json is harder for an agent to "
+              "unwire than a project file)")
+    findings = [c["detail"] for c in checks if c["status"] == "fail"]
+    healthy = not findings
+    if as_json:
+        report = {
+            "version": __version__,
+            "python": platform.python_version(),
+            "platform": platform.system(),
+            "journal_root": stats["root"],
+            "healthy": healthy,
+            "checks": checks,
+            "findings": findings,
+            "entries": stats["entries"],
+            "blob_count": stats["blob_count"],
+            "blob_bytes": stats["blob_bytes"],
+            "pending_count": stats["pending_count"],
+        }
+        print(json.dumps(report, indent=2))
+        return 0 if healthy else 2
+    print(f"txguard {__version__} on Python {platform.python_version()} "
+          f"({platform.system()})")
+    print(f"journal root: {stats['root']}")
     if not stats["root_exists"]:
         print("journal: not created yet (no hook has run)")
     else:
-        if os.name == "posix":
-            if stats["root_mode"] not in (None, 0o700):
-                findings.append(
-                    f"journal root mode is {stats['root_mode']:o}, "
-                    "expected 700 (before-images are plaintext)")
-            if stats["log_mode"] not in (None, 0o600):
-                findings.append(
-                    f"journal.jsonl mode is {stats['log_mode']:o}, "
-                    "expected 600")
         chain = stats["chain"]
         print(f"entries: {stats['entries']}, blobs: "
               f"{stats['blob_count']} ({stats['blob_bytes']} bytes), "
               f"pending: {stats['pending_count']}")
-        if stats["oldest_pending_age_s"] is not None and \
-                stats["oldest_pending_age_s"] > 86400:
-            findings.append(
-                f"oldest pending snapshot is "
-                f"{stats['oldest_pending_age_s'] / 86400:.1f} days old "
-                "(a post hook never ran?)")
         if chain["ok"]:
             print(f"hash chain: ok ({chain['chained']} chained, "
                   f"{chain['legacy']} legacy)")
-        else:
-            findings.append(f"hash chain broken at line "
-                            f"{chain['broken_line']}: {chain['reason']}")
-    if settings:
-        found = _settings_hooks(Path(settings).expanduser())
-        if found is None:
-            findings.append(f"settings file {settings} unreadable or "
-                            "not JSON")
-        elif not all(found.values()):
-            missing = [p for p, ok in found.items() if not ok]
-            findings.append(f"settings {settings} missing txguard "
-                            f"hook(s): {', '.join(missing)} "
-                            "(recorder is not attached)")
-        else:
-            print(f"hooks: pre+post wired in {settings}")
-    else:
-        print("hooks: not checked (pass --settings PATH; user-level "
-              "~/.claude/settings.json is harder for an agent to "
-              "unwire than a project file)")
+    hooks = next(c for c in checks if c["name"] == "hook_wiring")
+    if hooks["status"] == "pass":
+        print(f"hooks: pre+post wired in {settings}")
+    elif hooks["status"] == "skip":
+        print(f"hooks: {hooks['detail']}")
     for finding in findings:
         print(f"finding: {finding}", file=sys.stderr)
     if findings:

@@ -1,5 +1,7 @@
 """Trust pack: journal perms, hash chain, prune, doctor, uninstall."""
 
+import contextlib
+import io
 import json
 import os
 import stat
@@ -171,6 +173,12 @@ class TestDoctorUninstall(TrustPackCase):
             else:
                 os.environ["TXGUARD_HOME"] = old
 
+    def run_cli_json(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = self.run_cli(argv)
+        return code, out.getvalue()
+
     def test_doctor_healthy_then_tampered(self):
         self.record_edit()
         self.assertEqual(self.run_cli(["doctor"]), 0)
@@ -205,6 +213,63 @@ class TestDoctorUninstall(TrustPackCase):
                             encoding="utf-8")
         self.assertEqual(
             self.run_cli(["doctor", "--settings", str(settings)]), 0)
+
+    def test_doctor_json_healthy(self):
+        self.record_edit()
+        code, out = self.run_cli_json(["doctor", "--json"])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertTrue(report["healthy"])
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["entries"], 1)
+        by_name = {c["name"]: c for c in report["checks"]}
+        for name in ("journal_location", "journal_exists",
+                     "pending_age", "hash_chain"):
+            self.assertEqual(by_name[name]["status"], "pass", name)
+        if os.name == "posix":
+            self.assertEqual(
+                by_name["root_permissions"]["status"], "pass")
+            self.assertEqual(
+                by_name["log_permissions"]["status"], "pass")
+        self.assertEqual(by_name["hook_wiring"]["status"], "skip")
+        self.assertIsNone(by_name["hash_chain"]["broken_line"])
+
+    def test_doctor_json_tampered_names_broken_line(self):
+        self.record_edit()
+        self.record_edit("b.py")
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        record = json.loads(lines[0])
+        record["tool"] = "Edited"
+        lines[0] = json.dumps(record, sort_keys=True)
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        code, out = self.run_cli_json(["doctor", "--json"])
+        self.assertEqual(code, 2)
+        report = json.loads(out)
+        self.assertFalse(report["healthy"])
+        chain = next(c for c in report["checks"]
+                      if c["name"] == "hash_chain")
+        self.assertEqual(chain["status"], "fail")
+        self.assertEqual(chain["broken_line"], 2)
+        self.assertIn("broken at line 2", report["findings"][0])
+
+    def test_doctor_json_no_journal_yet_is_healthy(self):
+        code, out = self.run_cli_json(["doctor", "--json"])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertTrue(report["healthy"])
+        by_name = {c["name"]: c for c in report["checks"]}
+        self.assertEqual(by_name["hash_chain"]["status"], "skip")
+
+    def test_doctor_json_bad_argument_emits_no_json(self):
+        self.record_edit()
+        code, out = self.run_cli_json(["doctor", "--json", "--nope"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        code, out = self.run_cli_json(["doctor", "--settings"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
 
     def test_uninstall_settings_backup_journal_kept(self):
         self.record_edit()

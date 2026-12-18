@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.0 - 2026-12-18
+
+`txguard doctor --json` and a documented exit-code contract, so CI
+or a cron job can watch journal health without parsing prose.
+Doctor exits 0 when healthy and 2 on any finding or a bad
+argument. The JSON report is one object: per-check pass/fail/skip
+(journal location, existence, root and log permissions, pending
+age, hash chain, hook wiring) with details, the findings list,
+entry/blob/pending counts, and the first broken hash-chain line
+plus its reason when the chain is broken. Checks that cannot run
+(no journal yet, no --settings, POSIX modes off POSIX) report
+skip, not pass. A bad argument exits 2 with the message on stderr
+and no JSON; `--settings` without a path is now that error
+instead of silently skipping the wiring check. Human output and
+finding messages are unchanged.
+
+- 220 tests (4 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.20.0 - 2026-12-18
 
 `txguard log --json` for scripts that list recorded actions

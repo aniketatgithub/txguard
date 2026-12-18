@@ -148,6 +148,7 @@ txguard log          # what the agent changed, entry by entry
 txguard log --json   # same entries as one JSON array, for scripts
 txguard undo last    # restore the before-state of the newest entry
 txguard doctor       # journal perms, hash chain, pending, hook wiring
+txguard doctor --json  # per-check pass/fail/skip for CI or cron
 txguard prune --older-than-days 30   # retention cap for entries + blobs
 txguard uninstall --settings ~/.claude/settings.json  # unwire hooks
 ```
@@ -196,7 +197,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.20.0. Method: simulated
+Measured on 2026-12-18 against txguard 0.21.0. Method: simulated
 agent, mock DB, and mock egress, so nothing touches the network; the
 enforcement code path is the real one. The Postgres row comes from
 the CI job running against a real postgres:16 service. Counts below
@@ -223,7 +224,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 216 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 220 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -437,7 +438,13 @@ override. Setup details: [docs/HOOKS.md](docs/HOOKS.md).
 paths, and hashes per entry, with raw tool inputs never stored.
 `txguard doctor` checks journal permissions, the hash chain,
 pending entries, and hook wiring, and names the first broken line
-if a past entry was edited or deleted. For the Python API,
+if a past entry was edited or deleted. Its exit code is a
+contract CI or a cron job can rely on: 0 when healthy, 2 on any
+finding (or a bad argument). `txguard doctor --json` emits one
+JSON object with per-check pass/fail/skip, the findings list, and
+the first broken hash-chain line when present; a bad argument
+still exits 2 with no JSON, so usage errors never parse as a
+health report. For the Python API,
 `Guard(audit_path=...)` writes a JSONL audit export outside the
 workspace, and `txguard audit PATH` counts verdicts and rules.
 
