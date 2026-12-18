@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.7 - 2026-12-18
+
+`undo` and `prune` now verify the journal hash chain before
+acting and refuse on a break, naming the first broken line.
+Before this, tamper evidence was advisory: a record edited to
+point at an unrelated file (chain broken, `doctor` would say so)
+still drove `undo` to delete that file, and `prune` re-chained
+the edited journal into one that verifies, laundering the edit.
+`--force` overrides conflicts, never this; recording stays exempt
+because hooks never block the agent and appending cannot hide an
+earlier break. A refused journal is inspected and repaired by
+hand, then undo/prune work again. Legacy pre-chain journals still
+verify and undo as before.
+
+- 237 tests (3 new: forced undo refusal, prune refusal without
+  re-chaining, CLI exit 2 for both); bench unchanged 24/24,
+  0/60 benign.
+
 ## 0.21.6 - 2026-12-18
 
 `uninstall --purge-journal` no longer deletes a directory just

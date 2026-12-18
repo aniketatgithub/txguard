@@ -139,6 +139,75 @@ class TestHashChain(TrustPackCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["chained"], 1)  # the undo record
 
+    def _tamper_first_entry_to_victim(self):
+        """Point entry 1 at an unrelated file; breaks the chain."""
+        import hashlib
+        entry = self.record_edit("a.py")
+        self.record_edit("b.py")
+        victim = Path(self.tmp.name) / "victim.txt"
+        victim.write_text("important\n", encoding="utf-8")
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        record = json.loads(lines[0])
+        change = record["changes"][0]
+        for key in list(change):
+            if key.startswith("after_") and key not in (
+                    "after_absent", "after_hash"):
+                change.pop(key)
+        change.update(
+            path=str(victim), before_absent=True, before_hash=None,
+            before_blob=None, before_mode=None, before_symlink=None,
+            before_dir=False, before_special=None,
+            before_link_id=None, before_mtime_ns=None,
+            before_xattrs_digest=None,
+            before_target_mtime_ns=None, after_absent=False,
+            after_hash=hashlib.sha256(
+                b"important\n").hexdigest())
+        lines[0] = json.dumps(record, sort_keys=True)
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        self.assertFalse(self.journal.verify_chain()["ok"])
+        return entry, victim
+
+    def test_undo_refuses_broken_chain_even_forced(self):
+        entry, victim = self._tamper_first_entry_to_victim()
+        for force in (False, True):
+            with self.assertRaisesRegex(
+                    ValueError, "hash chain broken at line 2"):
+                self.journal.undo(entry["id"], force=force)
+        self.assertTrue(victim.exists())
+        self.assertEqual(
+            (self.ws / "a.py").read_text(encoding="utf-8"), "v2\n")
+
+    def test_prune_refuses_broken_chain_instead_of_rechaining(self):
+        self._tamper_first_entry_to_victim()
+        before = self.journal.log_path.read_bytes()
+        with self.assertRaisesRegex(
+                ValueError, "hash chain broken at line 2"):
+            self.journal.prune(36500)
+        self.assertEqual(self.journal.log_path.read_bytes(), before)
+        self.assertFalse(self.journal.verify_chain()["ok"])
+
+    def test_cli_undo_and_prune_exit_2_on_broken_chain(self):
+        entry, victim = self._tamper_first_entry_to_victim()
+        for args in (["undo", entry["id"]], ["undo", "--force"],
+                     ["prune", "--older-than-days", "30"]):
+            err = io.StringIO()
+            old = os.environ.get("TXGUARD_HOME")
+            os.environ["TXGUARD_HOME"] = str(self.root)
+            try:
+                with contextlib.redirect_stderr(err):
+                    code = cli.main(args)
+            finally:
+                if old is None:
+                    os.environ.pop("TXGUARD_HOME", None)
+                else:
+                    os.environ["TXGUARD_HOME"] = old
+            self.assertEqual(code, 2, args)
+            self.assertIn("hash chain broken at line 2",
+                          err.getvalue())
+        self.assertTrue(victim.exists())
+
 
 
 class TestConcurrentWriters(TrustPackCase):

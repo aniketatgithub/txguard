@@ -429,6 +429,27 @@ class Journal:
             prev_hash = _sha(line.encode("utf-8"))
         return result
 
+    def _require_intact_chain(self, action: str) -> None:
+        """Refuse a mutating action on a detectably tampered journal.
+
+        Undo acts on the paths a record names, and prune re-chains
+        whatever survives: on a broken chain, undo would restore or
+        delete files a forged record points at, and prune would
+        launder the edit into a chain that verifies. Detection only
+        protects the user if the destructive paths check it, so both
+        refuse (``--force`` overrides conflicts, never this) until
+        the journal is inspected and repaired by hand. Recording is
+        exempt: hooks never block the agent, and appending cannot
+        hide an earlier break.
+        """
+        chain = self.verify_chain()
+        if not chain["ok"]:
+            raise ValueError(
+                f"journal hash chain broken at line "
+                f"{chain['broken_line']}: {chain['reason']}; "
+                f"{action} refused (run `txguard doctor`, inspect "
+                f"the journal, and repair it by hand first)")
+
     def prune(self, older_than_days: float,
               dry_run: bool = False) -> dict:
         # The rewrite replaces journal.jsonl wholesale; hold the same
@@ -445,6 +466,7 @@ class Journal:
         still verifies after a prune; that is a user-invoked rewrite,
         stated in docs/TRUST.md.
         """
+        self._require_intact_chain("prune")
         if not math.isfinite(older_than_days) or older_than_days < 0:
             # A negative or NaN age puts the cutoff in the future
             # (or nowhere), which would drop every entry including
@@ -903,6 +925,7 @@ class Journal:
                 == change.get("after_target_mtime_ns"))
 
     def undo(self, ref: str = "last", force: bool = False) -> UndoReport:
+        self._require_intact_chain("undo")
         entry = self._resolve_entry(ref)
         report = UndoReport(entry_id=entry["id"],
                             already_undone=bool(entry.get("undone")))

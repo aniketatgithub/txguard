@@ -57,7 +57,12 @@ not install yet.
 
 Journal records are hash-chained: each record carries the SHA-256 of
 the previous line, so editing or deleting a past entry is detectable
-with `txguard doctor`, which names the first broken line. Appends and
+with `txguard doctor`, which names the first broken line. Detection
+gates the destructive paths: `undo` and `prune` verify the chain
+first and refuse on a break (`--force` overrides conflicts, never
+this), because undo acts on the paths a record names and prune
+re-chains what survives. Recording is exempt, since hooks never
+block the agent and appending cannot hide an earlier break. Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook
 processes: without it, two hooks chaining to the same last line would

@@ -187,7 +187,7 @@ def _cmd_undo(args: list[str], journal: Journal) -> int:
     ref = refs[0] if refs else "last"
     try:
         report = journal.undo(ref, force=force)
-    except LookupError as exc:
+    except (LookupError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     if report.already_undone and not force:
@@ -408,7 +408,11 @@ def _cmd_prune(args: list[str], journal: Journal) -> int:
         else:
             print(f"unknown prune argument: {arg}", file=sys.stderr)
             return 2
-    report = journal.prune(days, dry_run=dry_run)
+    try:
+        report = journal.prune(days, dry_run=dry_run)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     verb = "would drop" if dry_run else "dropped"
     print(f"{verb} {report['entries_dropped']} entries and "
           f"{report['blobs_dropped']} blobs "
