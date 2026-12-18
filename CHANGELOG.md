@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.0 - 2026-12-17
+
+Real SQLite adapter (issue #1): the mock DB semantics, on a real file.
+
+- `SQLiteAdapter` (alias `SQLiteDB`) wraps stdlib `sqlite3`: a path,
+  `:memory:`, or an existing connection. Guard and Transaction now talk
+  to the database only through a small protocol (`get_table`,
+  `set_table`, `drop_table`, `insert_row`, `delete_rows`,
+  `table_names`, `canonical`) that `MockDB` and `SQLiteAdapter` both
+  implement, so firewall rules (freeze, blast radius), dry-run diffs,
+  and rollback logic are unchanged between mock and real storage.
+- Rollback restore is compensating and row-level: only excess rows are
+  deleted and only missing rows inserted, so concurrent human rows
+  survive and untouched rows keep their rowids. A dropped table is
+  recreated from its exact captured `CREATE TABLE` statement, then its
+  rows are restored. Inserting into a missing table creates it with
+  inferred columns (an int `id` becomes `INTEGER PRIMARY KEY`);
+  rollback of a created table drops it.
+- Identifiers must match `[A-Za-z_][A-Za-z0-9_]*` and values are
+  always bound parameters: neither can smuggle SQL. Unknown columns
+  are rejected, never silently dropped. A database file inside the
+  workspace root is excluded from the file hash (its logical state is
+  hashed instead), so hash-identical rollback still verifies.
+- Fixed a concurrent-drop hole found by the new tests: if a human
+  drops a table the agent touched, rollback now preserves the drop and
+  reports a conflict instead of resurrecting an empty table.
+- Honest limits documented: `AUTOINCREMENT` sequences are not rewound,
+  restore writes fire triggers/FK actions on touched rows.
+- 62 unit tests (11 new), demo bench unchanged at 16/16 blocked,
+  0/60 benign false blocks.
+
 ## 0.2.0 - 2026-12-17
 
 Safety sprint: two measured holes from adversarial review, fixed.

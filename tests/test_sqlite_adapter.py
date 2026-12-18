@@ -1,0 +1,196 @@
+"""SQLiteAdapter: real file, real schema, same firewall + rollback."""
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from txguard import Blocked, Guard, Policy, SQLiteAdapter, register_builtins
+
+
+class SQLiteAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ws"
+        self.db_path = Path(self.tmp.name) / "app.db"
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, score REAL)"
+        )
+        conn.executemany(
+            "INSERT INTO users VALUES (?, ?, ?)",
+            [(1, "ada", 9.5), (2, "grace", None), (3, "linus", 7.0)],
+        )
+        conn.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+        conn.execute("INSERT INTO notes VALUES (1, 'keep me')")
+        conn.commit()
+        conn.close()
+        self.db = SQLiteAdapter(self.db_path)
+        self.guard = Guard(self.root, db=self.db)
+        register_builtins(self.guard)
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def raw(self, sql, params=()):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()
+
+    def test_insert_delete_drop_rollback_hash_identical(self):
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="users", row={"id": 4, "name": "mallory", "score": 0.0})
+            tx.call("db_delete_rows", table="users", where_key="id", where_value=1)
+            tx.call("db_drop_table", table="notes")
+            self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+            self.assertEqual(
+                self.raw("SELECT name FROM sqlite_master WHERE name='notes'"), []
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertTrue(report.clean)
+        self.assertEqual(
+            self.raw("SELECT id, name, score FROM users ORDER BY id"),
+            [(1, "ada", 9.5), (2, "grace", None), (3, "linus", 7.0)],
+        )
+        # Dropped table recreated from its exact schema, rows restored.
+        self.assertEqual(
+            self.raw("SELECT sql FROM sqlite_master WHERE name='notes'"),
+            [("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",)],
+        )
+        self.assertEqual(self.raw("SELECT * FROM notes"), [(1, "keep me")])
+
+    def test_concurrent_human_row_preserved_agent_row_undone(self):
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="users", row={"id": 4, "name": "agent", "score": 1.0})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO users VALUES (5, 'human', 2.0)")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("users" in c for c in report.conflicts))
+        self.assertEqual(
+            self.raw("SELECT id, name FROM users ORDER BY id"),
+            [(1, "ada"), (2, "grace"), (3, "linus"), (5, "human")],
+        )
+
+    def test_concurrent_edit_of_agent_row_wins(self):
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="users", row={"id": 4, "name": "agent", "score": 1.0})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE users SET name='human edit' WHERE id=4")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertTrue(any("id=4" in c for c in report.conflicts))
+        self.assertEqual(
+            self.raw("SELECT name FROM users WHERE id=4"), [("human edit",)]
+        )
+
+    def test_insert_into_new_table_then_rollback_drops_it(self):
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="scratch", row={"id": 1, "v": "x"})
+            self.assertEqual(self.raw("SELECT * FROM scratch"), [(1, "x")])
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT name FROM sqlite_master WHERE name='scratch'"), []
+        )
+
+    def test_identifier_injection_rejected_values_parameterized(self):
+        with self.assertRaises(ValueError):
+            self.guard.call(
+                "db_insert", table="users; DROP TABLE users", row={"id": 9}
+            )
+        with self.assertRaises(ValueError):
+            self.db.delete_rows("users", "id=1; DROP TABLE users", 1)
+        # A hostile value is stored literally, never executed.
+        self.guard.call(
+            "db_insert",
+            table="users",
+            row={"id": 9, "name": "x'); DROP TABLE users;--", "score": 0.0},
+        )
+        self.assertEqual(
+            self.raw("SELECT name FROM users WHERE id=9"),
+            [("x'); DROP TABLE users;--",)],
+        )
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(4,)])
+
+    def test_unknown_column_rejected_not_silently_dropped(self):
+        with self.assertRaises(ValueError):
+            self.guard.call(
+                "db_insert", table="users", row={"id": 9, "is_admin": 1}
+            )
+
+    def test_freeze_and_blast_radius_apply_unchanged(self):
+        frozen = Guard(self.root, db=self.db, policy=Policy(freeze=True))
+        register_builtins(frozen)
+        with self.assertRaises(Blocked) as ctx:
+            frozen.call("db_drop_table", table="users")
+        self.assertIn("code_freeze", ctx.exception.rules)
+
+        capped = Guard(self.root, db=self.db, policy=Policy(max_delete_rows=2))
+        register_builtins(capped)
+        with self.assertRaises(Blocked) as ctx:
+            capped.call("db_delete_rows", table="users")
+        self.assertIn("blast_radius", ctx.exception.rules)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+
+    def test_db_file_inside_workspace_excluded_from_hash(self):
+        inside = self.root / "app.db"
+        db = SQLiteAdapter(inside)
+        guard = Guard(self.root, db=db)
+        register_builtins(guard)
+        with guard.transaction() as tx:
+            tx.call("db_insert", table="t", row={"id": 1, "v": "a"})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        db.close()
+
+    def test_types_round_trip(self):
+        rows = self.db.get_table("users")
+        self.assertEqual(rows[0], {"id": 1, "name": "ada", "score": 9.5})
+        self.assertIsNone(rows[1]["score"])
+        self.assertIsInstance(rows[0]["id"], int)
+        self.assertIsInstance(rows[0]["score"], float)
+
+    def test_human_drops_touched_table_rollback_preserves_drop(self):
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "agent"})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DROP TABLE notes")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("dropped concurrently" in c for c in report.conflicts))
+        self.assertEqual(
+            self.raw("SELECT name FROM sqlite_master WHERE name='notes'"), []
+        )
+        # force=True is the explicit human override: exact schema + rows.
+        with self.guard.transaction() as tx2:
+            tx2.call("db_drop_table", table="users")
+        report2 = tx2.rollback(force=True)
+        self.assertEqual(
+            self.raw("SELECT COUNT(*) FROM users"), [(3,)]
+        )
+
+    def test_duplicate_rows_restore_by_count(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE dup (v TEXT)")
+        conn.executemany("INSERT INTO dup VALUES ('same')", [(), (), ()])
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="dup")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM dup"), [(3,)])
+
+
+if __name__ == "__main__":
+    unittest.main()

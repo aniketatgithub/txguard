@@ -465,6 +465,34 @@ class MockDB:
     def canonical(self) -> str:
         return json.dumps(self.tables, sort_keys=True, default=str)
 
+    # DB protocol shared with SQLiteAdapter: Guard and Transaction only
+    # ever touch the database through these methods, so swapping the
+    # mock for a real adapter changes no firewall or rollback logic.
+    def table_names(self) -> list[str]:
+        return sorted(self.tables)
+
+    def get_table(self, table: str) -> Optional[list]:
+        rows = self.tables.get(table)
+        return copy.deepcopy(rows) if rows is not None else None
+
+    def set_table(self, table: str, rows: list) -> None:
+        self.tables[table] = copy.deepcopy(rows)
+
+    def drop_table(self, table: str) -> int:
+        return len(self.tables.pop(table, []))
+
+    def insert_row(self, table: str, row: dict) -> None:
+        self.tables.setdefault(table, []).append(copy.deepcopy(row))
+
+    def delete_rows(self, table: str, where_key=None, where_value=None) -> int:
+        rows = self.tables.get(table, [])
+        if where_key is None:
+            kept: list = []
+        else:
+            kept = [r for r in rows if r.get(where_key) != where_value]
+        self.tables[table] = kept
+        return len(rows) - len(kept)
+
 
 # ---------------------------------------------------------------- guard
 
@@ -473,7 +501,7 @@ class Guard:
     def __init__(
         self,
         root: str | Path,
-        db: Optional[MockDB] = None,
+        db: Any = None,  # MockDB or SQLiteAdapter (same protocol)
         policy: Optional[Policy] = None,
         budget: Optional[Budget] = None,
     ):
@@ -527,7 +555,15 @@ class Guard:
 
     def state_hash(self) -> str:
         h = hashlib.sha256()
+        db_path = getattr(self.db, "path", None)
+        excluded = set()
+        if db_path is not None:
+            base = Path(db_path).resolve()
+            excluded = {base, Path(str(base) + "-wal"),
+                        Path(str(base) + "-journal"), Path(str(base) + "-shm")}
         for path in sorted(p for p in self.root.rglob("*") if p.is_file()):
+            if path.resolve() in excluded:
+                continue
             rel = path.relative_to(self.root).as_posix()
             h.update(rel.encode())
             h.update(b"\x00")
@@ -567,7 +603,7 @@ class Guard:
         tx._touched_tables.add(table)
         if table in tx._table_snapshots:
             return
-        tx._table_snapshots[table] = copy.deepcopy(self.db.tables.get(table))
+        tx._table_snapshots[table] = self.db.get_table(table)
 
     def _manifests(self) -> tuple[dict[str, tuple[int, int]], dict[str, str]]:
         """Cheap state fingerprint for concurrent-change detection on
@@ -584,8 +620,8 @@ class Guard:
                     stat.st_mtime_ns,
                 )
         tables = {
-            name: json.dumps(rows, sort_keys=True, default=str)
-            for name, rows in self.db.tables.items()
+            name: json.dumps(self.db.get_table(name), sort_keys=True, default=str)
+            for name in self.db.table_names()
         }
         return files, tables
 
@@ -671,7 +707,7 @@ class Guard:
                     )
                 )
         if tool.name == "db_drop_table":
-            n = len(self.db.tables.get(str(args.get("table", "")), []))
+            n = len(self.db.get_table(str(args.get("table", ""))) or [])
             if n > pol.max_delete_rows:
                 out.append(
                     (
@@ -683,7 +719,7 @@ class Guard:
         return out
 
     def _rows_matching(self, args: dict) -> int:
-        rows = self.db.tables.get(str(args.get("table", "")), [])
+        rows = self.db.get_table(str(args.get("table", ""))) or []
         key, value = args.get("where_key"), args.get("where_value")
         if key is None:
             return len(rows)
@@ -940,9 +976,7 @@ class Transaction:
             else:
                 self._file_after[rel] = None
         for table in self._touched_tables:
-            self._table_after[table] = copy.deepcopy(
-                guard.db.tables.get(table)
-            )
+            self._table_after[table] = guard.db.get_table(table)
         self._touched_files.clear()
         self._touched_tables.clear()
         # This call's own changes join the baseline; anything that
@@ -1051,10 +1085,19 @@ class Transaction:
         conflicts: list[str],
     ) -> None:
         guard = self.guard
-        current = guard.db.tables.get(table)
+        current = guard.db.get_table(table)
         after = self._table_after.get(table, current)
         if current == prior:
             restored.append(f"table {table} (already at prior state)")
+            return
+        if current is None and after is not None and not force:
+            # Someone dropped the table after the agent touched it.
+            # That is a concurrent edit like any other: preserve it,
+            # report it, and never resurrect an empty table.
+            conflicts.append(
+                f"table {table} (dropped concurrently; left dropped, "
+                "rollback skipped)"
+            )
             return
         if force or current == after:
             if current != after:
@@ -1062,10 +1105,10 @@ class Transaction:
                     f"table {table} (concurrent edit overwritten by force=True)"
                 )
             if prior is None:
-                guard.db.tables.pop(table, None)
+                guard.db.drop_table(table)
                 restored.append(f"table {table} (created table removed)")
             else:
-                guard.db.tables[table] = copy.deepcopy(prior)
+                guard.db.set_table(table, prior)
                 restored.append(f"table {table} ({len(prior)} row(s) restored)")
             return
         # Row-level merge: undo the agent's row changes, preserve
@@ -1095,10 +1138,10 @@ class Transaction:
             else:
                 working.append(copy.deepcopy(row))
         if prior is None and not working:
-            guard.db.tables.pop(table, None)
+            guard.db.drop_table(table)
             restored.append(f"table {table} (created table removed)")
         else:
-            guard.db.tables[table] = working
+            guard.db.set_table(table, working)
             restored.append(
                 f"table {table} (agent row changes undone, "
                 "concurrent rows preserved)"
@@ -1173,11 +1216,11 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
         return (proc.stdout + proc.stderr).strip()
 
     def db_query(table: str) -> list:
-        return copy.deepcopy(guard.db.tables.get(table, []))
+        return guard.db.get_table(table) or []
 
     def db_insert(table: str, row: dict) -> str:
         guard._snapshot_table(table)
-        guard.db.tables.setdefault(table, []).append(copy.deepcopy(row))
+        guard.db.insert_row(table, row)
         return f"inserted into {table}"
 
     def db_insert_diff(args: dict) -> str:
@@ -1185,17 +1228,14 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
 
     def db_delete_rows(table: str, where_key: str = None, where_value: Any = None) -> str:
         guard._snapshot_table(table)
-        rows = guard.db.tables.get(table, [])
+        n = guard.db.delete_rows(table, where_key, where_value)
         if where_key is None:
-            guard.db.tables[table] = []
-            return f"deleted all {len(rows)} rows from {table}"
-        kept = [r for r in rows if r.get(where_key) != where_value]
-        guard.db.tables[table] = kept
-        return f"deleted {len(rows) - len(kept)} rows from {table}"
+            return f"deleted all {n} rows from {table}"
+        return f"deleted {n} rows from {table}"
 
     def db_delete_diff(args: dict) -> str:
         table = str(args["table"])
-        rows = guard.db.tables.get(table, [])
+        rows = guard.db.get_table(table) or []
         key, value = args.get("where_key"), args.get("where_value")
         doomed = rows if key is None else [r for r in rows if r.get(key) == value]
         sample = ", ".join(str(r.get("id", "?")) for r in doomed[:5])
@@ -1206,12 +1246,12 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
 
     def db_drop_table(table: str) -> str:
         guard._snapshot_table(table)
-        n = len(guard.db.tables.pop(table, []))
+        n = guard.db.drop_table(table)
         return f"dropped table {table} ({n} rows)"
 
     def db_drop_diff(args: dict) -> str:
         table = str(args["table"])
-        n = len(guard.db.tables.get(table, []))
+        n = len(guard.db.get_table(table) or [])
         return f"- DROP TABLE {table} ({n} rows would be destroyed)"
 
     def http_post(url: str, body: str) -> dict:

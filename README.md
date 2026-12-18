@@ -35,7 +35,8 @@ The enforcement code path is the real one. Reproduce with
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
-| Unit tests | 51, CI on Python 3.10 to 3.13 |
+| SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
+| Unit tests | 62, CI on Python 3.10 to 3.13 |
 
 ## Install
 
@@ -80,6 +81,29 @@ try:
 except Blocked as exc:
     print(exc.rules, exc.diff)  # ['code_freeze'] + the dry-run diff
 ```
+
+For a real database, swap the mock for the SQLite adapter. The tool
+names, firewall rules, diffs, and rollback semantics are identical;
+only the storage is real:
+
+```python
+from txguard import Guard, SQLiteAdapter, register_builtins
+
+guard = Guard("./workspace", db=SQLiteAdapter("app.db"))
+register_builtins(guard)
+with guard.transaction() as tx:
+    tx.call("db_insert", table="users", row={"id": 2, "name": "grace"})
+    tx.call("db_drop_table", table="scratch")
+report = tx.rollback()  # rows restored; a dropped table is recreated
+                        # from its exact captured CREATE TABLE
+```
+
+Identifiers must match `[A-Za-z_][A-Za-z0-9_]*` and values are always
+bound parameters, so neither can smuggle SQL. Restore is compensating
+and row-level: only excess rows are deleted and only missing rows are
+inserted, so concurrent human rows survive and untouched rows keep
+their rowids. Inserting into a missing table creates it with inferred
+columns; create your own schema for anything serious.
 
 Wrap your own tools the same way. Flags carry the semantics:
 
@@ -141,10 +165,18 @@ guard.register(Tool(
   card, a third-party API call with no compensating action. txguard
   gates those behind explicit policy approval and shows a dry-run diff.
   It does not pretend to roll them back.
-- **The demo agent is simulated and the DB/HTTP/email tools are mocks.**
-  They never touch the network. Swap in real tools with the same flags
-  (`egress=True`, `irreversible=True`, `private=True`,
-  `untrusted=True`) to enforce the same policy on a live stack.
+- **The demo agent is simulated and the HTTP/email tools are mocks.**
+  They never touch the network. The DB tools run on a real SQLite file
+  via `SQLiteAdapter` (or the in-memory `MockDB` for demos). Swap in
+  real egress tools with the same flags (`egress=True`,
+  `irreversible=True`, `private=True`, `untrusted=True`) to enforce the
+  same policy on a live stack.
+- **SQLite undo has edges.** An `AUTOINCREMENT` sequence is not rewound
+  (restored rows are hash-identical; future ids may skip). Restore
+  writes fire triggers and foreign-key actions on the rows they touch,
+  like any write. A table dropped concurrently by a human after the
+  agent touched it stays dropped and is reported as a conflict;
+  `rollback(force=True)` is the explicit override.
 - **Secret detection has hard limits.** Known encodings of known
   shapes and of secret values seen in tool results are blocked, but
   encryption, a secret chunked across separate calls, nesting deeper
@@ -167,7 +199,7 @@ guard.register(Tool(
   interpreter one-liners get past any denylist. A shell with real
   credentials is still a shell. Prefer narrow tools, or freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
-  measured demo. Adapters (SQLite/Postgres, git journal, MCP proxy) are
+  measured demo. Adapters (Postgres, git journal, MCP proxy) are
   the roadmap below.
 
 ## Why not a sandbox, observability, or approval prompts?
@@ -181,7 +213,7 @@ in seconds for the irreversible few, and undo for everything else.
 
 ## Roadmap
 
-- SQLite and Postgres adapters (row snapshot + compensating restore)
+- Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
 - MCP stdio proxy: pin tool descriptions at connect, enforce per task
 - Git-backed file journal for large workspaces
 - Approval callback for irreversible tools (diff in, yes/no out)

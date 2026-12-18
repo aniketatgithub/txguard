@@ -19,8 +19,9 @@ from .core import (
     register_builtins,
     scan_secrets,
 )
+from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "AuditEntry",
@@ -30,6 +31,8 @@ __all__ = [
     "Guard",
     "MockDB",
     "Policy",
+    "SQLiteAdapter",
+    "SQLiteDB",
     "RollbackReport",
     "Tool",
     "Transaction",
