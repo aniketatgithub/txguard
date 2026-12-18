@@ -367,7 +367,9 @@ hashes, and the before-image blobs undo needs.
   recorder included, updates it), ctime cannot be set, and
   `security.*`/`system.*`/`trusted.*` xattrs (capabilities, ACLs,
   labels) need privilege to restore and are not recorded; xattrs
-  are Linux-only (`os.listxattr`), and values over 64 KiB per path
+  are Linux-only (`os.listxattr`), symlink mtime is not journaled
+  on Windows (a link cannot be utime-d there), and values over
+  64 KiB per path
   are detected by digest but not stored, so undo names them
   not-undoable. One asymmetry: in a `Guard` transaction a
   metadata-only divergence never counts as a conflict, because an

@@ -94,6 +94,18 @@ def inode_id(st: os.stat_result) -> str:
     return _sha(f"{st.st_dev}:{st.st_ino}".encode())[:16]
 
 
+def link_mtime_ns(path: Path) -> Optional[int]:
+    """Symlink mtime where it can be restored, else None.
+
+    Windows cannot utime a link itself (follow_symlinks=False is
+    unavailable), so link mtime is not journaled state there:
+    recording it would make every recreated link fail hash
+    verification for a timestamp nobody can put back."""
+    if os.utime not in os.supports_follow_symlinks:
+        return None
+    return path.lstat().st_mtime_ns
+
+
 def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
     """user.* extended attributes of a path: (stored, digest, oversize).
 
@@ -413,7 +425,7 @@ class Journal:
         try:
             if path.is_symlink():
                 snap = dict(base, symlink=os.readlink(path),
-                            mtime_ns=path.lstat().st_mtime_ns)
+                            mtime_ns=link_mtime_ns(path))
                 if path.is_file():
                     snap["target_mtime_ns"] = path.stat().st_mtime_ns
                     if path.stat().st_size <= MAX_FILE_BYTES:

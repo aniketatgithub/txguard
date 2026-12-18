@@ -52,7 +52,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .journal import link_id, restore_meta, special_type, xattr_state
+from .journal import (link_id, link_mtime_ns, restore_meta,
+                      special_type, xattr_state)
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,7 @@ class GitJournal:
         the target's bytes are not copied into the object store."""
         if path.is_symlink():
             return GitSnapshot(oid=None, symlink=os.readlink(path),
-                               mtime_ns=path.lstat().st_mtime_ns)
+                               mtime_ns=link_mtime_ns(path))
         if path.is_dir():
             stored, digest, oversize = xattr_state(path)
             return GitSnapshot(

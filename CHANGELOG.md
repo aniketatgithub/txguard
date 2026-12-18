@@ -34,7 +34,8 @@ the stripped xattr and forged timestamp behind.
   (cannot be set), directory mtime, and
   `security.*`/`system.*`/`trusted.*` xattrs (capabilities, ACLs,
   labels need privilege to restore). Xattrs are Linux-only
-  (`os.listxattr`); elsewhere mtime still journals.
+  (`os.listxattr`); elsewhere mtime still journals, except
+  symlink mtime on Windows, where a link cannot be utime-d.
 - 201 tests (13 new); bench unchanged 24/24, 0/60 benign.
 
 ## 0.17.0 - 2026-12-18

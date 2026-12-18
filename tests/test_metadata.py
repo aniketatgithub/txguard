@@ -133,14 +133,15 @@ class HookMetadataTests(unittest.TestCase):
         target.write_text("real\n")
         link = self.ws / "link.txt"
         link.symlink_to("real.txt")
-        os.utime(link, ns=(OLD_NS, OLD_NS), follow_symlinks=False)
-        entry = self.run_tool(
-            lambda: os.utime(link, ns=(NEW_NS, NEW_NS),
-                             follow_symlinks=False))
-        self.assertEqual(len(entry["changes"]), 1)
-        report = self.journal.undo(entry["id"])
-        self.assertTrue(report.clean, report.conflicts)
-        self.assertEqual(link.lstat().st_mtime_ns, OLD_NS)
+        if os.utime in os.supports_follow_symlinks:
+            os.utime(link, ns=(OLD_NS, OLD_NS), follow_symlinks=False)
+            entry = self.run_tool(
+                lambda: os.utime(link, ns=(NEW_NS, NEW_NS),
+                                 follow_symlinks=False))
+            self.assertEqual(len(entry["changes"]), 1)
+            report = self.journal.undo(entry["id"])
+            self.assertTrue(report.clean, report.conflicts)
+            self.assertEqual(link.lstat().st_mtime_ns, OLD_NS)
         # Touch through the link in target mode (manifest mode
         # journals the target as its own entry and undoes it):
         # recorded, named not undoable.

@@ -48,8 +48,8 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
 from .git_journal import GitJournal, GitSnapshot
-from .journal import (inode_id, link_id, restore_meta, special_type,
-                      xattr_state)
+from .journal import (inode_id, link_id, link_mtime_ns, restore_meta,
+                      special_type, xattr_state)
 
 __all__ = [
     "ApprovalRequest",
@@ -1068,8 +1068,9 @@ class Guard:
                 h.update(b"\x00link\x00")
                 h.update(os.readlink(path).encode())
                 h.update(b"\x00")
-                # Link mtime is state: touching a link is a change.
-                h.update(str(path.lstat().st_mtime_ns).encode())
+                # Link mtime is state where it can be restored
+                # (not Windows): touching a link is a change.
+                h.update(str(link_mtime_ns(path)).encode())
                 h.update(b"\x00")
                 continue
             if path.is_dir():
@@ -1162,7 +1163,7 @@ class Guard:
         # (mtime_ns, stored xattrs, xattr digest, xattrs oversize);
         # directory mtime excluded, contents churn it.
         if path.is_symlink():
-            tx._file_meta[rel] = (path.lstat().st_mtime_ns,
+            tx._file_meta[rel] = (link_mtime_ns(path),
                                   None, None, False)
         elif path.is_dir():
             tx._file_meta[rel] = (None, *xattr_state(path))
@@ -1259,7 +1260,7 @@ class Guard:
             if path.is_symlink():
                 files[path.relative_to(self.root).as_posix()] = (
                     "link", os.readlink(path),
-                    path.lstat().st_mtime_ns)
+                    link_mtime_ns(path))
                 continue
             if path.is_dir():
                 files[path.relative_to(self.root).as_posix()] = (
@@ -1837,8 +1838,10 @@ class Transaction:
         if prior_meta is None or prior is None:
             meta_at_prior = True
         elif isinstance(prior, tuple) and prior[0] == "symlink":
-            meta_at_prior = (path.is_symlink() and prior_meta[0]
-                             == path.lstat().st_mtime_ns)
+            meta_at_prior = (path.is_symlink()
+                             and (prior_meta[0] is None
+                                  or prior_meta[0]
+                                  == path.lstat().st_mtime_ns))
         elif isinstance(prior, tuple) and prior[0] == "dir":
             meta_at_prior = (path.is_dir() and not path.is_symlink()
                              and prior_meta[2] == xattr_state(path)[1])
