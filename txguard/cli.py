@@ -27,6 +27,11 @@
   txguard mcp-proxy [opts] -- <server command...>
                             MCP stdio proxy: pin tool descriptions,
                             enforce firewall per tools/call
+  txguard --help | --version
+                            this text, or the version; every
+                            subcommand also accepts -h/--help
+                            (for mcp-proxy, before the --) and
+                            prints help instead of acting
 
 Hooks never block the agent: any recorder failure goes to stderr and
 the hook still exits 0. Undo is the opposite: conflicts exit 2 and
@@ -169,6 +174,11 @@ def _cmd_log(args: list[str], journal: Journal) -> int:
 def _cmd_undo(args: list[str], journal: Journal) -> int:
     force = "--force" in args
     refs = [a for a in args if a != "--force"]
+    unknown = [a for a in refs if a.startswith("-")]
+    if unknown or len(refs) > 1:
+        bad = unknown[0] if unknown else refs[1]
+        print(f"unknown undo argument: {bad}", file=sys.stderr)
+        return 2
     ref = refs[0] if refs else "last"
     try:
         report = journal.undo(ref, force=force)
@@ -475,6 +485,11 @@ def _cmd_uninstall(args: list[str], journal: Journal) -> int:
 def _cmd_audit(args: list[str]) -> int:
     as_json = "--json" in args
     refs = [a for a in args if a != "--json"]
+    unknown = [a for a in refs if a.startswith("-")]
+    if unknown:
+        print(f"unknown audit argument: {unknown[0]}",
+              file=sys.stderr)
+        return 2
     if len(refs) != 1:
         print("usage: txguard audit PATH [--json]", file=sys.stderr)
         return 2
@@ -499,14 +514,49 @@ def _cmd_audit(args: list[str]) -> int:
     return 0
 
 
+_HELP_FLAGS = ("-h", "--help")
+_SUBCOMMANDS = ("demo", "bench", "hook", "log", "undo", "doctor",
+                "prune", "uninstall", "audit", "hooks-config",
+                "mcp-proxy")
+
+
+def _wants_help(cmd: str, rest: list[str]) -> bool:
+    """-h/--help anywhere it is txguard's own argument.
+
+    For mcp-proxy only the options before the -- separator are
+    txguard's; a --help after it belongs to the server command.
+    """
+    own = rest
+    if cmd == "mcp-proxy" and "--" in rest:
+        own = rest[:rest.index("--")]
+    return any(arg in _HELP_FLAGS for arg in own)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] in ("demo", "bench"):
+    if argv and argv[0] in ("-V", "--version"):
+        print(f"txguard {__version__}")
+        return 0
+    if argv and argv[0] == "help":
+        if len(argv) == 1 or argv[1] in _SUBCOMMANDS:
+            print(USAGE)
+            return 0
+        print(f"unknown command: {argv[1]}", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        return 2
+    if not argv:
         return demo.main(argv)
     cmd, rest = argv[0], argv[1:]
-    if cmd in ("-h", "--help", "help"):
+    if cmd in _HELP_FLAGS:
         print(USAGE)
         return 0
+    # Help before anything acts: undo/prune/uninstall --help must
+    # never reach the journal, and demo --help must not run it.
+    if cmd in _SUBCOMMANDS and _wants_help(cmd, rest):
+        print(USAGE)
+        return 0
+    if cmd in ("demo", "bench"):
+        return demo.main(argv)
     if cmd == "hooks-config":
         print(json.dumps(hooks_config(rest[0] if rest else "txguard"),
                          indent=2))

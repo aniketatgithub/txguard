@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.2 - 2026-12-18
+
+Help and version now behave the way a first-time user expects on
+every surface. `txguard --version` (or `-V`) prints the version,
+`txguard help [subcommand]` prints usage, and every subcommand
+accepts `-h`/`--help` and prints help instead of acting: before
+this, `undo --help` tried to undo an entry named `--help`,
+`demo --help` ran the demo, and `hooks-config --help` treated the
+flag as a binary name. For `mcp-proxy`, only flags before the
+`--` separator are txguard's, so a server command's own `--help`
+still reaches the server. Unknown flags to `undo` and `audit`
+now exit 2 instead of being read as an entry id or a path.
+
+- 225 tests (4 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.1 - 2026-12-18
 
 Runnable library quickstart: `examples/guard_quickstart.py` creates a
