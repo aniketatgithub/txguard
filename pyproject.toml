@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "txguard"
+version = "0.1.0"
+description = "Transactional containment for AI agents: deterministic tool firewall, dry-run diff, snapshot rollback, budget kill-switch"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Aniket Kumar Tikariha" }]
+keywords = ["ai-agents", "mcp", "security", "rollback", "guardrails", "tool-use"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+[project.scripts]
+txguard = "txguard.demo:main"
+
+[project.urls]
+Homepage = "https://github.com/aniketatgithub/txguard"
+
+[tool.setuptools]
+packages = ["txguard"]
