@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.3 - 2026-12-18
+
+Flag values are validated before anything acts. `prune
+--older-than-days` with a negative or NaN age put the cutoff in
+the future and dropped every journal entry, fresh ones included;
+it now exits 2, and `Journal.prune` raises `ValueError` for a
+negative or non-finite age so library callers get the same
+guard. `uninstall --settings` with no path silently fell
+through and could still purge the journal with the hooks wired;
+it now exits 2 before touching anything, matching `doctor`.
+`log --session` with no value listed every session instead of
+erroring, and `hooks-config --bogus` treated the flag as a
+binary name; both now exit 2.
+
+- 228 tests (3 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.2 - 2026-12-18
 
 Help and version now behave the way a first-time user expects on

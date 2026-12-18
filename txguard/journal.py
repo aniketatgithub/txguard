@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import stat
 import time
@@ -373,6 +374,12 @@ class Journal:
         still verifies after a prune; that is a user-invoked rewrite,
         stated in docs/TRUST.md.
         """
+        if not math.isfinite(older_than_days) or older_than_days < 0:
+            # A negative or NaN age puts the cutoff in the future
+            # (or nowhere), which would drop every entry including
+            # fresh ones. Refuse instead of pruning the journal.
+            raise ValueError(
+                "older_than_days must be a finite number >= 0")
         cutoff = time.time() - older_than_days * 86400
         records = self.records()
         kept = [r for r in records

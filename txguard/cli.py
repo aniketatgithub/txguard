@@ -41,6 +41,7 @@ nothing conflicting is touched unless --force is explicit.
 from __future__ import annotations
 
 import json
+import math
 import os
 import platform
 import shutil
@@ -123,7 +124,11 @@ def _cmd_log(args: list[str], journal: Journal) -> int:
     it = iter(args)
     for arg in it:
         if arg == "--session":
-            session = next(it, "")
+            session = next(it, None)
+            if session is None:
+                print("--session needs a session id",
+                      file=sys.stderr)
+                return 2
         elif arg == "--limit":
             try:
                 limit = int(next(it, ""))
@@ -392,8 +397,11 @@ def _cmd_prune(args: list[str], journal: Journal) -> int:
             try:
                 days = float(next(it, ""))
             except ValueError:
-                print("--older-than-days needs a number",
-                      file=sys.stderr)
+                days = math.nan
+            if not math.isfinite(days) or days < 0:
+                print("--older-than-days needs a finite number "
+                      ">= 0 (a negative or NaN age would drop "
+                      "every entry)", file=sys.stderr)
                 return 2
         elif arg == "--dry-run":
             dry_run = True
@@ -416,6 +424,11 @@ def _cmd_uninstall(args: list[str], journal: Journal) -> int:
     for arg in it:
         if arg == "--settings":
             settings = next(it, None)
+            if settings is None:
+                # Never fall through to --purge-journal with the
+                # hooks still wired because the path was missing.
+                print("--settings needs a path", file=sys.stderr)
+                return 2
         elif arg == "--purge-journal":
             purge = True
         else:
@@ -558,6 +571,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if cmd in ("demo", "bench"):
         return demo.main(argv)
     if cmd == "hooks-config":
+        if len(rest) > 1 or (rest and rest[0].startswith("-")):
+            print("usage: txguard hooks-config [BINARY]",
+                  file=sys.stderr)
+            return 2
         print(json.dumps(hooks_config(rest[0] if rest else "txguard"),
                          indent=2))
         return 0

@@ -82,3 +82,68 @@ class TestCliHelp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArgumentValues(unittest.TestCase):
+    """Flag values are validated before anything acts.
+
+    A negative or NaN prune age used to put the cutoff in the
+    future and drop every journal entry, fresh ones included;
+    ``uninstall --settings`` with no path silently fell through
+    (and could still purge the journal); ``log --session`` with
+    no value listed every session; ``hooks-config --bogus``
+    treated the flag as a binary name.
+    """
+
+    setUp = TestCliHelp.setUp
+
+    def seed_entry(self):
+        from txguard.journal import Journal
+        ws = Path(self.tmp.name) / "ws"
+        ws.mkdir(exist_ok=True)
+        target = ws / "a.py"
+        target.write_text("x\n", encoding="utf-8")
+        journal = Journal()
+        payload = {"cwd": str(ws), "tool_name": "Write",
+                   "tool_input": {"file_path": str(target)}}
+        journal.record_pre(payload)
+        target.write_text("y\n", encoding="utf-8")
+        journal.record_post(payload)
+        return journal
+
+    def test_prune_rejects_negative_nan_inf_age(self):
+        journal = self.seed_entry()
+        for bad in ("-5", "nan", "inf", "-inf", "abc"):
+            code, _, err = run(["prune", "--older-than-days", bad])
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--older-than-days", err, bad)
+            self.assertEqual(len(journal.entries()), 1, bad)
+        with self.assertRaises(ValueError):
+            journal.prune(-1)
+        with self.assertRaises(ValueError):
+            journal.prune(float("nan"))
+        code, out, _ = run(["prune", "--older-than-days", "30",
+                            "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertIn("kept 1 entries", out)
+
+    def test_uninstall_settings_needs_path_before_purge(self):
+        self.seed_entry()
+        code, _, err = run(["uninstall", "--purge-journal",
+                            "--settings"])
+        self.assertEqual(code, 2)
+        self.assertIn("--settings needs a path", err)
+        self.assertTrue(self.home.exists())  # not purged
+
+    def test_log_session_and_hooks_config_values(self):
+        code, _, err = run(["log", "--session"])
+        self.assertEqual(code, 2)
+        self.assertIn("--session needs a session id", err)
+        for argv in (["hooks-config", "--bogus"],
+                     ["hooks-config", "a", "b"]):
+            code, _, err = run(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("usage: txguard hooks-config", err, argv)
+        code, out, _ = run(["hooks-config", "my-txguard"])
+        self.assertEqual(code, 0)
+        self.assertIn("my-txguard hook pre", out)
