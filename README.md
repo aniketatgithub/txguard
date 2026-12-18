@@ -30,11 +30,12 @@ The enforcement code path is the real one. Reproduce with
 | Check | Result |
 |---|---|
 | Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
-| Bench attack scenarios blocked | 10/10 |
+| Bench attack scenarios blocked (including 6 encoded-secret egress attempts) | 16/16 |
 | Benign legit tool calls falsely blocked | 0/60 |
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
+| Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
-| Unit tests | 35, CI on Python 3.10 to 3.13 |
+| Unit tests | 51, CI on Python 3.10 to 3.13 |
 
 ## Install
 
@@ -67,6 +68,10 @@ with guard.transaction() as tx:
 
 report = tx.rollback()          # one command, whole transaction
 assert report.hash_match        # state is hash-identical to before
+# If someone edited a touched file after the agent did, rollback
+# preserves their edit instead of clobbering it, names the item in
+# report.conflicts, and hash_match stays False with the reason attached.
+# tx.rollback(force=True) is the explicit human override.
 
 # Firewall verdicts are exceptions with rules and a diff attached
 guard.policy.freeze = True      # enforced freeze, not a prompt
@@ -102,7 +107,11 @@ guard.register(Tool(
      reviews and re-pins.
    - *Secret-egress scan:* egress arguments and egress results are
      scanned for secret patterns (cloud keys, tokens, private key
-     blocks, env-style assignments). Values are never echoed in verdicts.
+     blocks, env-style assignments) and for concrete secret values seen
+     in earlier tool results, such as a private file read. Both are
+     checked under base64, hex, URL-encoding, reversal, separator
+     splitting, and case folding, with up to two decoding layers.
+     Values are never echoed in verdicts.
    - *Enforced freeze, blast-radius caps, shell denylist, workspace
      path confinement.*
 2. **Dry-run diff preview.** File writes render a unified diff; DB
@@ -111,9 +120,16 @@ guard.register(Tool(
    what was stopped.
 3. **Snapshot + compensating rollback.** Inside a transaction, the
    prior state of every touched file and DB table is journaled on first
-   touch. `rollback()` restores it and verifies hash-identical state.
-   Custom tools register a compensating action; tools without one are
-   reported as non-rollbackable, never silently skipped.
+   touch, and the after-image of each call is captured. `rollback()`
+   restores prior state and verifies it by hash, but before restoring
+   an item it checks the current state against the agent's after-image.
+   If they differ, a concurrent edit landed in between: that item is
+   skipped, the human edit is preserved, and the conflict is named in
+   `report.conflicts` instead of the edit being silently clobbered
+   under a `hash_match=True`. Files are all-or-nothing; DB tables merge
+   at row level, undoing the agent's row changes while preserving
+   concurrent rows. Custom tools register a compensating action; tools
+   without one are reported as non-rollbackable, never silently skipped.
 4. **Per-task budget kill-switch.** Tool calls, estimated tokens, and
    cost, each a hard stop checked before the call runs. Blocked
    attempts count against the budget, so a looping agent burns out
@@ -129,11 +145,27 @@ guard.register(Tool(
   They never touch the network. Swap in real tools with the same flags
   (`egress=True`, `irreversible=True`, `private=True`,
   `untrusted=True`) to enforce the same policy on a live stack.
-- **Secret detection is pattern-based.** A novel or encoded secret can
-  pass the scan. The lethal-trifecta rule is the backstop: after
-  private data plus untrusted content, egress stops regardless.
-- **Shell is denylist-checked and marked non-rollbackable.** A shell
-  with real credentials is still a shell. Prefer narrow tools.
+- **Secret detection has hard limits.** Known encodings of known
+  shapes and of secret values seen in tool results are blocked, but
+  encryption, a secret chunked across separate calls, nesting deeper
+  than two decoding layers, or a novel secret shape that was never
+  read through a tool result can still pass. The lethal-trifecta rule
+  is the backstop: after private data plus untrusted content, egress
+  stops regardless of payload. Known secret values are held in memory
+  only and never logged, but they do live in the Guard process.
+- **Rollback conflict detection is exact for journaled files and DB
+  rows, approximate elsewhere.** Concurrent changes to resources the
+  transaction never touched are preserved and reported using a
+  stat-level fingerprint, so a same-size edit inside one filesystem
+  timestamp tick can go unreported (it is still never overwritten).
+  Row identity for merge conflicts uses the `id` field when present.
+  Opaque compensating actions registered by custom tools cannot be
+  conflict-checked. File bytes are restored; permissions, timestamps,
+  and extended attributes are not.
+- **Shell is denylist-checked and marked non-rollbackable.** The
+  denylist is a seatbelt, not containment: spelling variants and
+  interpreter one-liners get past any denylist. A shell with real
+  credentials is still a shell. Prefer narrow tools, or freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
   measured demo. Adapters (SQLite/Postgres, git journal, MCP proxy) are
   the roadmap below.
@@ -157,6 +189,18 @@ in seconds for the irreversible few, and undo for everything else.
 
 Starter issues are open for each of these. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Maintenance and support
+
+This is a small, single-maintainer project with a deliberate ceiling:
+one stdlib-only enforcement core, built-in tools, and adapters added
+only when they can be tested end to end. There is no SLA. Issues and
+pull requests are handled on a best-effort basis, response times are
+not guaranteed, and security reports get priority without a promised
+timeline. Pin a version, read the changelog before upgrading, and
+fork if you need guarantees this project does not offer. The honest
+scope section above is part of the contract: if a limit listed there
+is a dealbreaker for your stack, do not deploy around it and hope.
 
 ## License
 
