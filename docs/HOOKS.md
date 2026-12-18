@@ -1,0 +1,76 @@
+# Flight recorder hooks
+
+txguard can record what a coding agent actually changed, outside the
+workspace, and undo it later. This works with any harness that runs a
+command with a JSON payload on stdin before and after a tool call.
+Claude Code is the reference wiring.
+
+## Setup
+
+```bash
+pip install git+https://github.com/aniketatgithub/txguard
+txguard hooks-config   # prints the settings fragment below
+```
+
+Merge the printed fragment into `.claude/settings.json` in your
+project (or `~/.claude/settings.json` for every project):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+       "hooks": [{"type": "command", "command": "txguard hook pre"}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+       "hooks": [{"type": "command", "command": "txguard hook post"}]}
+    ]
+  }
+}
+```
+
+## What happens
+
+- Before a matched tool runs, the pre hook snapshots the before-state
+  of the target file. For Bash and other unscoped tools it snapshots a
+  bounded manifest of the workspace (skipping `.git`, `node_modules`,
+  virtualenvs; files over 2 MB are hashed but their bytes are not
+  stored, and undo says so instead of guessing).
+- After the tool runs, the post hook diffs and appends one entry to
+  the journal: `~/.local/share/txguard/journal.jsonl` by default,
+  override with `TXGUARD_HOME`. A journal root inside the workspace is
+  refused: the agent must not be able to delete its own recorder.
+- Raw tool inputs are never stored. Commands and file contents can
+  carry secrets, so entries keep only the tool name, paths, hashes,
+  and the content-addressed before-image blobs undo needs.
+- Hooks never block the agent. If recording fails, the error goes to
+  stderr and the hook still exits 0. This is a recorder, not a
+  firewall; use the `Guard` API when you want enforcement.
+
+## Log and undo
+
+```bash
+txguard log                 # recent entries, newest last
+txguard log --session <id>  # one agent session
+txguard undo last           # undo the newest undoable entry
+txguard undo <entry-id>     # prefix is fine
+```
+
+Undo restores created, modified, and deleted files to their
+before-state. If a file changed again after the agent touched it, undo
+refuses to clobber that later edit, names it as a conflict, and exits
+2. `txguard undo <id> --force` is the explicit human override. Undone
+entries stay in the journal, marked undone; the journal is append-only.
+
+## Honest limits
+
+- Only matched tools are recorded. An agent using an unmatched tool,
+  or a subprocess that outlives the post hook, can change files the
+  recorder attributes to the wrong entry or misses.
+- Manifest mode is bounded (5,000 files / 50 MB of before-images).
+  Truncation is recorded on the entry, never silent.
+- File bytes are restored; permissions, timestamps, and extended
+  attributes are not. Symlinks are not followed or restored.
+- Undo covers files. Database and API effects need the `Guard`
+  transaction API and its adapters.

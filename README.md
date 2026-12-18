@@ -36,7 +36,8 @@ The enforcement code path is the real one. Reproduce with
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
-| Unit tests | 62, CI on Python 3.10 to 3.13 |
+| Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
+| Unit tests | 76, CI on Python 3.10 to 3.13 |
 
 ## Install
 
@@ -118,6 +119,33 @@ guard.register(Tool(
     cost_usd=0.001,
 ))
 ```
+
+## Flight recorder for your coding agent
+
+The same journal, driven by your agent's own hooks instead of the
+Python API. Merge `txguard hooks-config` into `.claude/settings.json`
+(Claude Code PreToolUse/PostToolUse; any harness that runs a command
+with a JSON payload on stdin works), then:
+
+```bash
+txguard log          # what the agent changed, entry by entry
+txguard undo last    # restore the before-state of the newest entry
+```
+
+Before a Write/Edit/Bash tool runs, the pre hook snapshots the
+before-state (the target file, or a bounded workspace manifest for
+shell); after it runs, the post hook appends one entry to an
+append-only journal outside the workspace
+(`~/.local/share/txguard`, override with `TXGUARD_HOME`; a journal
+inside the workspace is refused, so the agent cannot delete its own
+recorder). Raw tool inputs are never stored, since commands and
+contents can carry secrets: entries keep tool name, paths, hashes, and
+the before-image blobs undo needs. Hooks never block the agent; a
+recording failure goes to stderr and the hook exits 0. Undo refuses to
+clobber a file that changed again after the agent touched it, names
+the conflict, and exits 2; `--force` is the explicit override.
+Details and honest limits: [docs/HOOKS.md](docs/HOOKS.md).
+
 
 ## What it enforces
 
@@ -215,9 +243,9 @@ in seconds for the irreversible few, and undo for everything else.
 
 - Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
 - MCP stdio proxy: pin tool descriptions at connect, enforce per task
-- Git-backed file journal for large workspaces
+- Git-backed file journal for large workspaces (hook journal shipped in 0.4.0)
 - Approval callback for irreversible tools (diff in, yes/no out)
-- Audit log export (JSONL) for incident replay
+- Audit log export (JSONL) for incident replay (journal is JSONL since 0.4.0; export tooling still open)
 
 Starter issues are open for each of these. See
 [CONTRIBUTING.md](CONTRIBUTING.md).

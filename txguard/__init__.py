@@ -19,9 +19,10 @@ from .core import (
     register_builtins,
     scan_secrets,
 )
+from .journal import Journal, UndoReport, hooks_config
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "AuditEntry",
@@ -29,15 +30,18 @@ __all__ = [
     "Budget",
     "BudgetExceeded",
     "Guard",
+    "Journal",
     "MockDB",
     "Policy",
     "SQLiteAdapter",
     "SQLiteDB",
     "RollbackReport",
     "Tool",
+    "UndoReport",
     "Transaction",
     "__version__",
     "pin_hash",
     "register_builtins",
+    "hooks_config",
     "scan_secrets",
 ]

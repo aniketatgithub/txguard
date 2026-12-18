@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.0 - 2026-12-17
+
+Flight recorder: hook pack, journal outside the workspace, log/undo.
+
+- `txguard hook pre|post` consumes Claude Code style hook payloads
+  (JSON on stdin; any harness with the same shape works). The pre hook
+  snapshots the before-state of the target file for Write/Edit/
+  MultiEdit/NotebookEdit, or a bounded workspace manifest for Bash
+  and other unscoped tools (skips `.git`/`node_modules`/venvs, caps
+  5,000 files and 50 MB of before-images, truncation recorded on the
+  entry). The post hook diffs and appends one entry to an append-only
+  JSONL journal.
+- The journal lives outside the workspace (`~/.local/share/txguard`,
+  `TXGUARD_HOME` to override); a journal root inside the workspace is
+  refused so the agent cannot delete its own recorder. Raw tool inputs
+  are never stored: entries keep tool name, paths, hashes, and
+  content-addressed before-image blobs. Hooks never block the agent:
+  failures go to stderr and the hook exits 0.
+- `txguard log [--session ID]` lists entries with created/modified/
+  deleted files. `txguard undo [ID|last] [--force]` restores the
+  before-state and refuses to clobber a file that changed again after
+  the agent touched it (conflict named, exit 2); `--force` is the
+  explicit override. Undone entries stay in the journal, marked.
+- `txguard hooks-config` prints the Claude Code settings fragment.
+  `Journal`, `UndoReport`, and `hooks_config` are exported for
+  programmatic use. Docs: docs/HOOKS.md, including honest limits
+  (matched tools only, oversize before-images hashed not stored,
+  bytes restored but not permissions/timestamps).
+- 76 unit tests (14 new), demo bench unchanged at 16/16 blocked,
+  0/60 benign false blocks.
+
 ## 0.3.0 - 2026-12-17
 
 Real SQLite adapter (issue #1): the mock DB semantics, on a real file.
