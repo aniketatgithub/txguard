@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.13.0 - 2026-12-18
+
+Permission mode is journaled state on POSIX, closing a silent hole:
+an agent `chmod 777` with no byte change was invisible to every
+surface (hook journal recorded no change, rollback restored bytes
+and left the mode, state hash still matched).
+
+- Hook journal: snapshots carry `mode`; mode-only changes record an
+  entry, undo restores the mode (including for deleted and oversize
+  files), and a human `chmod` after the tool ran is a conflict.
+  Legacy entries without `after_mode` still undo.
+- Memory and git backends: full mode restored with bytes; git
+  snapshots carry the mode next to the blob id. Mode is part of
+  `state_hash()` and the concurrent-change fingerprint.
+- Documented asymmetry: in a `Guard` transaction a mode-only
+  divergence is not a conflict (agent chmod after its last write
+  must be undoable), so a human chmod-only change in that window is
+  overwritten; human bytes are always preserved.
+- 143 tests (6 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.12.1 - 2026-12-17
 
 Property-test fix: tree-state keys are now POSIX-normalized, so the

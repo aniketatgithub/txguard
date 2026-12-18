@@ -137,6 +137,19 @@ class GitJournalTests(unittest.TestCase):
         journal.restore(crlf, snap)
         self.assertEqual(crlf.read_bytes(), b"line one\r\nline two\r\n")
 
+
+    @unittest.skipUnless(os.name == "posix", "permission modes are POSIX state")
+    def test_full_mode_restored_not_just_exec_bit(self):
+        cfg = self.root / "cfg.txt"
+        cfg.write_text("c\n")
+        cfg.chmod(0o640)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="cfg.txt", content="agent\n")
+            cfg.chmod(0o777)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(stat.S_IMODE(cfg.stat().st_mode), 0o640)
+
     def test_non_repo_and_unknown_backend_rejected(self):
         plain = Path(self.tmp.name) / "plain"
         plain.mkdir()

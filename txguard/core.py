@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -1056,6 +1057,11 @@ class Guard:
             rel = path.relative_to(self.root).as_posix()
             h.update(rel.encode())
             h.update(b"\x00")
+            if os.name == "posix":
+                # Mode is state: a rollback that restores bytes but
+                # leaves an agent chmod behind is not hash-identical.
+                h.update(oct(stat.S_IMODE(path.stat().st_mode)).encode())
+                h.update(b"\x00")
             h.update(path.read_bytes())
             h.update(b"\x00")
         h.update(b"DB\x00")
@@ -1091,6 +1097,7 @@ class Guard:
             )
         else:
             tx._file_snapshots[rel] = path.read_bytes() if path.is_file() else None
+            tx._file_modes[rel] = _posix_mode(path)
 
     def _snapshot_table(self, table: str) -> None:
         tx = self._active_tx
@@ -1101,18 +1108,19 @@ class Guard:
             return
         tx._table_snapshots[table] = self.db.get_table(table)
 
-    def _manifests(self) -> tuple[dict[str, tuple[int, int]], dict[str, str]]:
+    def _manifests(self) -> tuple[dict[str, tuple], dict[str, str]]:
         """Cheap state fingerprint for concurrent-change detection on
         resources the transaction did not journal. Journaled files and
         tables get exact byte/row after-images; untouched resources are
         never written by rollback, so a stat-level fingerprint is enough
         to report that they changed concurrently."""
-        files: dict[str, tuple[int, int]] = {}
+        files: dict[str, tuple] = {}
         for path in self._workspace_files():
-            stat = path.stat()
+            st = path.stat()
             files[path.relative_to(self.root).as_posix()] = (
-                stat.st_size,
-                stat.st_mtime_ns,
+                st.st_size,
+                st.st_mtime_ns,
+                stat.S_IMODE(st.st_mode) if os.name == "posix" else None,
             )
         tables = {
             name: json.dumps(self.db.get_table(name), sort_keys=True, default=str)
@@ -1405,6 +1413,17 @@ class Guard:
 _NON_FILE = object()  # a path exists but is not a regular file
 
 
+def _posix_mode(path: Path) -> Optional[int]:
+    """Permission bits are journaled state on POSIX; elsewhere None
+    (mode comparison then always agrees, preserving old behavior)."""
+    if os.name != "posix" or not path.is_file():
+        return None
+    try:
+        return stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        return None
+
+
 def _row_key(row: Any) -> str:
     return json.dumps(row, sort_keys=True, default=str)
 
@@ -1461,6 +1480,7 @@ class Transaction:
         self.guard = guard
         self.dry_run = dry_run
         self._file_snapshots: dict[str, Optional[bytes]] = {}
+        self._file_modes: dict[str, Optional[int]] = {}
         self._table_snapshots: dict[str, Optional[list]] = {}
         self._file_after: dict[str, Any] = {}
         self._table_after: dict[str, Optional[list]] = {}
@@ -1469,7 +1489,7 @@ class Transaction:
         self._restores: list[tuple[str, Callable[[], None]]] = []
         self._non_rollbackable: list[str] = []
         self._concurrent: list[str] = []
-        self._baseline_files: dict[str, tuple[int, int]] = {}
+        self._baseline_files: dict[str, tuple] = {}
         self._baseline_tables: dict[str, str] = {}
         self.planned: list[tuple[str, dict, str]] = []
         self.hash_before = ""
@@ -1592,6 +1612,7 @@ class Transaction:
             conflicts=conflicts,
         )
         self._file_snapshots.clear()
+        self._file_modes.clear()
         self._table_snapshots.clear()
         self._file_after.clear()
         self._table_after.clear()
@@ -1626,7 +1647,9 @@ class Transaction:
         else:
             current = None
         after = self._file_after.get(rel, current)
-        if current == prior:
+        prior_mode = self._file_modes.get(rel)
+        current_mode = _posix_mode(path)
+        if current == prior and current_mode == prior_mode:
             restored.append(f"file {rel} (already at prior state)")
             return
         if current is _NON_FILE:
@@ -1636,12 +1659,18 @@ class Transaction:
                 f"file {rel} (replaced by a non-file; left untouched)"
             )
             return
-        if current != after and not force:
+        # Bytes decide conflict; mode alone never does. An agent
+        # chmod after its last write is not in the after-image, and
+        # undoing it is the point; a human chmod-only change in the
+        # same window is overwritten (documented in README), while
+        # human bytes are always preserved.
+        diverged = current != after
+        if diverged and not force:
             conflicts.append(
                 f"file {rel} (concurrent edit preserved; rollback skipped)"
             )
             return
-        if current != after:
+        if diverged:
             conflicts.append(
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
@@ -1652,6 +1681,8 @@ class Transaction:
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(prior)
+            if prior_mode is not None and os.name == "posix":
+                path.chmod(prior_mode)
             restored.append(f"file {rel} (prior bytes restored)")
 
     def _rollback_file_git(
@@ -1683,7 +1714,8 @@ class Transaction:
             return
         after = self._file_after.get(rel)
         diverged = after is _NON_FILE or (
-            isinstance(after, GitSnapshot) and not journal.matches(path, after)
+            isinstance(after, GitSnapshot)
+            and not journal.matches(path, after, include_mode=False)
         )
         if diverged:
             if not force:

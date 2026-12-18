@@ -21,9 +21,13 @@ This backend stores snapshots as git blob objects instead:
   HEAD or reflog change: blob objects are unreachable until rollback
   reads them back with ``git cat-file``. History is never rewritten
   and files outside the transaction are never touched.
-- The executable bit is recorded alongside the blob id and restored
-  on rollback; other permission bits are not journaled (git itself
-  only tracks the executable bit).
+- The full POSIX permission mode is recorded alongside the blob id
+  (git itself only tracks the executable bit, so the mode lives in
+  the snapshot, not the object store) and restored on rollback. A
+  mode-only change (``chmod`` with no byte change) therefore counts
+  as a change, and a concurrent human ``chmod`` after the agent's
+  edit is a conflict, not something rollback silently overwrites.
+  On non-POSIX platforms the mode is not recorded.
 - ``diff(rel, prior, current)`` renders a real unified diff between
   the snapshot blob and current bytes via ``git diff --no-index``
   semantics implemented with difflib, so binary content is reported
@@ -52,6 +56,7 @@ class GitSnapshot:
 
     oid: Optional[str]  # None means the file did not exist
     executable: bool = False
+    mode: Optional[int] = None  # POSIX permission bits, if recorded
 
 
 class GitJournal:
@@ -108,8 +113,10 @@ class GitJournal:
         if not path.is_file():
             return GitSnapshot(oid=None)
         oid = self._git("hash-object", "-w", "--no-filters", "--", str(path)).stdout.decode().strip()
-        executable = bool(path.stat().st_mode & stat.S_IXUSR)
-        return GitSnapshot(oid=oid, executable=executable)
+        st_mode = path.stat().st_mode
+        executable = bool(st_mode & stat.S_IXUSR)
+        mode = stat.S_IMODE(st_mode) if os.name == "posix" else None
+        return GitSnapshot(oid=oid, executable=executable, mode=mode)
 
     def oid_of(self, path: Path) -> Optional[str]:
         """Blob id the file's current bytes would have, writing nothing."""
@@ -122,12 +129,20 @@ class GitJournal:
             return None
         return self._git("cat-file", "blob", snapshot.oid).stdout
 
-    def matches(self, path: Path, snapshot: GitSnapshot) -> bool:
+    def matches(self, path: Path, snapshot: GitSnapshot,
+                include_mode: bool = True) -> bool:
         """Exact state check without loading either side into memory
-        beyond git's own hashing."""
+        beyond git's own hashing. ``include_mode=False`` compares
+        bytes only: core rollback uses that for the after-image, so
+        an agent chmod after its last write is undone rather than
+        misread as a concurrent human edit (bytes still conflict)."""
         if snapshot.oid is None:
             return not path.exists()
-        return path.is_file() and self.oid_of(path) == snapshot.oid
+        if not path.is_file() or self.oid_of(path) != snapshot.oid:
+            return False
+        if include_mode and snapshot.mode is not None and os.name == "posix":
+            return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
+        return True
 
     def restore(self, path: Path, snapshot: GitSnapshot) -> None:
         if snapshot.oid is None:
@@ -137,11 +152,14 @@ class GitJournal:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(self.read(snapshot) or b"")
         if os.name == "posix":
-            mode = path.stat().st_mode
-            if snapshot.executable:
-                path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-            else:
-                path.chmod(mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
+            if snapshot.mode is not None:
+                path.chmod(snapshot.mode)
+            else:  # legacy snapshot: executable bit only
+                mode = path.stat().st_mode
+                if snapshot.executable:
+                    path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                else:
+                    path.chmod(mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
 
     def diff(self, rel: str, prior: GitSnapshot, current: Path) -> str:
         """Unified diff from the snapshot to the file's current state."""

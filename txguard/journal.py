@@ -257,16 +257,20 @@ class Journal:
         try:
             if path.is_symlink() or not path.is_file():
                 return {"path": str(path), "hash": None, "blob": None,
+                        "mode": None,
                         "absent": not path.exists() and not path.is_symlink()}
+            mode = (stat.S_IMODE(path.stat().st_mode)
+                    if os.name == "posix" else None)
             data = path.read_bytes()
         except OSError:
             return {"path": str(path), "hash": None, "blob": None,
-                    "absent": False, "unreadable": True}
+                    "mode": None, "absent": False, "unreadable": True}
         if len(data) > MAX_FILE_BYTES:
             return {"path": str(path), "hash": _sha(data), "blob": None,
-                    "absent": False, "oversize": True}
+                    "mode": mode, "absent": False, "oversize": True}
         return {"path": str(path), "hash": _sha(data),
-                "blob": self._store_blob(data), "absent": False}
+                "blob": self._store_blob(data), "mode": mode,
+                "absent": False}
 
     def _manifest(self, workspace: Path) -> tuple[dict[str, dict], bool]:
         """Bounded before-state of a whole workspace (shell tools)."""
@@ -395,7 +399,8 @@ class Journal:
             b = before.get(path) or {"hash": None, "blob": None, "absent": True}
             a = after.get(path) or {"hash": None, "blob": None, "absent": True}
             if b.get("hash") == a.get("hash") and \
-                    bool(b.get("absent")) == bool(a.get("absent")):
+                    bool(b.get("absent")) == bool(a.get("absent")) and \
+                    b.get("mode") == a.get("mode"):
                 continue
             changes.append({
                 "path": path,
@@ -403,8 +408,10 @@ class Journal:
                 "before_blob": b.get("blob"),
                 "before_absent": bool(b.get("absent")),
                 "before_oversize": bool(b.get("oversize")),
+                "before_mode": b.get("mode"),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
+                "after_mode": a.get("mode"),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -465,8 +472,13 @@ class Journal:
             current = self._snapshot_file(path)
             cur_hash = current.get("hash")
             cur_absent = bool(current.get("absent"))
+            # Legacy entries carry no after_mode; only judge the mode
+            # when the entry recorded one, so old journals still undo.
+            mode_diverged = ("after_mode" in change
+                             and current.get("mode") != change.get("after_mode"))
             if not force and (cur_hash != change.get("after_hash")
-                              or cur_absent != bool(change.get("after_absent"))):
+                              or cur_absent != bool(change.get("after_absent"))
+                              or mode_diverged):
                 report.conflicts.append(str(path))
                 continue
             if change.get("before_absent"):
@@ -477,10 +489,20 @@ class Journal:
                 except OSError:
                     report.conflicts.append(str(path))
                 continue
+            before_mode = change.get("before_mode")
             blob = change.get("before_blob")
             if not blob or change.get("before_oversize"):
-                report.conflicts.append(
-                    f"{path} (before-image not stored: oversize)")
+                # A mode-only change needs no before-image bytes: if
+                # the bytes are already the before bytes, restoring
+                # the mode is the whole undo, oversize or not.
+                if (before_mode is not None and os.name == "posix"
+                        and cur_hash == change.get("before_hash")
+                        and path.is_file()):
+                    path.chmod(before_mode)
+                    report.restored.append(str(path))
+                else:
+                    report.conflicts.append(
+                        f"{path} (before-image not stored: oversize)")
                 continue
             data = (self.blobs / blob).read_bytes()
             if _sha(data) != change.get("before_hash"):
@@ -490,6 +512,8 @@ class Journal:
             tmp = path.with_name(f".{path.name}.txguard-{uuid.uuid4().hex[:8]}")
             tmp.write_bytes(data)
             tmp.replace(path)
+            if before_mode is not None and os.name == "posix":
+                path.chmod(before_mode)
             report.restored.append(str(path))
         if report.clean:
             self._append({"type": "undo", "entry": entry["id"],

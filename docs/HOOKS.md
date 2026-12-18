@@ -70,7 +70,10 @@ entries stay in the journal, marked undone; the journal is append-only.
   recorder attributes to the wrong entry or misses.
 - Manifest mode is bounded (5,000 files / 50 MB of before-images).
   Truncation is recorded on the entry, never silent.
-- File bytes are restored; permissions, timestamps, and extended
-  attributes are not. Symlinks are not followed or restored.
+- File bytes and POSIX permission mode are restored; a mode-only
+  change (`chmod` with no byte change) is recorded and undoable,
+  and a human `chmod` after the agent's tool ran is a conflict, not
+  something undo overwrites. Timestamps and extended attributes are
+  not restored. Symlinks are not followed or restored.
 - Undo covers files. Database and API effects need the `Guard`
   transaction API and its adapters.

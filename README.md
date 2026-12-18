@@ -50,7 +50,7 @@ The enforcement code path is the real one. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 137 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 143 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Install
 
@@ -258,8 +258,8 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
    content deduplicates to zero extra storage, untracked files work the
    same, and HEAD, the index, and history are never touched (snapshot
    blobs stay unreachable until `git gc`). Conflict semantics and hash
-   verification are identical; the executable bit is restored, other
-   permission bits are not journaled.
+   verification are identical, and the full POSIX permission mode is
+   journaled alongside the blob id and restored with the bytes.
 4. **Per-task budget kill-switch.** Tool calls, estimated tokens, and
    cost, each a hard stop checked before the call runs. Blocked
    attempts count against the budget, so a looping agent burns out
@@ -310,8 +310,16 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   timestamp tick can go unreported (it is still never overwritten).
   Row identity for merge conflicts uses the `id` field when present.
   Opaque compensating actions registered by custom tools cannot be
-  conflict-checked. File bytes are restored; permissions, timestamps,
-  and extended attributes are not.
+  conflict-checked. File bytes and POSIX permission mode are
+  restored (mode is part of the state hash, so a leftover agent
+  `chmod` fails verification instead of passing silently);
+  timestamps and extended attributes are not. One asymmetry: in a
+  `Guard` transaction a mode-only divergence never counts as a
+  conflict, because an agent `chmod` after its last write is not in
+  the after-image and undoing it is the point, so a human chmod-only
+  change in that same window is overwritten while human bytes are
+  always preserved. The hook journal captures its after-image after
+  the tool runs, so there a later human `chmod` is a conflict.
 - **Shell is denylist-checked and marked non-rollbackable.** The
   denylist normalizes spelling variants ($IFS, quote/backslash
   splices, hex quoting, variable expansion) and matches on command

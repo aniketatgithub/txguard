@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -188,6 +189,50 @@ class TestCli(JournalCase):
         self.assertEqual(code, 2)
         self.assertIn("conflict", err)
         self.assertEqual((self.ws / "a.py").read_text(), "human\n")
+
+
+
+@unittest.skipUnless(os.name == "posix", "permission modes are POSIX state")
+class TestJournalModes(JournalCase):
+    def mode(self, name):
+        return stat.S_IMODE((self.ws / name).stat().st_mode)
+
+    def bash(self, fn):
+        p = self.payload("Bash", {"command": "agent shell"})
+        self.journal.record_pre(p)
+        fn()
+        return self.journal.record_post(p)
+
+    def test_mode_only_change_recorded_and_undone(self):
+        (self.ws / "secret.txt").write_text("s\n")
+        (self.ws / "secret.txt").chmod(0o600)
+        entry = self.bash(lambda: (self.ws / "secret.txt").chmod(0o777))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertEqual(entry["changes"][0]["before_mode"], 0o600)
+        self.assertEqual(entry["changes"][0]["after_mode"], 0o777)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertEqual(self.mode("secret.txt"), 0o600)
+
+    def test_human_chmod_after_agent_is_conflict(self):
+        (self.ws / "app.py").write_text("v1\n")
+        (self.ws / "app.py").chmod(0o644)
+        entry = self.bash(lambda: (self.ws / "app.py").chmod(0o755))
+        (self.ws / "app.py").chmod(0o600)  # human, after the agent
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(self.mode("app.py"), 0o600)
+        forced = self.journal.undo(entry["id"], force=True)
+        self.assertTrue(forced.clean)
+        self.assertEqual(self.mode("app.py"), 0o644)
+
+    def test_deleted_file_undo_restores_mode(self):
+        (self.ws / "run.sh").write_text("#!/bin/sh\n")
+        (self.ws / "run.sh").chmod(0o750)
+        entry = self.bash(lambda: (self.ws / "run.sh").unlink())
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertEqual(self.mode("run.sh"), 0o750)
 
 
 if __name__ == "__main__":

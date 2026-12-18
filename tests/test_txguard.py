@@ -1,5 +1,7 @@
 import base64
+import os
 import random
+import stat
 import tempfile
 import unittest
 import urllib.parse
@@ -280,6 +282,32 @@ class TestTransactions(GuardCase):
         tx.rollback()
         self.assertEqual(self.guard.state_hash(), before)
 
+
+
+class TestRollbackModes(GuardCase):
+    @unittest.skipUnless(os.name == "posix", "permission modes are POSIX state")
+    def test_agent_chmod_undone_and_hash_matches(self):
+        cfg = self.root / "cfg.txt"
+        cfg.write_text("c\n")
+        cfg.chmod(0o600)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="cfg.txt", content="agent\n")
+            cfg.chmod(0o777)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(stat.S_IMODE(cfg.stat().st_mode), 0o600)
+        self.assertEqual(cfg.read_text(), "c\n")
+
+    @unittest.skipUnless(os.name == "posix", "permission modes are POSIX state")
+    def test_deleted_file_rollback_restores_mode(self):
+        script = self.root / "run.sh"
+        script.write_text("#!/bin/sh\n")
+        script.chmod(0o750)
+        with self.guard.transaction() as tx:
+            tx.call("fs_delete", path="run.sh")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o750)
 
 class TestSecrets(unittest.TestCase):
     def test_patterns(self):
