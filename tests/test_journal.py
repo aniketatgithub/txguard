@@ -407,5 +407,74 @@ class TestOwnStateNeverJournaled(JournalCase):
         self.assertEqual(victim.read_text(), "current\n")
 
 
+class TestParentDirectorySwap(JournalCase):
+    def swap_parent(self, entry, name="note.txt", content="after\n"):
+        victim = Path(self.tmp.name) / "victim"
+        victim.mkdir(exist_ok=True)
+        planted = victim / name
+        planted.write_text(content)
+        change = [c for c in entry["changes"]
+                  if c["path"].endswith(name)][0]
+        if change.get("after_mode") is not None:
+            os.chmod(planted, change["after_mode"])
+        if change.get("after_mtime_ns") is not None:
+            os.utime(planted, ns=(change["after_mtime_ns"],
+                                  change["after_mtime_ns"]))
+        sub = self.ws / "sub"
+        for child in sub.iterdir():
+            child.unlink()
+        sub.rmdir()
+        sub.symlink_to(victim, target_is_directory=True)
+        return planted
+
+    def test_undo_refuses_swapped_parent(self):
+        entry = self.edit("sub/note.txt", "before\n", "after\n")
+        planted = self.swap_parent(entry)
+        report = self.journal.undo(entry["id"], force=True)
+        self.assertFalse(report.clean)
+        self.assertIn("swapped parent", report.conflicts[0])
+        self.assertEqual(planted.read_text(), "after\n")
+
+    def test_undo_refuses_swapped_parent_for_created_file(self):
+        entry = self.edit("sub/note.txt", None, "after\n")
+        planted = self.swap_parent(entry)
+        report = self.journal.undo(entry["id"], force=True)
+        self.assertFalse(report.clean)
+        self.assertIn("swapped parent", report.conflicts[0])
+        self.assertEqual(planted.read_text(), "after\n")
+
+    def test_preexisting_symlinked_parent_still_undoes(self):
+        real = Path(self.tmp.name) / "real"
+        real.mkdir()
+        (real / "note.txt").write_text("before\n")
+        (self.ws / "sub").symlink_to(real, target_is_directory=True)
+        p = self.payload("Write",
+                         {"file_path": str(self.ws / "sub" / "note.txt")})
+        self.journal.record_pre(p)
+        (real / "note.txt").write_text("after\n")
+        entry = self.journal.record_post(p)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual((real / "note.txt").read_text(), "before\n")
+
+    def test_undo_refuses_legacy_entry_under_symlinked_parent(self):
+        victim = Path(self.tmp.name) / "victim"
+        victim.mkdir()
+        (victim / "note.txt").write_text("current\n")
+        (self.ws / "sub").symlink_to(victim, target_is_directory=True)
+        self.journal._append({
+            "type": "entry", "id": "legacyparent1", "ts": 0,
+            "session": "s1", "tool": "Write", "cwd": str(self.ws),
+            "changes": [{
+                "path": str(self.ws / "sub" / "note.txt"),
+                "before_hash": "0" * 64, "before_blob": None,
+                "before_absent": True, "after_hash": "1" * 64,
+                "after_absent": False}]})
+        report = self.journal.undo("legacyparent1", force=True)
+        self.assertFalse(report.clean)
+        self.assertIn("is a symlink", report.conflicts[0])
+        self.assertEqual((victim / "note.txt").read_text(), "current\n")
+
+
 if __name__ == "__main__":
     unittest.main()

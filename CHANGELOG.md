@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.9 - 2026-12-18
+
+Undo no longer acts through a swapped parent directory. The
+conflict checks snapshot a path as it resolves when undo runs, so
+replacing a recorded file's parent directory with a symlink to
+elsewhere (and planting a file matching the after-state) passed
+every check and the restore landed in the link target, outside
+the workspace (reproduced: undo rewrote a file in a victim
+directory and reported clean). Each change now records where its
+parent directory resolved before the tool ran, and undo refuses,
+naming both resolutions, when the parent resolves somewhere else
+now. `--force` overrides conflicts, never this. A parent symlink
+that was already there at record time resolves the same and
+still undoes, and legacy entries without the field refuse a
+symlinked ancestor below the recorded workspace.
+
+- 244 tests (4 new: swapped parent on modify and on create,
+  pre-existing symlinked parent still undoes, legacy entry under
+  a symlinked parent); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.8 - 2026-12-18
 
 The recorder no longer journals its own state. A tool call aimed

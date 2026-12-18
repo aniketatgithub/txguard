@@ -579,12 +579,25 @@ class Journal:
         # inside, so directories journal xattrs only. atime/ctime
         # are never journaled (reads update atime; ctime cannot be
         # set). See xattr_state for namespace/platform limits.
+        # The resolved parent is state too: undo acts on the path
+        # as it resolves when undo runs, so a parent directory
+        # swapped for a symlink after recording would aim the
+        # restore (or delete) at whatever the link points at,
+        # outside the workspace. Recording where the parent
+        # resolved before the tool ran lets undo refuse that swap
+        # while still undoing edits made through a parent symlink
+        # that was already there.
+        try:
+            parent_resolved = str(path.parent.resolve())
+        except (OSError, RuntimeError):
+            parent_resolved = None
         base = {"path": str(path), "hash": None, "blob": None,
                 "mode": None, "symlink": None, "dir": False,
                 "special": None, "nlink": None, "link_id": None,
                 "mtime_ns": None, "xattrs": None,
                 "xattrs_digest": None, "xattrs_oversize": False,
                 "target_mtime_ns": None,
+                "parent_resolved": parent_resolved,
                 "absent": False}
         try:
             if path.is_symlink():
@@ -844,6 +857,9 @@ class Journal:
                 "before_xattrs_digest": b.get("xattrs_digest"),
                 "before_xattrs_oversize": bool(b.get("xattrs_oversize")),
                 "before_target_mtime_ns": b.get("target_mtime_ns"),
+                "before_parent_resolved": (
+                    b.get("parent_resolved")
+                    or a.get("parent_resolved")),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
                 "after_mode": a.get("mode"),
@@ -953,6 +969,53 @@ class Journal:
                 and change.get("before_target_mtime_ns")
                 == change.get("after_target_mtime_ns"))
 
+    @staticmethod
+    def _parent_swapped(change: dict, entry: dict,
+                        path: Path) -> Optional[str]:
+        """Why undoing this change would act through a swapped
+        parent directory, or None.
+
+        The conflict checks snapshot the path as it resolves now,
+        so a parent directory replaced by a symlink to elsewhere
+        (with a planted file matching the after-state) passes them
+        and the restore or delete lands outside the workspace.
+        Entries that recorded where the parent resolved before the
+        tool ran are judged against that: a parent symlink that
+        was already there resolves the same and undoes normally,
+        a swapped one does not. Legacy entries without the field
+        fall back to refusing a symlinked ancestor below the
+        recorded workspace. ``--force`` overrides conflicts, never
+        this, same as the broken-chain and own-state refusals.
+        """
+        recorded = change.get("before_parent_resolved")
+        if recorded:
+            try:
+                current = str(path.parent.resolve())
+            except (OSError, RuntimeError):
+                current = None
+            if current != recorded:
+                return (f"{path} (parent directory now resolves to "
+                        f"{current}, not {recorded} as recorded; "
+                        f"undo would act through a swapped parent, "
+                        f"not undoable)")
+            return None
+        cwd = entry.get("cwd")
+        if not cwd:
+            return None
+        try:
+            rel = Path(os.path.abspath(path)).relative_to(
+                Path(os.path.abspath(cwd)))
+        except ValueError:
+            return None
+        ancestor = Path(os.path.abspath(cwd))
+        for part in rel.parts[:-1]:
+            ancestor = ancestor / part
+            if ancestor.is_symlink():
+                return (f"{path} (parent directory {ancestor} is "
+                        f"a symlink; undo would act through it, "
+                        f"not undoable)")
+        return None
+
     def undo(self, ref: str = "last", force: bool = False) -> UndoReport:
         self._require_intact_chain("undo")
         entry = self._resolve_entry(ref)
@@ -977,6 +1040,10 @@ class Journal:
                 report.conflicts.append(
                     f"{path} (inside the journal root; recorder "
                     f"state is not undoable)")
+                continue
+            swapped = self._parent_swapped(change, entry, path)
+            if swapped is not None:
+                report.conflicts.append(swapped)
                 continue
             current = self._snapshot_file(path, store_blob=False)
             cur_hash = current.get("hash")

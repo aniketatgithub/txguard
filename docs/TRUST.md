@@ -67,7 +67,15 @@ recorder also never journals its own state: a tool call aimed
 at the journal root (journal.jsonl, a blob, a pending snapshot)
 records no change, so undo can never restore an old journal
 over newer entries and erase history into a verifying prefix;
-undo refuses legacy entries that name recorder files. Appends and
+undo refuses legacy entries that name recorder files. Each change
+also records where its parent directory resolved before the tool
+ran, and undo refuses when the parent resolves somewhere else now:
+a directory swapped for a symlink after recording (with a planted
+file matching the after-state) would otherwise aim the restore or
+delete at the link target, outside the workspace, and `--force`
+does not override that refusal. A parent symlink that was already
+there at record time resolves the same and undoes normally.
+Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook
 processes: without it, two hooks chaining to the same last line would
