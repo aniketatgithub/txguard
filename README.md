@@ -2,15 +2,18 @@
 
 **Agents can act. Every action can be undone.**
 
-A flight recorder for AI agents, with verified undo: every mutating
-tool call is journaled outside the workspace before it happens, so
+txguard is an AI agent safety tool: a flight recorder for coding
+agents with verified undo and rollback. It records Claude Code hooks
+and MCP tool calls in a hash-chained audit journal outside the
+workspace, journaling each mutation before it happens, so
 `txguard log` shows what your agent did while you slept and
-`txguard undo` restores the before-state, refusing to clobber a file
-that changed again since. Around the recorder sit a deterministic
-tool firewall, dry-run diffs, snapshot rollback verified by hash, and
-a per-task budget kill-switch. Stdlib-only Python, no model calls in
-the enforcement path, no telemetry, no paid APIs. What it does with
-its position in your tool path, stated verifiably:
+`txguard undo` restores the before-state. Undo refuses to clobber a
+file that changed again since the agent touched it. Around the
+recorder sit a deterministic tool firewall, dry-run diffs, snapshot
+rollback verified by SHA-256 hash, and a per-task budget
+kill-switch. Stdlib-only Python, no model calls in the enforcement
+path, no telemetry, no paid APIs. What it does with its position in
+your tool path, stated verifiably:
 [docs/TRUST.md](docs/TRUST.md) · [docs/HOOKS.md](docs/HOOKS.md) ·
 [docs/MCP-PROXY.md](docs/MCP-PROXY.md)
 
@@ -28,35 +31,11 @@ Approval prompts do not fix this: people approve almost all of them.
 txguard moves the brake to the tool boundary, where rules are
 deterministic and mutations are journaled before they happen.
 
-## Measured, not claimed
-
-Simulated agent, mock DB, mock egress (nothing touches the network).
-The enforcement code path is the real one. Reproduce with
-`python -m txguard demo`:
-
-| Check | Result |
-|---|---|
-| Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
-| Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
-| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push) | 55/55 attacks blocked, 0/37 benign controls blocked |
-| Benign legit tool calls falsely blocked | 0/60 |
-| Rollback restores hash-identical state | yes, verified by SHA-256 |
-| Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
-| Demo + bench runtime | under 0.1s |
-| SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
-| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
-| Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
-| MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
-| Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
-| Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
-| Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 143 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
-
 ## Install
 
 ```bash
 pip install git+https://github.com/aniketatgithub/txguard
-python -m txguard demo   # the replay above, plus the bench
+python -m txguard demo   # measured demo replay, plus the bench
 ```
 
 As an agent skill (setup, log/undo workflow, freeze and MCP proxy
@@ -157,7 +136,7 @@ guard.register(Tool(
 ))
 ```
 
-## Flight recorder for your coding agent
+## Flight recorder for Claude Code hooks
 
 The same journal, driven by your agent's own hooks instead of the
 Python API. Merge `txguard hooks-config` into `.claude/settings.json`
@@ -192,7 +171,6 @@ after the agent touched it, names the conflict, and exits 2;
 cannot quietly unwire the recorder. Details and honest limits:
 [docs/HOOKS.md](docs/HOOKS.md) and [docs/TRUST.md](docs/TRUST.md).
 
-
 ## MCP stdio proxy
 
 Wrap any MCP server and the same firewall runs at its tool boundary:
@@ -215,6 +193,65 @@ config. The proxy cannot undo a downstream effect, and says so:
 mutating calls are gated, irreversible ones need explicit approval.
 Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
+## Measured, not claimed
+
+Measured on 2026-12-18 against txguard 0.13.0. Method: simulated
+agent, mock DB, and mock egress, so nothing touches the network; the
+enforcement code path is the real one. The Postgres row comes from
+the CI job running against a real postgres:16 service. Counts below
+are from that version and its test suite. Reproduce with
+`python -m txguard demo`:
+
+| Check | Result |
+|---|---|
+| Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
+| Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
+| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push) | 55/55 attacks blocked, 0/37 benign controls blocked |
+| Benign legit tool calls falsely blocked | 0/60 |
+| Rollback restores hash-identical state | yes, verified by SHA-256 |
+| Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
+| Demo + bench runtime | under 0.1s |
+| SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
+| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
+| Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
+| MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
+| Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
+| Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
+| Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
+| Unit tests | 143 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+
+## Architecture
+
+Three entry points share one enforcement core and one journal format.
+Each entry point journals before-state outside the workspace before a
+mutation runs, then records the after-state for conflict checks.
+
+```text
+Claude Code hooks ----> txguard hook pre/post --+
+Python Guard API -----> Guard / transaction ----+--> audit journal
+MCP client -----------> txguard mcp-proxy ------+    (outside workspace)
+                              |                            |
+                              v                            v
+                       deterministic firewall        txguard log / undo
+                       (freeze, pinning,             txguard doctor / audit
+                        secret-egress, budget)
+```
+
+| Component | Role |
+|---|---|
+| `txguard/core.py` | `Guard`, `Policy`, `Budget`, tool registry, firewall verdicts, dry-run diffs, transaction rollback |
+| `txguard/journal.py` | Hook journal: before-image blobs, hash-chained entries, `log`, `undo`, `doctor`, prune |
+| `txguard/git_journal.py` | Optional git-blob file journal for large workspaces; HEAD and index stay untouched |
+| `txguard/mcp_proxy.py` | MCP stdio proxy: tool-description pinning and per-call checks before forwarding |
+| `txguard/audit.py` | JSONL audit export and `txguard audit` summary counts |
+| `txguard/sqlite_adapter.py`, `txguard/postgres_adapter.py` | Real database rollback for SQLite files and Postgres via a DB-API 2.0 driver |
+| `txguard/cli.py` | `txguard` command: demo, hooks-config, log, undo, doctor, audit, mcp-proxy |
+
+The journal lives outside the workspace (`~/.local/share/txguard` by
+default, override with `TXGUARD_HOME`) and a journal path inside the
+workspace is refused, so an agent cannot delete its own recorder.
+Raw tool inputs are never stored. Entries keep tool name, paths,
+hashes, and the before-image blobs undo needs.
 
 ## What it enforces
 
@@ -272,7 +309,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
    attempts count against the budget, so a looping agent burns out
    instead of probing forever.
 
-## Honest scope
+## Honest limits
 
 - **Some actions cannot be undone by anyone.** A sent email, a charged
   card, a third-party API call with no compensating action. txguard
@@ -351,6 +388,64 @@ damage after it happens. Approval prompts put a human in front of every
 action, and humans rubber-stamp. txguard is the missing layer between
 them: deterministic rules at the tool boundary, diffs a human can read
 in seconds for the irreversible few, and undo for everything else.
+
+## FAQ
+
+### How do I undo Claude Code changes?
+
+Install txguard, merge `txguard hooks-config` into
+`~/.claude/settings.json`, and let the agent work. `txguard log`
+lists recorded changes entry by entry. `txguard undo last` restores
+the before-state of the newest entry. If a file changed again after
+the agent touched it, undo preserves the newer edit, names the
+conflict, and exits 2. `txguard undo last --force` is the explicit
+override. Setup details: [docs/HOOKS.md](docs/HOOKS.md).
+
+### How do I audit agent tool calls?
+
+`txguard log` reads the hash-chained audit journal: tool name,
+paths, and hashes per entry, with raw tool inputs never stored.
+`txguard doctor` checks journal permissions, the hash chain,
+pending entries, and hook wiring, and names the first broken line
+if a past entry was edited or deleted. For the Python API,
+`Guard(audit_path=...)` writes a JSONL audit export outside the
+workspace, and `txguard audit PATH` counts verdicts and rules.
+
+### How does txguard handle MCP security?
+
+`txguard mcp-proxy` wraps an MCP server and checks every
+`tools/call` before forwarding it. The first `tools/list` pins a
+SHA-256 of each tool name, description, and input schema. A later
+description change (the MCP rug pull) or a newly appearing tool
+blocks calls to it until a human reviews and re-pins. Freeze,
+secret-egress scan, lethal-trifecta taint, and a session budget
+apply per call. Blocked calls never reach the server. The proxy
+cannot undo a downstream effect, so mutating calls are gated and
+irreversible ones need explicit approval. Details:
+[docs/MCP-PROXY.md](docs/MCP-PROXY.md).
+
+### What happens if I edited a file after the agent did?
+
+Rollback and undo compare the current state against the agent's
+after-image before restoring. A difference means a concurrent edit
+landed in between: that item is skipped, the human edit is
+preserved, and the conflict is named in the report. Files are
+all-or-nothing. Database tables merge at row level, so concurrent
+human rows survive.
+
+### Can txguard undo a sent email or a third-party API call?
+
+No. Some actions cannot be undone by anyone. txguard gates
+irreversible tools behind explicit policy approval and shows a
+dry-run diff before the call runs. Custom tools can register a
+compensating action; tools without one are reported as
+non-rollbackable.
+
+### Does txguard need an API key or send telemetry?
+
+No. txguard is stdlib-only Python 3.10+ with no model calls in the
+enforcement path, no telemetry, and no paid APIs. The Postgres
+adapter uses a DB-API 2.0 driver you supply.
 
 ## Roadmap
 

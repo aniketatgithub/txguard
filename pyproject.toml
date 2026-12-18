@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "txguard"
 version = "0.13.0"
-description = "Flight recorder for AI agents with verified undo: journaled tool calls, deterministic firewall, snapshot rollback, budget kill-switch"
+description = "AI agent safety flight recorder with verified undo and rollback: Claude Code hooks, MCP tool calls, hash-chained audit journal, deterministic firewall"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{ name = "Aniket Kumar Tikariha" }]
-keywords = ["ai-agents", "mcp", "security", "rollback", "guardrails", "tool-use"]
+keywords = ["ai-agents", "agent-security", "claude-code", "mcp", "rollback", "undo", "audit-log", "flight-recorder", "guardrails", "tool-use"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",

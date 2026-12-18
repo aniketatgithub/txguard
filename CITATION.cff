@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use txguard, please cite it as below."
+title: "txguard: flight recorder for AI agents with verified undo"
+type: software
+authors:
+  - family-names: "Tikariha"
+    given-names: "Aniket Kumar"
+repository-code: "https://github.com/aniketatgithub/txguard"
+url: "https://github.com/aniketatgithub/txguard"
+license: MIT
+version: "0.13.0"
+date-released: "2026-12-18"
+keywords:
+  - ai-agents
+  - agent-security
+  - claude-code
+  - mcp
+  - rollback
+  - undo
+  - audit-log
+  - flight-recorder
+abstract: >-
+  AI agent safety tool: a flight recorder for coding agents with
+  verified undo and rollback. Records Claude Code hooks and MCP tool
+  calls in a hash-chained audit journal outside the workspace, with a
+  deterministic tool firewall, dry-run diffs, snapshot rollback
+  verified by hash, and a per-task budget kill-switch. Stdlib-only
+  Python, no model calls in the enforcement path, no telemetry.

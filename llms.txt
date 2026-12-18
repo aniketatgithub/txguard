@@ -1,0 +1,43 @@
+# txguard
+
+> AI agent safety tool: a flight recorder for coding agents with
+> verified undo and rollback. It records Claude Code hooks and MCP
+> tool calls in a hash-chained audit journal outside the workspace
+> before each mutation happens, so `txguard log` shows what the agent
+> changed and `txguard undo` restores the before-state, refusing to
+> clobber a file that changed again since. Around the recorder sit a
+> deterministic tool firewall, dry-run diffs, snapshot rollback
+> verified by SHA-256 hash, and a per-task budget kill-switch.
+> Stdlib-only Python 3.10+, no model calls in the enforcement path,
+> no telemetry, no paid APIs. MIT license.
+
+Install: `pip install git+https://github.com/aniketatgithub/txguard`
+Demo: `python -m txguard demo`
+Agent skill: `npx skills add aniketatgithub/txguard`
+
+Key commands: `txguard hooks-config` (Claude Code hook wiring),
+`txguard log`, `txguard undo last`, `txguard doctor`,
+`txguard audit PATH`, `txguard mcp-proxy -- <server command>`,
+`txguard prune --older-than-days 30`, `txguard uninstall`.
+
+Honest limits: irreversible actions (sent email, charged card,
+third-party API calls with no compensating action) are gated behind
+explicit policy approval with a dry-run diff; they cannot be rolled
+back. The MCP proxy checks calls before forwarding and cannot undo
+a downstream effect. Shell is denylist-checked and marked
+non-rollbackable. See the Honest limits section in the README.
+
+## Docs
+
+- [README](https://github.com/aniketatgithub/txguard/blob/main/README.md): install, quickstart, measured results with date and method, architecture, honest limits, FAQ
+- [Claude Code hooks](https://github.com/aniketatgithub/txguard/blob/main/docs/HOOKS.md): flight recorder setup, log and undo workflow, limits
+- [MCP proxy](https://github.com/aniketatgithub/txguard/blob/main/docs/MCP-PROXY.md): tool-description pinning, per-call enforcement, limits
+- [Trust](https://github.com/aniketatgithub/txguard/blob/main/docs/TRUST.md): what txguard does with its position in the tool path, stated verifiably
+- [Changelog](https://github.com/aniketatgithub/txguard/blob/main/CHANGELOG.md): version history
+- [Contributing](https://github.com/aniketatgithub/txguard/blob/main/CONTRIBUTING.md): how to propose adapters and changes
+- [Security](https://github.com/aniketatgithub/txguard/blob/main/SECURITY.md): security reporting
+
+## Optional
+
+- [Citation](https://github.com/aniketatgithub/txguard/blob/main/CITATION.cff): citation metadata
+- [License](https://github.com/aniketatgithub/txguard/blob/main/LICENSE): MIT
