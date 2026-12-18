@@ -734,12 +734,17 @@ class Guard:
             return tool.diff(args)
         return f"{name}({json.dumps(args, default=str)}) [no diff renderer]"
 
-    def call(
+    def check_call(
         self,
         name: str,
+        args: Optional[dict] = None,
         presented_description: Optional[str] = None,
-        **args: Any,
-    ) -> Any:
+    ) -> Tool:
+        """Pre-flight verdict for a call executed elsewhere (the MCP
+        proxy forwards to a downstream server). Charges the budget and
+        raises Blocked exactly as call() would, without running
+        anything. Pair with note_result() when the result comes back."""
+        args = args or {}
         if name not in self.tools:
             raise Blocked(name, ["unknown_tool"], "tool is not registered")
         tool = self.tools[name]
@@ -763,6 +768,39 @@ class Guard:
                     diff = ""
             self.audit.append(AuditEntry(name, "blocked", rules, detail))
             raise Blocked(name, rules, detail, diff=diff)
+        return tool
+
+    def note_result(self, name: str, args: dict, result: Any) -> None:
+        """Post-flight bookkeeping for a call executed elsewhere:
+        egress-result secret scan (raises Blocked, result withheld),
+        known-secret learning, and taint updates. Same rules as call()."""
+        tool = self.tools[name]
+        if tool.egress and self.policy.block_secret_egress:
+            found = self._scan_payload(result)
+            if found:
+                detail = f"egress result matches secret pattern(s): {', '.join(found)}"
+                self.audit.append(AuditEntry(name, "blocked", ["secret_egress"], detail))
+                raise Blocked(name, ["secret_egress"], detail)
+        self._known_secrets |= _extract_secret_values(
+            "\n".join(_payload_strings(result))
+        )
+        if tool.private or (
+            name == "fs_read" and PRIVATE_PATH.search(str(args.get("path", "")))
+        ):
+            self.seen_private = True
+        if tool.untrusted:
+            self.seen_untrusted = True
+        if self._scan_payload(result):
+            self.seen_private = True
+        self.audit.append(AuditEntry(name, "allowed", [], "ok"))
+
+    def call(
+        self,
+        name: str,
+        presented_description: Optional[str] = None,
+        **args: Any,
+    ) -> Any:
+        tool = self.check_call(name, args, presented_description)
 
         # snapshot before mutation so rollback can restore prior state
         restore_note = None
@@ -792,33 +830,7 @@ class Guard:
                 # tell the agent's state apart from a later human edit.
                 tx._capture_after_images()
 
-        # secret scan on egress results: data coming back from an egress
-        # tool must not carry secrets into the agent context either
-        if tool.egress and self.policy.block_secret_egress:
-            found = self._scan_payload(result)
-            if found:
-                detail = f"egress result matches secret pattern(s): {', '.join(found)}"
-                self.audit.append(AuditEntry(name, "blocked", ["secret_egress"], detail))
-                raise Blocked(name, ["secret_egress"], detail)
-
-        # Learn concrete secret values from results (a private file read
-        # is the usual source) so encoded egress of those exact values
-        # can be blocked later, shape or no shape.
-        self._known_secrets |= _extract_secret_values(
-            "\n".join(_payload_strings(result))
-        )
-
-        # taint updates
-        if tool.private or (
-            name == "fs_read" and PRIVATE_PATH.search(str(args.get("path", "")))
-        ):
-            self.seen_private = True
-        if tool.untrusted:
-            self.seen_untrusted = True
-        if self._scan_payload(result):
-            self.seen_private = True
-
-        self.audit.append(AuditEntry(name, "allowed", [], "ok"))
+        self.note_result(name, args, result)
         _ = restore_note
         return result
 

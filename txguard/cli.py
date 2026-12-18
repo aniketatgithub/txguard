@@ -5,6 +5,9 @@
   txguard log [--session S] [--limit N]
   txguard undo [ID|last] [--force]
   txguard hooks-config      Claude Code settings fragment (JSON)
+  txguard mcp-proxy [opts] -- <server command...>
+                            MCP stdio proxy: pin tool descriptions,
+                            enforce firewall per tools/call
 
 Hooks never block the agent: any recorder failure goes to stderr and
 the hook still exits 0. Undo is the opposite: conflicts exit 2 and
@@ -21,6 +24,7 @@ from typing import Optional
 
 from . import demo
 from .journal import Journal, hooks_config
+from .mcp_proxy import main as mcp_proxy_main
 
 USAGE = __doc__.strip()
 
@@ -120,6 +124,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(hooks_config(rest[0] if rest else "txguard"),
                          indent=2))
         return 0
+    if cmd == "mcp-proxy":
+        return mcp_proxy_main(rest)
     journal = Journal()
     if cmd == "hook" and rest and rest[0] in ("pre", "post"):
         return _cmd_hook(rest[0], journal)

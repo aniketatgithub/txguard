@@ -20,9 +20,10 @@ from .core import (
     scan_secrets,
 )
 from .journal import Journal, UndoReport, hooks_config
+from .mcp_proxy import McpProxy
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "AuditEntry",
@@ -31,6 +32,7 @@ __all__ = [
     "BudgetExceeded",
     "Guard",
     "Journal",
+    "McpProxy",
     "MockDB",
     "Policy",
     "SQLiteAdapter",

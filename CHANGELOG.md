@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.5.0 - 2026-12-17
+
+MCP stdio proxy (issue #2): pin tool descriptions at connect, enforce
+per call, replacing the mock-only MCP story.
+
+- `txguard mcp-proxy [--pins PATH] [--config PATH] [--freeze]
+  [--allow-irreversible] [--accept-new-tools] [--max-calls N] --
+  <server command...>` sits between an MCP client and a downstream
+  server, speaking newline-delimited JSON-RPC 2.0 on both sides.
+- First `tools/list` pins SHA-256(name, description, input schema)
+  per tool to a pins file outside the workspace (trust on first use,
+  recorded). A changed description or schema on reconnect blocks
+  calls to that tool (`tool_description_changed`, the rug pull); a
+  tool appearing after pins exist blocks as `unpinned_tool` unless
+  `--accept-new-tools`. Re-pinning is a deliberate human edit.
+- Every `tools/call` runs the Guard verdicts before forwarding:
+  freeze, irreversible gating, secret-egress scan (encoded forms of
+  secret values learned from earlier results included),
+  lethal-trifecta taint, session budget. Blocked calls never reach
+  the server; the client gets a JSON-RPC error naming the rules.
+  Results update taint and secret learning; a secret-bearing egress
+  result is withheld. Unlisted tools fail closed.
+- Tool flags from MCP annotations (`readOnlyHint`, `openWorldHint`;
+  absent annotations mean mutating) with per-tool JSON config
+  overrides. Server-initiated requests and notifications pass
+  through; malformed client lines are dropped.
+- Guard gained `check_call` / `note_result`, the pre/post halves of
+  `call()` for calls executed elsewhere; `call()` now uses them, so
+  proxy and Python API verdicts cannot drift.
+- Honest limits in docs/MCP-PROXY.md: the proxy cannot undo a
+  downstream effect, pinning is trust on first use, taint is per
+  session.
+- 86 unit tests (10 new integration tests against a real fake MCP
+  server subprocess; blocked calls asserted absent downstream),
+  demo bench unchanged at 16/16 blocked, 0/60 benign false blocks.
+
 ## 0.4.0 - 2026-12-17
 
 Flight recorder: hook pack, journal outside the workspace, log/undo.

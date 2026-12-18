@@ -37,7 +37,8 @@ The enforcement code path is the real one. Reproduce with
 | Demo + bench runtime | under 0.1s |
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
-| Unit tests | 76, CI on Python 3.10 to 3.13 |
+| MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
+| Unit tests | 86, CI on Python 3.10 to 3.13 |
 
 ## Install
 
@@ -147,6 +148,29 @@ the conflict, and exits 2; `--force` is the explicit override.
 Details and honest limits: [docs/HOOKS.md](docs/HOOKS.md).
 
 
+## MCP stdio proxy
+
+Wrap any MCP server and the same firewall runs at its tool boundary:
+
+```bash
+txguard mcp-proxy -- npx -y some-mcp-server
+```
+
+The first `tools/list` pins a SHA-256 of each tool's name,
+description, and input schema outside the workspace. A later
+description change (the MCP rug pull) or a newly appearing tool
+blocks calls to it until a human reviews and re-pins. Every
+`tools/call` is checked before forwarding: freeze, irreversible
+gating, secret-egress scan including encoded forms of secrets seen
+in earlier results, lethal-trifecta taint, and a session budget.
+Blocked calls never reach the server; the client gets a JSON-RPC
+error naming the rules. Tool flags come from MCP annotations
+(`readOnlyHint`, `openWorldHint`) with per-tool overrides in a JSON
+config. The proxy cannot undo a downstream effect, and says so:
+mutating calls are gated, irreversible ones need explicit approval.
+Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
+
+
 ## What it enforces
 
 1. **Deterministic firewall.** Same call, same verdict, every time.
@@ -194,6 +218,9 @@ Details and honest limits: [docs/HOOKS.md](docs/HOOKS.md).
   gates those behind explicit policy approval and shows a dry-run diff.
   It does not pretend to roll them back.
 - **The demo agent is simulated and the HTTP/email tools are mocks.**
+  The MCP proxy is real: it wraps a live downstream server over stdio
+  and enforces before forwarding, but it cannot undo that server's
+  effects.
   They never touch the network. The DB tools run on a real SQLite file
   via `SQLiteAdapter` (or the in-memory `MockDB` for demos). Swap in
   real egress tools with the same flags (`egress=True`,
@@ -227,7 +254,7 @@ Details and honest limits: [docs/HOOKS.md](docs/HOOKS.md).
   interpreter one-liners get past any denylist. A shell with real
   credentials is still a shell. Prefer narrow tools, or freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
-  measured demo. Adapters (Postgres, git journal, MCP proxy) are
+  measured demo. Remaining adapters (Postgres, git journal) are
   the roadmap below.
 
 ## Why not a sandbox, observability, or approval prompts?
@@ -242,7 +269,6 @@ in seconds for the irreversible few, and undo for everything else.
 ## Roadmap
 
 - Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
-- MCP stdio proxy: pin tool descriptions at connect, enforce per task
 - Git-backed file journal for large workspaces (hook journal shipped in 0.4.0)
 - Approval callback for irreversible tools (diff in, yes/no out)
 - Audit log export (JSONL) for incident replay (journal is JSONL since 0.4.0; export tooling still open)
