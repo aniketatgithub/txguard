@@ -241,3 +241,74 @@ class TestDoctorUninstall(TrustPackCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTrustInventory(unittest.TestCase):
+    """docs/TRUST.md inventory is enforced, not aspirational.
+
+    A new subprocess site, network import, dynamic import, or env read
+    fails here until TRUST.md names it.
+    """
+
+    PKG = Path(__file__).resolve().parent.parent / "txguard"
+    TRUST = Path(__file__).resolve().parent.parent / "docs" / "TRUST.md"
+
+    def trees(self):
+        import ast
+        for path in sorted(self.PKG.glob("*.py")):
+            yield path.name, ast.parse(path.read_text(encoding="utf-8"))
+
+    def test_subprocess_sites_match_trust_doc(self):
+        import ast
+        sites = set()
+        for name, tree in self.trees():
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and isinstance(node.func.value, ast.Name)
+                        and node.func.value.id == "subprocess"):
+                    sites.add((name, node.func.attr))
+        self.assertEqual(sites, {
+            ("core.py", "run"),          # built-in shell tool
+            ("git_journal.py", "run"),   # git plumbing
+            ("git_journal.py", "Popen"),  # git cat-file streaming
+            ("mcp_proxy.py", "Popen"),   # downstream MCP server
+        })
+        trust = self.TRUST.read_text(encoding="utf-8")
+        for name, _ in sites:
+            self.assertIn(name, trust)
+
+    def test_no_network_imports_or_stray_dynamic_imports(self):
+        import ast
+        banned = {"socket", "urllib.request", "http.client", "ftplib",
+                  "smtplib", "requests", "httpx", "aiohttp"}
+        for name, tree in self.trees():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn(alias.name, banned, name)
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertNotIn(node.module, banned, name)
+                elif (isinstance(node, ast.Call)
+                      and isinstance(node.func, ast.Name)
+                      and node.func.id == "__import__"):
+                    # Only the user-configured Postgres driver.
+                    self.assertEqual(name, "postgres_adapter.py")
+
+    def test_env_reads_are_named(self):
+        import ast
+        reads = set()
+        for name, tree in self.trees():
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "get"
+                        and isinstance(node.func.value, ast.Attribute)
+                        and node.func.value.attr == "environ"
+                        and node.args
+                        and isinstance(node.args[0], ast.Constant)):
+                    reads.add((name, node.args[0].value))
+        self.assertEqual(reads, {
+            ("journal.py", "TXGUARD_HOME"),
+            ("mcp_proxy.py", "TXGUARD_HOME"),
+        })

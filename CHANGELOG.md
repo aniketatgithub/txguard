@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.1 - 2026-12-18
+
+Trust-doc correction, no behavior change. docs/TRUST.md claimed the
+only subprocess txguard starts is the downstream MCP server. That
+was wrong: the built-in shell tool runs the agent's command and the
+optional git journal backend runs git plumbing. TRUST.md now lists
+every subprocess call site with what runs and which environment it
+inherits, names the three user-configured ways anything can reach
+the network (shell command, downstream MCP server, remote Postgres
+DSN via your driver), and states the only env var txguard reads is
+TXGUARD_HOME. A new TestTrustInventory guard AST-scans the package
+and fails if a subprocess site, network import, dynamic import, or
+env read appears that the doc does not name, so the inventory
+cannot silently drift again.
+
+- 213 tests (3 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.19.0 - 2026-12-18
 
 Large and sparse files are streamed or capped on every surface,

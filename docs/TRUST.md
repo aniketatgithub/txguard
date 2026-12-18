@@ -7,11 +7,35 @@ it does with that position, stated so you can verify each line.
 ## What txguard never does
 
 - No telemetry. No analytics, no crash reporting, no update checks.
-- No network calls in the enforcement or recording path. The package
-  is stdlib-only with zero dependencies; audit the import list
-  yourself (`grep -R "^import\|^from" txguard/`). The only subprocess
-  it starts is the downstream MCP server you tell `mcp-proxy` to wrap.
+- No telemetry, and no network code of its own: the package imports
+  no socket or HTTP client library, and the built-in `http_post`,
+  `web_fetch`, and `send_email` tools are mocks that record instead
+  of sending. The package is stdlib-only with zero dependencies;
+  audit the import list yourself
+  (`grep -R "^import\|^from" txguard/`). Three things you configure
+  can still reach the network, and none of them is txguard phoning
+  home: a shell command your agent runs through the built-in shell
+  tool, the downstream MCP server you tell `mcp-proxy` to wrap, and
+  the Postgres connection if you hand the adapter a remote DSN (the
+  driver is the one dynamic import in the package,
+  `postgres_adapter.py`, and it is yours to install). The SQLite
+  adapter is a local file.
 - No model calls. Every verdict is deterministic code.
+
+## Every subprocess it starts
+
+There are exactly three call sites, and a test
+(`TestTrustInventory`) fails if a fourth appears without this list
+growing:
+
+| Site | What runs | Environment |
+|---|---|---|
+| `core.py` | The built-in `shell` tool: the command your agent asked for, via your shell, in the workspace, 10 second timeout. This is tool execution, not enforcement; the firewall verdict happens before it. | Inherits yours, like any shell your agent runs. |
+| `git_journal.py` | `git` plumbing (argv list, no shell) for the optional git journal backend, including streamed `cat-file` reads. HEAD and index stay untouched. | Inherits yours minus `GIT_INDEX_FILE`, `GIT_DIR`, and `GIT_WORK_TREE`, so a caller's variables cannot redirect the plumbing into another repository. |
+| `mcp_proxy.py` | The downstream MCP server command you pass to `mcp-proxy`, over stdio pipes. | Inherits yours, so the server sees the credentials you configured for it. |
+
+The only environment variable txguard itself reads is
+`TXGUARD_HOME` (journal location override).
 - Raw tool inputs are never journaled. Commands and file contents can
   carry secrets, so journal entries keep tool name, paths, and hashes.
 
