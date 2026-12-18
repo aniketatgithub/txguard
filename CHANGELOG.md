@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.13 - 2026-12-18
+
+Shell denylist wrapper coverage: `setsid`, `ionice`, `taskset`,
+`flock`, `watch`, `systemd-run`, `unshare`, `nsenter`, `chroot`,
+and `runuser` prefixes no longer hide the real command from the
+rules (all reproduced as allowed before), and wrapper flag values
+are now per-wrapper, so `sudo -n rm -rf /` no longer slips past by
+having `-n` eat the command name. Nested-string forms are analyzed
+recursively: `su`/`runuser`/`flock -c '...'`, `env -S '...'`, and
+`ssh host '...'`; `find -ok`/`-okdir` count like `-exec`; and
+interpreter one-liners handing a literal command to a shell
+(`os.system('...')`, `subprocess.run(['rm', ...])`, awk/perl/ruby
+`system("...")`) have that literal analyzed, while a mere mention
+in a `print` stays allowed.
+
+- Shell corpus 74/74 attacks blocked, 0/47 benign controls (was
+  55/55, 0/37); 254 tests, bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.12 - 2026-12-18
 
 Parallel calls of one tool no longer consume each other's pending

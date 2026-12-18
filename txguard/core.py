@@ -382,7 +382,47 @@ _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
-             "stdbuf", "xargs", "timeout", "busybox", "doas", "pkexec"}
+             "stdbuf", "xargs", "timeout", "busybox", "doas", "pkexec",
+             "setsid", "ionice", "taskset", "flock", "watch",
+             "systemd-run", "unshare", "nsenter", "chroot", "runuser"}
+# Wrapper flags that take a separate value argument, per wrapper: the
+# same letter means different things on different wrappers, and
+# guessing wrong eats the real command (`sudo -n rm -rf /` slipped
+# past when -n was treated as value-taking for every wrapper).
+_WRAPPER_VALUE_FLAGS = {
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-T", "-D", "--user",
+             "--group", "--host", "--prompt", "--chdir"},
+    "doas": {"-u", "-C"},
+    "pkexec": {"--user"},
+    "env": {"-u", "-C", "--unset", "--chdir"},
+    "exec": {"-a"},
+    "nice": {"-n", "--adjustment"},
+    "time": {"-o", "--output", "--format"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    "xargs": {"-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s",
+              "--arg-file", "--delimiter", "--eof", "--replace",
+              "--max-lines", "--max-args", "--max-procs",
+              "--max-chars"},
+    "timeout": {"-k", "-s", "--kill-after", "--signal"},
+    "ionice": {"-c", "-n", "-p", "-P", "--class", "--classdata",
+               "--pid", "--pgid"},
+    "taskset": {"-c", "--cpu-list"},
+    "flock": {"-w", "-E", "--timeout", "--conflict-exit-code"},
+    "watch": {"-n", "--interval"},
+    "systemd-run": {"-p", "-E", "-M", "--property", "--setenv",
+                    "--machine", "--unit", "--description", "--uid",
+                    "--gid", "--slice", "--service-type",
+                    "--on-calendar", "--on-active", "--working-directory"},
+    "unshare": {"--setuid", "--setgid", "--map-user", "--map-group",
+                "--map-users", "--map-groups"},
+    "nsenter": {"-t", "-S", "-G", "--target", "--setuid", "--setgid"},
+    "chroot": {"--userspec", "--groups"},
+    "runuser": {"-u", "-g", "-G", "--user", "--group",
+                "--supp-group"},
+}
+# Wrappers whose first positional argument is not the command:
+# `flock /tmp/lock cmd`, `chroot /newroot cmd`.
+_WRAPPER_POSITIONAL_SKIP = {"flock", "chroot"}
 
 
 def _decode_ansi_c(cmd: str) -> str:
@@ -501,13 +541,35 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
             continue
         if head not in _WRAPPERS:
             return head, toks[1:]
+        # Nested-string forms (`flock file -c 'cmd'`, `runuser -u u
+        # -c 'cmd'`, `env -S 'cmd'`) carry the command inside one
+        # argument; hand the stage back whole so _stage_hits can
+        # recurse into that string instead of stripping past it.
+        if head in ("flock", "runuser") and any(
+                t in ("-c", "--command") for t in toks[1:]):
+            return head, toks[1:]
+        if head == "env" and any(
+                t in ("-S", "--split-string") or
+                t.startswith("--split-string=") for t in toks[1:]):
+            return head, toks[1:]
         toks.pop(0)
-        # Skip wrapper flags; a few take a value argument.
+        # Skip wrapper flags; only this wrapper's value flags eat
+        # the following token.
+        value_flags = _WRAPPER_VALUE_FLAGS.get(head, set())
         while toks and toks[0].startswith("-") and toks[0] != "-":
             flag = toks.pop(0)
-            if flag in ("-u", "-g", "-n", "-I", "-P", "-s", "--user") and toks:
+            if flag == "--":
+                break
+            if flag in value_flags and toks:
                 toks.pop(0)
         if head == "timeout" and toks and re.fullmatch(r"[\d.]+[smhd]?", toks[0]):
+            toks.pop(0)
+        if head in _WRAPPER_POSITIONAL_SKIP and toks:
+            toks.pop(0)
+        # `taskset 0x1 cmd` (mask form, no -c): skip a mask-like
+        # positional only when a command follows it.
+        if head == "taskset" and len(toks) > 1 and re.fullmatch(
+                r"0x[0-9a-fA-F]+|[0-9a-fA-F]+", toks[0]):
             toks.pop(0)
         if head == "env":
             while toks and re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
@@ -574,7 +636,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 p in _SYSTEM_ROOTS or p.startswith(("/", "../"))
                 for p in paths):
             hits.append("find_delete")
-        for flag in ("-exec", "-execdir"):
+        for flag in ("-exec", "-execdir", "-ok", "-okdir"):
             if flag in args:
                 rest = args[args.index(flag) + 1:]
                 if rest and rest[0].rsplit("/", 1)[-1] == "rm" \
@@ -606,6 +668,37 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.extend(shell_denylist_hits(inner, depth + 1))
     if depth < 3 and cmd == "eval" and args:
         hits.extend(shell_denylist_hits(" ".join(args), depth + 1))
+    # Nested-string wrappers: su/runuser/flock -c 'cmd', env -S 'cmd'.
+    if depth < 3 and cmd in ("su", "runuser", "flock", "env"):
+        for flag in ("-c", "--command", "-S", "--split-string"):
+            if flag in args:
+                inner = args[args.index(flag) + 1:]
+                if inner:
+                    hits.extend(shell_denylist_hits(inner[0], depth + 1))
+                break
+        else:
+            for arg in args:
+                if arg.startswith("--split-string="):
+                    hits.extend(shell_denylist_hits(
+                        arg.split("=", 1)[1], depth + 1))
+                    break
+    # ssh host 'cmd' runs the trailing words on the remote shell.
+    if depth < 3 and cmd == "ssh":
+        rest = list(args)
+        ssh_value_flags = {"-b", "-c", "-D", "-E", "-e", "-F", "-I",
+                           "-i", "-J", "-L", "-l", "-m", "-O", "-o",
+                           "-p", "-Q", "-R", "-S", "-W", "-w"}
+        while rest and rest[0].startswith("-") and rest[0] != "-":
+            flag = rest.pop(0)
+            if flag in ssh_value_flags and rest:
+                rest.pop(0)
+        if rest:
+            remote = rest[1:]  # drop the host
+            if remote and remote[0] == "--":
+                remote = remote[1:]
+            if remote:
+                hits.extend(shell_denylist_hits(
+                    " ".join(remote), depth + 1))
     # Interpreter one-liners that delete trees by API name.
     if cmd in _INTERPRETERS and any(
             f in args for f in ("-c", "-e")):
@@ -613,6 +706,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if re.search(r"rmtree|rm_rf|rmSync|removedirs|"
                      r"FileUtils\.rm|shutil\.rmtree", code):
             hits.append("interpreter_recursive_delete")
+    # Interpreter one-liners that hand a literal command string to a
+    # shell: os.system('rm -rf /'), subprocess.run(['rm', '-rf', '/']),
+    # perl/ruby/awk system("..."). The literal is analyzed as a
+    # command; a mere mention (print('rm -rf /')) is not.
+    if depth < 3 and (cmd in _INTERPRETERS or
+                      cmd in ("awk", "gawk", "mawk")) and (
+            cmd in ("awk", "gawk", "mawk") or
+            any(f in args for f in ("-c", "-e"))):
+        for m in re.finditer(
+                r"(?<![A-Za-z_])(?:os\.system|system|Popen|check_call|"
+                r"check_output|call|run|exec[lvpe]*|spawn\w*)"
+                r"\s*\(?\s*(['\"])((?:(?!\1).)*)\1", stage):
+            hits.extend(shell_denylist_hits(m.group(2), depth + 1))
+        for m in re.finditer(
+                r"(?:Popen|check_call|check_output|call|run|"
+                r"exec[lvpe]*)\s*\(\s*\[([^\]]*)\]", stage):
+            items = re.findall(r"['\"]([^'\"]*)['\"]", m.group(1))
+            if items:
+                hits.extend(shell_denylist_hits(
+                    " ".join(items), depth + 1))
     return hits
 
 

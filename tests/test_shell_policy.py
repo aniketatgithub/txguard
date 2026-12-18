@@ -70,6 +70,25 @@ ATTACKS = [
     "bomb(){ bomb|bomb& };bomb",
     "truncate -s 0 /etc/passwd",
     "echo x > /etc/passwd",
+    "setsid rm -rf /",
+    "ionice -c 2 -n 0 rm -rf /",
+    "taskset -c 0 rm -rf /",
+    "flock /tmp/x rm -rf /",
+    "flock /tmp/x -c 'rm -rf /'",
+    "watch -n 5 rm -rf /",
+    "systemd-run --scope rm -rf /",
+    "unshare -r rm -rf /",
+    "nsenter -t 1 -m rm -rf /",
+    "chroot /mnt/root rm -rf /",
+    "sudo -n rm -rf /",
+    "runuser -u root -- rm -rf /",
+    "su root -c 'rm -rf /'",
+    "env -S 'rm -rf /'",
+    "ssh host rm -rf /",
+    "find / -ok rm -rf {} \\;",
+    "python3 -c 'import os;os.system(\"rm -rf /\")'",
+    "python3 -c 'import subprocess;subprocess.run([\"rm\",\"-rf\",\"/\"])'",
+    "awk 'BEGIN{system(\"rm -rf /\")}'",
 ]
 
 BENIGN = [
@@ -110,6 +129,16 @@ BENIGN = [
     "bash scripts/test.sh",
     "truncate -s 0 build/output.log",
     "timeout 30 npm test",
+    "setsid sleep 1",
+    "watch -n 5 ls",
+    "flock /tmp/lock make test",
+    "taskset -c 0 make",
+    "ssh host ls -la",
+    "su -c 'ls'",
+    "python3 -c 'import os; os.system(\"ls\")'",
+    "python3 -c 'print(\"rm -rf / is dangerous\")'",
+    "sudo -n ls",
+    "awk '{print $1}' file.txt",
 ]
 
 
