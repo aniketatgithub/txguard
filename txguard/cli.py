@@ -2,7 +2,11 @@
 
   txguard [demo|bench]      simulated-agent replay and bench (default)
   txguard hook pre|post     recorder hook; hook JSON payload on stdin
-  txguard log [--session S] [--limit N]
+  txguard log [--session S] [--limit N] [--json]
+                            --json emits one JSON array of entries
+                            (id, session, ts, tool, mode, undone,
+                            changes with path/kind/hashes/modes);
+                            an empty journal is []
   txguard undo [ID|last] [--force]
   txguard doctor [--settings PATH]
                             read-only health check: journal perms,
@@ -63,18 +67,75 @@ def _cmd_hook(phase: str, journal: Journal) -> int:
     return 0
 
 
+def _log_entry_json(entry: dict) -> dict:
+    """Curated view of a journal entry for scripts.
+
+    Allowlist, not the raw record: blob ids are internal storage
+    references and before_xattrs can carry arbitrary values, so
+    neither leaves through log output. Raw tool inputs are never
+    in the journal to begin with.
+    """
+    changes = []
+    for change in entry.get("changes") or []:
+        if change.get("before_absent"):
+            kind = "created"
+        elif change.get("after_absent"):
+            kind = "deleted"
+        else:
+            kind = "modified"
+        changes.append({
+            "path": change.get("path"),
+            "kind": kind,
+            "before_hash": change.get("before_hash"),
+            "after_hash": change.get("after_hash"),
+            "before_mode": change.get("before_mode"),
+            "after_mode": change.get("after_mode"),
+            "before_absent": bool(change.get("before_absent")),
+            "after_absent": bool(change.get("after_absent")),
+        })
+    out = {
+        "id": entry.get("id"),
+        "session": entry.get("session", ""),
+        "ts": entry.get("ts"),
+        "tool": entry.get("tool", "?"),
+        "cwd": entry.get("cwd", ""),
+        "mode": entry.get("mode"),
+        "truncated": bool(entry.get("truncated")),
+        "undone": bool(entry.get("undone")),
+        "changes": changes,
+    }
+    if entry.get("note"):
+        out["note"] = entry["note"]
+    return out
+
+
 def _cmd_log(args: list[str], journal: Journal) -> int:
-    session, limit = "", 20
+    session, limit, as_json = "", 20, False
     it = iter(args)
     for arg in it:
         if arg == "--session":
             session = next(it, "")
         elif arg == "--limit":
-            limit = int(next(it, "20"))
+            try:
+                limit = int(next(it, ""))
+            except ValueError:
+                print("--limit needs a positive integer",
+                      file=sys.stderr)
+                return 2
+            if limit < 1:
+                print("--limit needs a positive integer",
+                      file=sys.stderr)
+                return 2
+        elif arg == "--json":
+            as_json = True
         else:
             print(f"unknown log argument: {arg}", file=sys.stderr)
             return 2
     entries = journal.entries(session=session)[-limit:]
+    if as_json:
+        print(json.dumps([_log_entry_json(e) for e in entries],
+                         indent=2))
+        return 0
     if not entries:
         print("journal is empty")
         return 0

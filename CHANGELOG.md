@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.20.0 - 2026-12-18
+
+`txguard log --json` for scripts that list recorded actions
+without parsing prose. It emits one JSON array of entries (id,
+session, timestamp, tool, cwd, recorder mode, truncated and
+undone state, plus per-change path, kind, before/after hashes
+and modes), works with `--session` and `--limit`, and prints
+`[]` for an empty journal. The output is an allowlist view of
+the journal record: blob ids and stored xattr values stay out,
+and raw tool inputs are never in the journal to begin with.
+`--limit` now rejects zero, negative, and non-numeric values
+with exit 2 instead of a traceback or, for 0, the whole journal.
+
+- 216 tests (3 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.19.1 - 2026-12-18
 
 Trust-doc correction, no behavior change. docs/TRUST.md claimed the

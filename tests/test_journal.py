@@ -170,6 +170,50 @@ class TestCli(JournalCase):
         self.assertEqual(code, 0)
         self.assertEqual(path.read_text(), "v1\n")
 
+    def test_log_json_empty_journal_is_empty_array(self):
+        code, out, _ = self.run_cli(["log", "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), [])
+
+    @unittest.skipUnless(os.name == "posix",
+                         "permission modes are POSIX state")
+    def test_log_json_mode_only_change_and_filters(self):
+        path = self.ws / "run.sh"
+        path.write_text("echo hi\n")
+        path.chmod(0o644)
+        p = self.payload("Bash", {"command": "chmod +x run.sh"},
+                         session="s-mode")
+        self.journal.record_pre(p)
+        path.chmod(0o755)
+        entry = self.journal.record_post(p)
+        self.edit("other.py", "1\n", "2\n")  # session s1
+        code, out, _ = self.run_cli(
+            ["log", "--json", "--session", "s-mode", "--limit", "1"])
+        self.assertEqual(code, 0)
+        rows = json.loads(out)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["id"], entry["id"])
+        self.assertEqual(row["session"], "s-mode")
+        self.assertEqual(row["tool"], "Bash")
+        self.assertFalse(row["undone"])
+        self.assertEqual(len(row["changes"]), 1)
+        change = row["changes"][0]
+        self.assertEqual(change["kind"], "modified")
+        self.assertEqual(change["before_hash"], change["after_hash"])
+        self.assertEqual(stat.S_IMODE(change["before_mode"]), 0o644)
+        self.assertEqual(stat.S_IMODE(change["after_mode"]), 0o755)
+        # Internal storage refs and xattr values stay out.
+        self.assertNotIn("before_blob", out)
+        self.assertNotIn("before_xattrs", out)
+        self.assertNotIn("chmod +x", out)
+
+    def test_log_limit_must_be_positive_integer(self):
+        for bad in ("0", "-3", "many"):
+            code, _, err = self.run_cli(["log", "--limit", bad])
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--limit", err)
+
     def test_hook_failure_never_blocks_agent(self):
         code, out, err = self.run_cli(["hook", "pre"], "not json")
         self.assertEqual(code, 0)
