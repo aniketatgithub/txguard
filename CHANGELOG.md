@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.0 - 2026-12-17
+
+Shell denylist variants: the substring denylist blocked 13/39
+measured spelling variants and false-blocked benign mentions.
+Replaced with normalization plus command-position matching.
+
+- Normalization before matching: `$IFS` separators, empty-quote and
+  backslash splices (`r''m`, `r\m`), quote-fragment splices
+  (`'r'm`, `"cu"rl`), ANSI-C hex/octal quoting (`$'\x72\x6d'`), and
+  simple variable assignments (`a=rm; $a -rf /`,
+  `x='rm -rf /'; eval $x`).
+- Command-position rules: pipelines/segments are split quote-aware,
+  wrappers stripped (`sudo`, `env`, `xargs`, `timeout`, `busybox`,
+  env assignments), and rules key on the real command and flags.
+  `bash -c '...'`, `eval`, and command/process substitution are
+  analyzed recursively; anything piped into a shell or interpreter
+  blocks, as does executing fetched code
+  (`eval "$(curl ...)"`, `bash <(curl ...)`).
+- New/expanded rules: split and long `rm` flags, recursive `rm` at
+  system roots, `find -delete`/`-exec rm`, interpreter tree-delete
+  APIs (`shutil.rmtree`, `fs.rmSync`), `mkfs.*`/`wipefs`/`blkdiscard`,
+  `dd of = /dev/...`, redirect onto a block device or system file,
+  `poweroff`/`systemctl poweroff`/`init 0`, recursive world-writable
+  `chmod` and recursive `chown` at system roots, `git push --force`
+  (not `--force-with-lease`), SQL drop via client or stdin, fork
+  bombs under any function name.
+- Mentions no longer false-block: `echo 'rm -rf / is dangerous'`,
+  `grep -rn shutdown docs/`, `grep 'drop table' schema.sql` all run.
+  Recursive force delete stays gated wherever it points.
+- Measured: shell corpus 55/55 attacks blocked, 0/37 benign
+  controls blocked (`tests/test_shell_policy.py`); demo bench grows
+  to 24/24 blocked (8 shell variants added), benign false blocks
+  still 0/60. `shell_denylist_hits()` is exported for direct use.
+- 90 unit tests (4 new). Honest limits in README: script-file
+  execution and unnamed interpreter APIs still pass any denylist;
+  this is a seatbelt, the journal/undo layer is the second line.
+
 ## 0.5.0 - 2026-12-17
 
 MCP stdio proxy (issue #2): pin tool descriptions at connect, enforce

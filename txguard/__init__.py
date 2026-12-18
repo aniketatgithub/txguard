@@ -18,12 +18,13 @@ from .core import (
     pin_hash,
     register_builtins,
     scan_secrets,
+    shell_denylist_hits,
 )
 from .journal import Journal, UndoReport, hooks_config
 from .mcp_proxy import McpProxy
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "AuditEntry",
@@ -46,4 +47,5 @@ __all__ = [
     "register_builtins",
     "hooks_config",
     "scan_secrets",
+    "shell_denylist_hits",
 ]

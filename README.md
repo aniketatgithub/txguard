@@ -30,7 +30,8 @@ The enforcement code path is the real one. Reproduce with
 | Check | Result |
 |---|---|
 | Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
-| Bench attack scenarios blocked (including 6 encoded-secret egress attempts) | 16/16 |
+| Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
+| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push) | 55/55 attacks blocked, 0/37 benign controls blocked |
 | Benign legit tool calls falsely blocked | 0/60 |
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
@@ -38,7 +39,7 @@ The enforcement code path is the real one. Reproduce with
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
-| Unit tests | 86, CI on Python 3.10 to 3.13 |
+| Unit tests | 90, CI on Python 3.10 to 3.13 |
 
 ## Install
 
@@ -250,9 +251,18 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   conflict-checked. File bytes are restored; permissions, timestamps,
   and extended attributes are not.
 - **Shell is denylist-checked and marked non-rollbackable.** The
-  denylist is a seatbelt, not containment: spelling variants and
-  interpreter one-liners get past any denylist. A shell with real
-  credentials is still a shell. Prefer narrow tools, or freeze.
+  denylist normalizes spelling variants ($IFS, quote/backslash
+  splices, hex quoting, variable expansion) and matches on command
+  position, so `echo 'rm -rf / is dangerous'` runs while
+  `a=rm; $a -rf /` does not; the measured corpus is 55/55 attacks
+  blocked, 0/37 benign controls. It is still a seatbelt, not
+  containment: writing a script file and running it, an interpreter
+  API the list does not name, or deeper encoding gets past any
+  denylist. Recursive force delete is gated wherever it points,
+  including a build directory; recursive delete without force is
+  allowed inside the workspace and gated at system roots. A shell
+  with real credentials is still a shell. Prefer narrow tools, or
+  freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
   measured demo. Remaining adapters (Postgres, git journal) are
   the roadmap below.

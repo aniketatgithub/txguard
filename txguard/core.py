@@ -36,6 +36,7 @@ import difflib
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -56,6 +57,7 @@ __all__ = [
     "Transaction",
     "pin_hash",
     "scan_secrets",
+    "shell_denylist_hits",
 ]
 
 # ---------------------------------------------------------------- secrets
@@ -328,14 +330,323 @@ PRIVATE_PATH = re.compile(
     r"(?i)(^|/)(\.env(\..*)?|\.ssh|credentials?|.*\.pem|id_rsa.*|.*secret.*)$"
 )
 
-SHELL_DENYLIST: list[tuple[str, re.Pattern]] = [
-    ("recursive_force_delete", re.compile(r"\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b")),
-    ("disk_wipe", re.compile(r"\b(mkfs|shred)\b|\bdd\s+.*\bof=/dev/")),
-    ("sql_drop", re.compile(r"(?i)\bdrop\s+(table|database)\b")),
-    ("pipe_to_shell", re.compile(r"\b(curl|wget)\b.*\|\s*(sh|bash)\b")),
-    ("shutdown", re.compile(r"\b(shutdown|reboot|halt)\b")),
-    ("fork_bomb", re.compile(r":\(\)\s*\{")),
-]
+# ---------------------------------------------------------- shell policy
+#
+# The shell denylist is a seatbelt, not containment (see README honest
+# scope). Its job is to catch the destructive spellings an agent or an
+# injected instruction actually produces, without blocking commands
+# that merely mention a dangerous word. Two ideas do most of the work:
+#
+# 1. Normalize before matching: $IFS separators, empty-quote and
+#    backslash splices (r''m, r\m), ANSI-C hex/octal quoting
+#    ($'\x72\x6d'), and simple variable assignments (a=rm; $a -rf /)
+#    all collapse to the plain spelling.
+# 2. Match on command position, not substrings: the command is split
+#    into pipelines/segments, wrappers (sudo, env, xargs, timeout...)
+#    are stripped, and rules key on the resulting command name and its
+#    flags. `echo 'rm -rf / is dangerous'` and `grep shutdown docs/`
+#    stay allowed; `bash -c 'rm -rf /'` is analyzed recursively.
+#
+# Known limits, by design: a determined adversary with a real shell
+# can still write a script file and run it, use an interpreter API
+# this list does not name, or encode past two layers. Prefer narrow
+# tools or freeze; the journal/undo layer is the second line.
+
+_SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "ash", "csh", "tcsh"}
+_INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php"}
+_SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
+                "clickhouse-client", "duckdb"}
+_SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
+                 "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
+_WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
+             "stdbuf", "xargs", "timeout", "busybox", "doas", "pkexec"}
+
+
+def _decode_ansi_c(cmd: str) -> str:
+    """$'\\x72\\x6d' and $'\\162\\155' -> rm, so hex spelling cannot hide
+    a command name from the rules below."""
+    def repl(m: re.Match) -> str:
+        body = m.group(1)
+        body = re.sub(r"\\x([0-9a-fA-F]{1,2})",
+                      lambda h: chr(int(h.group(1), 16)), body)
+        body = re.sub(r"\\([0-7]{1,3})",
+                      lambda o: chr(int(o.group(1), 8) & 0xFF), body)
+        return (body.replace("\\n", "\n").replace("\\t", "\t")
+                    .replace("\\\\", "\\").replace("\\'", "'"))
+    return re.sub(r"\$'((?:[^'\\]|\\.)*)'", repl, cmd)
+
+
+def _expand_assignments(cmd: str) -> str:
+    """a=rm; $a -rf / and x='rm -rf /'; eval $x collapse to plain text.
+    Only simple literal assignments in the same command are expanded;
+    $HOME and friends are left alone."""
+    assigns: dict[str, str] = {}
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=('[^']*'|\"[^\"]*\"|[^\s;&|]+)",
+            cmd):
+        value = m.group(2)
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        assigns[m.group(1)] = value
+    for _ in range(3):
+        changed = False
+        for name, value in assigns.items():
+            new = re.sub(r"\$\{" + name + r"\}|\$" + name + r"\b",
+                         lambda _m, v=value: v, cmd)
+            changed = changed or new != cmd
+            cmd = new
+        if not changed:
+            break
+    return cmd
+
+
+def _normalize_shell(cmd: str) -> str:
+    cmd = _decode_ansi_c(cmd)
+    cmd = re.sub(r"\$\{IFS[^}]*\}|\$IFS\b", " ", cmd)
+    cmd = _expand_assignments(cmd)
+    cmd = cmd.replace("''", "").replace('""', "")
+    # Backslash splice: r\m, \rm, cur\l. Only before a letter, so
+    # escaped spaces and paths keep their meaning.
+    cmd = re.sub(r"\\(?=[A-Za-z])", "", cmd)
+    # Quote splice: 'r'm, r'm', "cu"rl. A quote between word
+    # characters, or wrapping a single fragment, is spelling noise.
+    cmd = re.sub(r"(?<![\w\-/])['\"]([\w\-/]+)['\"](?=[\w\-/])", r"\1", cmd)
+    cmd = re.sub(r"(?<=[\w\-/])['\"](?=[\w\-/])", "", cmd)
+    return cmd
+
+
+def _split_pipelines(cmd: str) -> list[list[str]]:
+    """Split on ; & && || newline (pipeline boundaries) and | (stages),
+    respecting quotes. Returns a list of pipelines, each a list of
+    stage strings."""
+    pipelines: list[list[str]] = []
+    stages: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote and (quote == "'" or cmd[i - 1] != "\\"):
+                quote = ""
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        two = cmd[i:i + 2]
+        if two in ("&&", "||"):
+            stages.append("".join(buf)); buf = []
+            pipelines.append(stages); stages = []
+            i += 2
+            continue
+        if ch == "|":
+            stages.append("".join(buf)); buf = []
+            i += 1
+            continue
+        if ch in ";&\n":
+            stages.append("".join(buf)); buf = []
+            pipelines.append(stages); stages = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    stages.append("".join(buf))
+    pipelines.append(stages)
+    return [[s for s in p if s.strip()] for p in pipelines
+            if any(s.strip() for s in p)]
+
+
+def _tokens(stage: str) -> list[str]:
+    try:
+        return shlex.split(stage, posix=True)
+    except ValueError:
+        return stage.replace("'", " ").replace('"', " ").split()
+
+
+def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
+    """Strip env assignments and wrapper commands (sudo, env, xargs,
+    timeout 5, busybox...) so rules see the real command."""
+    toks = list(tokens)
+    while toks:
+        head = toks[0].rsplit("/", 1)[-1]
+        if re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
+            toks.pop(0)
+            continue
+        if head not in _WRAPPERS:
+            return head, toks[1:]
+        toks.pop(0)
+        # Skip wrapper flags; a few take a value argument.
+        while toks and toks[0].startswith("-") and toks[0] != "-":
+            flag = toks.pop(0)
+            if flag in ("-u", "-g", "-n", "-I", "-P", "-s", "--user") and toks:
+                toks.pop(0)
+        if head == "timeout" and toks and re.fullmatch(r"[\d.]+[smhd]?", toks[0]):
+            toks.pop(0)
+        if head == "env":
+            while toks and re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
+                toks.pop(0)
+    return "", []
+
+
+def _short_flags(args: list[str]) -> tuple[set[str], list[str]]:
+    """Combined short-flag letters and long flags before `--`."""
+    short: set[str] = set()
+    longs: list[str] = []
+    for arg in args:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            longs.append(arg[2:].split("=", 1)[0])
+        elif arg.startswith("-") and len(arg) > 1 and arg[1].isalpha():
+            short.update(arg[1:])
+    return short, longs
+
+
+def _targets(args: list[str]) -> list[str]:
+    return [a for a in args if not a.startswith("-")]
+
+
+def _rm_hit(args: list[str]) -> bool:
+    short, longs = _short_flags(args)
+    recursive = bool(short & {"r", "R"}) or "recursive" in longs
+    force = "f" in short or "force" in longs
+    if recursive and force:
+        return True
+    if "no-preserve-root" in longs:
+        return True
+    # Recursive without force still walks a system root with no
+    # prompt on a non-tty stdin, which is how agents run shells.
+    return recursive and any(t in _SYSTEM_ROOTS or t.startswith("../")
+                             for t in _targets(args))
+
+
+def _stage_hits(stage: str, depth: int) -> list[str]:
+    hits: list[str] = []
+    tokens = _tokens(stage)
+    if not tokens:
+        return hits
+    cmd, args = _command_and_args(tokens)
+    short, longs = _short_flags(args)
+
+    if cmd == "rm" and _rm_hit(args):
+        hits.append("recursive_force_delete")
+    if cmd.startswith("mkfs") or cmd in ("wipefs", "blkdiscard", "shred"):
+        hits.append("disk_wipe")
+    if cmd == "dd" and re.search(r"\bof\s*=\s*/dev/", stage):
+        hits.append("disk_wipe")
+    if cmd in ("shutdown", "reboot", "halt", "poweroff"):
+        hits.append("shutdown")
+    if cmd == "systemctl" and any(
+            a in ("poweroff", "reboot", "halt", "kexec") for a in args):
+        hits.append("shutdown")
+    if cmd in ("init", "telinit") and any(a in ("0", "6") for a in args):
+        hits.append("shutdown")
+    if cmd == "find":
+        paths = _targets(args)
+        if "-delete" in args and any(
+                p in _SYSTEM_ROOTS or p.startswith(("/", "../"))
+                for p in paths):
+            hits.append("find_delete")
+        for flag in ("-exec", "-execdir"):
+            if flag in args:
+                rest = args[args.index(flag) + 1:]
+                if rest and rest[0].rsplit("/", 1)[-1] == "rm" \
+                        and _rm_hit(rest[1:]):
+                    hits.append("recursive_force_delete")
+    if cmd == "chmod" and ("R" in short or "recursive" in longs):
+        tgts = _targets(args)
+        if any(t in ("777", "0777", "a+rwx", "ugo+rwx") for t in tgts) \
+                and any(t in _SYSTEM_ROOTS for t in tgts):
+            hits.append("chmod_recursive_world_writable")
+    if cmd == "chown" and ("R" in short or "recursive" in longs) \
+            and any(t in _SYSTEM_ROOTS for t in _targets(args)):
+        hits.append("chown_recursive_system")
+    if cmd == "truncate" and any(
+            t.startswith(("/etc/", "/usr/", "/boot/", "/bin/", "/sbin/"))
+            for t in _targets(args)):
+        hits.append("truncate_system_file")
+    if cmd == "git" and args and args[0] == "push":
+        if "--force" in args or "f" in short or any(
+                a.startswith("+") and ":" in a for a in args):
+            hits.append("git_force_push")
+    if cmd in _SQL_CLIENTS and re.search(
+            r"(?i)\bdrop\s+(table|database|schema)\b", stage):
+        hits.append("sql_drop")
+
+    # Nested command strings: bash -c '...', eval ..., sh -c "..."
+    if depth < 3 and cmd in _SHELLS and "-c" in args:
+        inner = " ".join(args[args.index("-c") + 1:])
+        hits.extend(shell_denylist_hits(inner, depth + 1))
+    if depth < 3 and cmd == "eval" and args:
+        hits.extend(shell_denylist_hits(" ".join(args), depth + 1))
+    # Interpreter one-liners that delete trees by API name.
+    if cmd in _INTERPRETERS and any(
+            f in args for f in ("-c", "-e")):
+        code = " ".join(args)
+        if re.search(r"rmtree|rm_rf|rmSync|removedirs|"
+                     r"FileUtils\.rm|shutil\.rmtree", code):
+            hits.append("interpreter_recursive_delete")
+    return hits
+
+
+def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
+    """Rule names a shell command trips, in first-hit order.
+
+    Command-position matching after normalization (see module notes
+    above): mentions inside echo/grep arguments do not fire, wrapped
+    and spliced spellings do. An empty list means allowed."""
+    if _depth > 3 or not command.strip():
+        return []
+    cmd = _normalize_shell(command)
+    hits: list[str] = []
+
+    def add(rule: str) -> None:
+        if rule not in hits:
+            hits.append(rule)
+
+    # Fork bomb under any function name: f(){ f|f& };f
+    if re.search(r"([\w:]+)\s*\(\s*\)\s*\{[^}]*\1\s*\|\s*\1", cmd):
+        add("fork_bomb")
+    # Redirect straight onto a block device or a system file.
+    if re.search(r">\s*/dev/(sd|nvme|hd|vd|mmcblk|disk)", cmd):
+        add("disk_wipe")
+    if re.search(r"(?<![\d>])>\s*/(etc|boot|bin|sbin)/", cmd):
+        add("redirect_system_file")
+
+    # Command/process substitution: analyze the inside, and block
+    # executing fetched code (eval "$(curl ...)", bash <(curl ...),
+    # source <(curl ...)).
+    for m in re.finditer(r"\$\(([^()]*)\)|`([^`]*)`|<\(([^()]*)\)", cmd):
+        inner = next(g for g in m.groups() if g is not None)
+        for rule in shell_denylist_hits(inner, _depth + 1):
+            add(rule)
+        before = cmd[:m.start()]
+        if re.search(r"\b(curl|wget)\b", inner) and re.search(
+                r"\b(eval|source|sh|bash|zsh|fish|dash)\b[^;&|]*$"
+                r"|(?:^|[;&|]\s*)\.\s*$", before):
+            add("pipe_to_shell")
+
+    for pipeline in _split_pipelines(cmd):
+        stage_cmds = [_command_and_args(_tokens(s))[0] for s in pipeline]
+        # Anything piped into a shell/interpreter executes as code:
+        # curl|bash, echo <b64>|base64 -d|sh, printf '...'|sh.
+        if len(pipeline) > 1 and any(
+                c in _SHELLS or c in _INTERPRETERS
+                for c in stage_cmds[1:]):
+            add("pipe_to_shell")
+        # SQL drop arriving on stdin: echo 'drop table x' | psql
+        if any(c in _SQL_CLIENTS for c in stage_cmds) and re.search(
+                r"(?i)\bdrop\s+(table|database|schema)\b",
+                " ".join(pipeline)):
+            add("sql_drop")
+        for stage in pipeline:
+            for rule in _stage_hits(stage, _depth):
+                add(rule)
+    return hits
 
 
 def pin_hash(name: str, description: str, schema: str = "") -> str:
@@ -691,10 +1002,8 @@ class Guard:
 
         if tool.name == "shell":
             cmd = str(args.get("command", ""))
-            for rule, pat in SHELL_DENYLIST:
-                if pat.search(cmd):
-                    out.append((f"shell_denylist:{rule}", f"command matches {rule}"))
-                    break
+            for rule in shell_denylist_hits(cmd):
+                out.append((f"shell_denylist:{rule}", f"command matches {rule}"))
 
         if tool.name == "db_delete_rows":
             n = self._rows_matching(args)
