@@ -460,6 +460,100 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@unittest.skipUnless(os.name == "posix", "symlink creation needs POSIX")
+class TestJournalTreeLinks(TrustPackCase):
+    """A symlink planted inside the journal tree is never followed.
+
+    txguard creates journal.jsonl, blobs/, pending/, and the lock
+    file itself, so a link in any of those slots is planted state.
+    Following blobs/ into a victim directory chmodded it 0700,
+    repaired every file inside to 0600, and wrote plaintext
+    before-images there; a journal.jsonl link appended journal
+    lines into the target file.
+    """
+
+    def payload(self):
+        return {"cwd": str(self.ws), "session_id": "s1",
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(self.ws / "app.py")}}
+
+    def test_blobs_symlink_refused_victim_untouched(self):
+        victim = Path(self.tmp.name) / "victim"
+        victim.mkdir()
+        shared = victim / "shared.txt"
+        shared.write_text("shared\n", encoding="utf-8")
+        victim.chmod(0o755)
+        shared.chmod(0o644)
+        self.root.mkdir(parents=True)
+        (self.root / "blobs").symlink_to(victim,
+                                         target_is_directory=True)
+        (self.ws / "app.py").write_text("v1\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.journal.record_pre(self.payload())
+        self.assertEqual(stat.S_IMODE(victim.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o644)
+        self.assertEqual([p.name for p in victim.iterdir()],
+                         ["shared.txt"])
+
+    def test_log_symlink_refused_target_untouched(self):
+        target = Path(self.tmp.name) / "notes.txt"
+        target.write_text("important\n", encoding="utf-8")
+        target.chmod(0o644)
+        self.root.mkdir(parents=True)
+        (self.root / "journal.jsonl").symlink_to(target)
+        (self.ws / "app.py").write_text("v1\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.journal.record_pre(self.payload())
+        with self.assertRaises(ValueError):
+            self.journal.undo("last")
+        self.assertEqual(target.read_text(encoding="utf-8"),
+                         "important\n")
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+        self.assertEqual(self.journal.tree_links(), ["journal.jsonl"])
+        stats = self.journal.stats()
+        self.assertEqual(stats["tree_links"], ["journal.jsonl"])
+        self.assertFalse(stats["chain"]["ok"])
+        old = os.environ.get("TXGUARD_HOME")
+        os.environ["TXGUARD_HOME"] = str(self.root)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["doctor"]), 2)
+        finally:
+            if old is None:
+                os.environ.pop("TXGUARD_HOME", None)
+            else:
+                os.environ["TXGUARD_HOME"] = old
+
+    def test_symlinked_blob_and_blob_path_refused_at_undo(self):
+        entry = self.record_edit()
+        change = entry["changes"][0]
+        blob = self.root / "blobs" / change["before_blob"]
+        outside = Path(self.tmp.name) / "outside.txt"
+        outside.write_text("v1\n", encoding="utf-8")
+        blob.unlink()
+        blob.symlink_to(outside)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertIn("invalid blob reference", report.conflicts[0])
+        self.assertEqual((self.ws / "app.py").read_text(
+            encoding="utf-8"), "v2\n")
+        # A path-shaped blob reference in a forged last record is
+        # refused the same way, never read from outside the journal.
+        blob.unlink()
+        blob.write_text("v1\n", encoding="utf-8")
+        lines = self.journal.log_path.read_text(
+            encoding="utf-8").splitlines()
+        record = json.loads(lines[-1])
+        record["changes"][0]["before_blob"] = "../outside.txt"
+        record["changes"][0]["before_hash"] = change["before_hash"]
+        lines[-1] = json.dumps(record, sort_keys=True)
+        self.journal.log_path.write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+        report = Journal(self.root).undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertIn("invalid blob reference", report.conflicts[0])
+
+
 class TestTrustInventory(unittest.TestCase):
     """docs/TRUST.md inventory is enforced, not aspirational.
 

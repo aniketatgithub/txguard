@@ -202,7 +202,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.21.10. Method: simulated
+Measured on 2026-12-18 against txguard 0.21.11. Method: simulated
 agent, mock DB, and mock egress, so nothing touches the network; the
 enforcement code path is the real one. The Postgres row comes from
 the CI job running against a real postgres:16 service. Counts below
@@ -226,10 +226,10 @@ are from that version and its test suite. Reproduce with
 | Large and sparse files (400 MB sparse snapshot, created sparse file, sparse concurrent edit) | every surface streams or caps its reads: the hook recorder hashes oversize files in chunks and stores no blob, `state_hash` streams, git-backend restore streams from the object store, and the Guard memory backend journals files over 16 MB as size + SHA-256, naming them not-undoable at rollback instead of loading them whole (the git backend has no cap) |
 | Metadata journaling (touch-only edit, identical rewrite, xattr strip, mtime reset hiding an edit) | mtime + `user.*` xattrs are journaled state on every surface (hook recorder, Guard memory + git backends, `state_hash`, concurrent manifest); undo restores them, metadata-only undo preserves the inode, oversize xattrs (over 64 KiB stored) are detected by digest and named not-undoable |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
-| Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo |
+| Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 248 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 251 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 

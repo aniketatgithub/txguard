@@ -28,6 +28,7 @@ import contextlib
 import hashlib
 import json
 import math
+import re
 import os
 import stat
 import time
@@ -261,7 +262,7 @@ class Journal:
     # -- storage -----------------------------------------------------
     @staticmethod
     def _chmod(path: Path, mode: int) -> None:
-        if os.name != "posix":
+        if os.name != "posix" or path.is_symlink():
             return
         try:
             if stat.S_IMODE(path.stat().st_mode) != mode:
@@ -269,10 +270,39 @@ class Journal:
         except OSError:
             pass
 
+    def tree_links(self) -> list[str]:
+        """Journal-tree entries that are symlinks, by name.
+
+        txguard creates journal.jsonl, blobs/, pending/, and the
+        lock file itself, so none of them is ever a symlink in a
+        healthy tree. A planted link there is followed by every
+        open/chmod/write below: blobs/ aimed at a victim directory
+        gets it chmodded 0700 with every file inside repaired to
+        0600 and plaintext before-images written into it, and a
+        journal.jsonl link appends journal lines into the target
+        file. The root itself may be a user-configured symlink
+        (TXGUARD_HOME); its children may not.
+        """
+        return [path.name for path in
+                (self.log_path, self.blobs, self.pending_dir,
+                 self.lock_path)
+                if path.is_symlink()]
+
+    def _check_tree_links(self) -> None:
+        links = self.tree_links()
+        if links:
+            raise ValueError(
+                "journal tree entry is a symlink: "
+                + ", ".join(links)
+                + f" (in {self.root}); txguard never creates these "
+                "as links and will not follow one into another "
+                "file or directory; remove the link by hand first")
+
     def _ensure(self) -> None:
         # Before-image blobs are plaintext file bytes (an edited .env
         # included), so the tree is owner-only on POSIX: dirs 0700,
         # files 0600. Existing trees are repaired best-effort on open.
+        self._check_tree_links()
         for directory in (self.root, self.blobs, self.pending_dir):
             directory.mkdir(parents=True, exist_ok=True)
             self._chmod(directory, 0o700)
@@ -282,7 +312,7 @@ class Journal:
             self._repaired = True
             for directory in (self.blobs, self.pending_dir):
                 for child in directory.iterdir():
-                    if child.is_file():
+                    if child.is_file() and not child.is_symlink():
                         self._chmod(child, 0o600)
 
     @contextlib.contextmanager
@@ -299,6 +329,7 @@ class Journal:
         """
         self.root.mkdir(parents=True, exist_ok=True)
         self._chmod(self.root, 0o700)
+        self._check_tree_links()
         fh = self.lock_path.open("a+b")
         try:
             self._chmod(self.lock_path, 0o600)
@@ -366,7 +397,7 @@ class Journal:
     def _store_blob(self, data: bytes) -> str:
         digest = _sha(data)
         path = self.blobs / digest
-        if not path.exists():
+        if path.is_symlink() or not path.exists():
             tmp = self.blobs / f".{digest}.{uuid.uuid4().hex[:8]}.tmp"
             tmp.write_bytes(data)
             self._chmod(tmp, 0o600)
@@ -400,6 +431,7 @@ class Journal:
             self._chmod(self.log_path, 0o600)
 
     def _raw_lines(self) -> list[str]:
+        self._check_tree_links()
         if not self.log_path.exists():
             return []
         return [line for line in
@@ -506,6 +538,8 @@ class Journal:
         pending = 0
         if self.pending_dir.exists():
             for path in self.pending_dir.glob("*.json"):
+                if path.is_symlink():
+                    continue
                 pending += 1
                 try:
                     rec = json.loads(path.read_text(encoding="utf-8"))
@@ -514,7 +548,8 @@ class Journal:
                 for snap in (rec.get("before") or {}).values():
                     if isinstance(snap, dict) and snap.get("blob"):
                         referenced.add(snap["blob"])
-        blob_files = ([p for p in self.blobs.iterdir() if p.is_file()]
+        blob_files = ([p for p in self.blobs.iterdir()
+                       if p.is_file() and not p.is_symlink()]
                       if self.blobs.exists() else [])
         dead_blobs = [p for p in blob_files if p.name not in referenced]
         report = {"entries_dropped": len(records) - len(kept),
@@ -852,6 +887,8 @@ class Journal:
         tool_use_id = str(payload.get("tool_use_id") or "")
         candidates = []
         for path in self.pending_dir.glob("*.json"):
+            if path.is_symlink():
+                continue  # planted pending snapshot; never read it
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
@@ -1337,6 +1374,14 @@ class Journal:
                     report.conflicts.append(
                         f"{path} (before-image not stored: oversize)")
                 continue
+            if not re.fullmatch(r"[0-9a-f]{64}", str(blob)) or \
+                    (self.blobs / blob).is_symlink():
+                # Blob names are content hashes txguard minted; a
+                # path-shaped or symlinked reference would copy
+                # bytes from outside the journal into the workspace.
+                report.conflicts.append(
+                    f"{path} (invalid blob reference; not undoable)")
+                continue
             data = read_capped(self.blobs / blob, MAX_FILE_BYTES)
             if data is None or _sha(data) != change.get("before_hash"):
                 report.conflicts.append(f"{path} (blob hash mismatch)")
@@ -1401,10 +1446,14 @@ class Journal:
 
     def stats(self) -> dict:
         """Read-only journal summary for `txguard doctor`."""
-        blobs = ([p for p in self.blobs.iterdir() if p.is_file()]
-                 if self.blobs.exists() else [])
-        pending = ([p for p in self.pending_dir.glob("*.json")]
-                   if self.pending_dir.exists() else [])
+        blobs = ([p for p in self.blobs.iterdir()
+                  if p.is_file() and not p.is_symlink()]
+                 if self.blobs.exists() and not self.blobs.is_symlink()
+                 else [])
+        pending = ([p for p in self.pending_dir.glob("*.json")
+                    if not p.is_symlink()]
+                   if self.pending_dir.exists()
+                   and not self.pending_dir.is_symlink() else [])
         oldest = None
         for path in pending:
             try:
@@ -1416,21 +1465,34 @@ class Journal:
                 age = time.time() - ts
                 oldest = age if oldest is None else max(oldest, age)
         def mode(path: Path) -> Optional[int]:
+            if path.is_symlink():
+                return None
             try:
                 return stat.S_IMODE(path.stat().st_mode)
             except OSError:
                 return None
+        links = self.tree_links()
+        if links:
+            chain = {"ok": False, "lines": 0, "chained": 0,
+                     "legacy": 0, "broken_line": None,
+                     "reason": "journal tree entry is a symlink: "
+                               + ", ".join(links)}
+            entry_count = 0
+        else:
+            chain = self.verify_chain()
+            entry_count = len(self.entries())
         return {
             "root": str(self.root),
             "root_exists": self.root.exists(),
             "root_mode": mode(self.root),
             "log_mode": mode(self.log_path),
-            "entries": len(self.entries()),
+            "tree_links": links,
+            "entries": entry_count,
             "blob_count": len(blobs),
             "blob_bytes": sum(p.stat().st_size for p in blobs),
             "pending_count": len(pending),
             "oldest_pending_age_s": oldest,
-            "chain": self.verify_chain(),
+            "chain": chain,
         }
 
 

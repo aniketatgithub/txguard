@@ -298,6 +298,16 @@ def _cmd_doctor(args: list[str], journal: Journal) -> int:
                   "POSIX modes do not apply on this platform")
             check("log_permissions", "skip",
                   "POSIX modes do not apply on this platform")
+        links = stats.get("tree_links") or []
+        if links:
+            check("journal_tree_links", "fail",
+                  "journal tree entry is a symlink: "
+                  + ", ".join(links)
+                  + "; txguard will not follow it, remove the "
+                  "link by hand")
+        else:
+            check("journal_tree_links", "pass",
+                  "no symlinks in the journal tree")
         age = stats["oldest_pending_age_s"]
         if age is not None and age > 86400:
             check("pending_age", "fail",

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.11 - 2026-12-18
+
+A symlink planted inside the journal tree is never followed.
+txguard creates `journal.jsonl`, `blobs/`, `pending/`, and the
+lock file itself, so a link in any of those slots is planted
+state, and every open, chmod, and write followed it (reproduced:
+`blobs/` aimed at a victim directory got that directory chmodded
+0700, every file inside repaired to 0600, and plaintext
+before-images written there; a `journal.jsonl` link appended
+journal lines into the target file and chmodded it 0600).
+Recording, undo, and prune now refuse naming the link, the
+permission-repair pass skips symlinked children, planted pending
+snapshots are never read, and `txguard doctor` fails on a tree
+link. The journal root itself may still be a symlink you
+configured; its children may not. Blob references get the same
+treatment at undo: only the 64-hex content hashes txguard minted
+are read, so a path-shaped or symlinked `before_blob` in a forged
+record cannot copy bytes from outside the journal into the
+workspace.
+
+- 251 tests (3 new: blobs symlink refused with the victim tree
+  untouched, journal.jsonl symlink refused with the target
+  untouched and doctor failing, symlinked/path-shaped blob
+  references refused at undo); bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.10 - 2026-12-18
 
 The shell manifest no longer skips the git control surface. It

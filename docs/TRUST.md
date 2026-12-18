@@ -84,6 +84,19 @@ config before-image is a journal blob like any other (a
 credential embedded in a remote URL is in there, owner-only).
 A symlinked `.git` or `hooks/` directory is recorded as a link
 only, never followed outside the workspace.
+The journal tree itself is held to the same rule: txguard
+creates `journal.jsonl`, `blobs/`, `pending/`, and the lock file,
+so a symlink in any of those slots is planted state and is never
+followed. Recording, undo, and prune refuse naming the link, and
+`txguard doctor` fails on it, because following `blobs/` into
+another directory would chmod that directory and its files and
+write plaintext before-images there, and a `journal.jsonl` link
+would append journal lines into the target file. The journal
+root itself may be a symlink you configured; its children may
+not. Blob references are likewise only the content hashes
+txguard minted: a path-shaped or symlinked blob reference is
+refused at undo instead of copying bytes from outside the
+journal into the workspace.
 Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook
