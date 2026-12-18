@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.17.0 - 2026-12-18
+
+Hardlinks and special files are journaled state on every surface,
+closing two false-clean undos: planting a FIFO undid clean with the
+FIFO still there (deleting one was misreported as oversize), and
+editing through a hardlink to a file outside the workspace undid
+clean while the outside file stayed modified and the link was
+silently broken. Planting that hardlink also copied the outside
+file's bytes into the journal blobs.
+
+- Hook recorder: snapshots carry special-file kind + mode and, for
+  regular files, link count + an opaque inode identity. Undo
+  removes a planted FIFO, recreates a deleted one with its mode,
+  restores either side of a file/FIFO swap, and names sockets and
+  device nodes as not-undoable conflicts. Deleting one link of an
+  in-workspace pair relinks the survivor; editing a pair restores
+  in place so both links see the prior bytes; a link added or
+  removed outside the journal is an explicit conflict. Before-image
+  blobs are stored for multiply-linked files only when every link
+  is inside the workspace manifest, and after-images store no
+  blobs at all, so a planted hardlink to an outside secret copies
+  nothing into the journal. Legacy entries without the new fields
+  still undo.
+- Guard transactions: special files are in `state_hash` (kind +
+  mode, never read) and the concurrent-change manifest, link count
+  is hashed, `fs_read`/`fs_write` refuse special files instead of
+  blocking on a FIFO, a deleted hardlink relinks to a surviving
+  workspace sibling, and a deleted link to an outside file is a
+  named conflict. Git backend: `GitSnapshot` gains `special`,
+  `nlink`, and `link_id` with the same rules.
+- 188 tests (17 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.16.0 - 2026-12-18
 
 Directories are journaled state on every surface, closing a silent

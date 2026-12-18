@@ -52,6 +52,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .journal import link_id, special_type
+
 
 @dataclass(frozen=True)
 class GitSnapshot:
@@ -62,6 +64,9 @@ class GitSnapshot:
     mode: Optional[int] = None  # POSIX permission bits, if recorded
     symlink: Optional[str] = None  # link target text; oid stays None
     directory: bool = False  # a directory (existence + mode); oid None
+    special: Optional[str] = None  # fifo/socket/device kind; oid None
+    nlink: Optional[int] = None  # hardlink count of a regular file
+    link_id: Optional[str] = None  # opaque inode identity if nlink > 1
 
 
 class GitJournal:
@@ -124,13 +129,21 @@ class GitJournal:
                 oid=None, directory=True,
                 mode=(stat.S_IMODE(path.stat().st_mode)
                       if os.name == "posix" else None))
+        special = special_type(path)
+        if special is not None:
+            # Never hash-object a FIFO: reading it blocks.
+            return GitSnapshot(
+                oid=None, special=special,
+                mode=(stat.S_IMODE(path.lstat().st_mode)
+                      if os.name == "posix" else None))
         if not path.is_file():
             return GitSnapshot(oid=None)
         oid = self._git("hash-object", "-w", "--no-filters", "--", str(path)).stdout.decode().strip()
-        st_mode = path.stat().st_mode
-        executable = bool(st_mode & stat.S_IXUSR)
-        mode = stat.S_IMODE(st_mode) if os.name == "posix" else None
-        return GitSnapshot(oid=oid, executable=executable, mode=mode)
+        st = path.stat()
+        executable = bool(st.st_mode & stat.S_IXUSR)
+        mode = stat.S_IMODE(st.st_mode) if os.name == "posix" else None
+        return GitSnapshot(oid=oid, executable=executable, mode=mode,
+                           nlink=st.st_nlink, link_id=link_id(st))
 
     def oid_of(self, path: Path) -> Optional[str]:
         """Blob id the file's current bytes would have, writing nothing."""
@@ -159,10 +172,22 @@ class GitJournal:
                     and os.name == "posix":
                 return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
             return True
+        if snapshot.special is not None:
+            if special_type(path) != snapshot.special:
+                return False
+            if include_mode and snapshot.mode is not None \
+                    and os.name == "posix":
+                return stat.S_IMODE(path.lstat().st_mode) == snapshot.mode
+            return True
         if snapshot.oid is None:
-            return not path.exists() and not path.is_symlink()
+            return not os.path.lexists(path)
         if path.is_symlink() or not path.is_file() \
                 or self.oid_of(path) != snapshot.oid:
+            return False
+        if snapshot.link_id is not None and \
+                link_id(path.stat()) != snapshot.link_id:
+            # Same bytes, different inode: the hardlink identity
+            # the snapshot recorded is gone.
             return False
         if include_mode and snapshot.mode is not None and os.name == "posix":
             return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
@@ -173,7 +198,8 @@ class GitJournal:
         """Remove a file, link, or empty directory. A non-empty
         directory raises OSError: contents are never recursively
         deleted by a restore."""
-        if path.is_symlink() or path.is_file():
+        if path.is_symlink() or path.is_file() \
+                or special_type(path) is not None:
             path.unlink()
         elif path.is_dir():
             path.rmdir()
@@ -192,11 +218,24 @@ class GitJournal:
             self._clear(path)
             path.symlink_to(snapshot.symlink)
             return
+        if snapshot.special is not None:
+            if snapshot.special != "fifo":
+                raise OSError(
+                    f"cannot recreate a {snapshot.special}; "
+                    "only FIFOs are restorable")
+            if special_type(path) != "fifo":
+                self._clear(path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                os.mkfifo(path)
+            if snapshot.mode is not None and os.name == "posix":
+                path.chmod(snapshot.mode)
+            return
         if snapshot.oid is None:
             self._clear(path)
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_symlink() or path.is_dir():
+        if path.is_symlink() or path.is_dir() \
+                or special_type(path) is not None:
             # Never write prior bytes through a planted link, and a
             # file swapped for a directory restores over the empty
             # directory only.

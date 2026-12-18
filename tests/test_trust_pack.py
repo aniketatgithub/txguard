@@ -132,9 +132,9 @@ class TestPrune(TrustPackCase):
                                          encoding="utf-8")
 
     def test_prune_drops_old_keeps_referenced_and_pending(self):
-        self.record_edit("old.py")
+        self.record_edit("old.py", before="old\n", after="old2\n")
         self.age_entries(40)
-        self.record_edit("new.py")
+        self.record_edit("new.py", before="new\n", after="new2\n")
         # A pending snapshot whose blob must survive pruning.
         pending_path = self.ws / "pending.py"
         pending_path.write_text("keep me\n", encoding="utf-8")

@@ -52,6 +52,46 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def special_type(path: Path) -> Optional[str]:
+    """FIFO/socket/device kind of a non-file path, else None.
+
+    A special file is state: planting a FIFO, deleting one, or
+    swapping a file for one must register, and nothing may ever
+    read_bytes() it (opening a FIFO blocks)."""
+    try:
+        mode = path.lstat().st_mode
+    except OSError:
+        return None
+    if stat.S_ISFIFO(mode):
+        return "fifo"
+    if stat.S_ISSOCK(mode):
+        return "socket"
+    if stat.S_ISCHR(mode):
+        return "char-device"
+    if stat.S_ISBLK(mode):
+        return "block-device"
+    if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+        return None
+    return "other"
+
+
+def link_id(st: os.stat_result) -> Optional[str]:
+    """Opaque identity of a hardlinked inode (None when nlink == 1).
+
+    Hashed so the journal does not carry raw device/inode numbers;
+    equality is all undo needs to find a surviving sibling link."""
+    if st.st_nlink <= 1:
+        return None
+    return inode_id(st)
+
+
+def inode_id(st: os.stat_result) -> str:
+    """Opaque inode identity regardless of link count. Sibling
+    search needs this: after one link is deleted the survivor's
+    count drops to 1, but it is still the same inode."""
+    return _sha(f"{st.st_dev}:{st.st_ino}".encode())[:16]
+
+
 @dataclass
 class UndoReport:
     entry_id: str
@@ -252,7 +292,8 @@ class Journal:
         return report
 
     # -- snapshots ---------------------------------------------------
-    def _snapshot_file(self, path: Path) -> dict:
+    def _snapshot_file(self, path: Path,
+                       store_blob: bool = True) -> dict:
         """Before-state of one path: hash + blob, or absent/oversize.
 
         A symlink is state of its own: the link target is recorded,
@@ -266,41 +307,56 @@ class Journal:
         creating, removing, or chmod-ing an empty directory, and
         swapping a file for a directory or back, all register.
         Directory contents are their own manifest entries.
+
+        A special file (FIFO, socket, device) is state too (kind +
+        mode), and is never read: opening a FIFO blocks. A hardlink
+        carries its link count and an opaque inode identity. Bytes
+        of a multiply-linked file are not stored as a blob by
+        default: another link may live outside the workspace, and
+        copying its bytes into the journal is exactly the secret
+        leak the symlink rule exists to prevent. Manifest mode
+        stores the blob only when every link is inside the
+        workspace (see _manifest).
         """
+        base = {"path": str(path), "hash": None, "blob": None,
+                "mode": None, "symlink": None, "dir": False,
+                "special": None, "nlink": None, "link_id": None,
+                "absent": False}
         try:
             if path.is_symlink():
-                snap = {"path": str(path), "hash": None, "blob": None,
-                        "mode": None, "absent": False, "dir": False,
-                        "symlink": os.readlink(path)}
+                snap = dict(base, symlink=os.readlink(path))
                 if path.is_file() and \
                         path.stat().st_size <= MAX_FILE_BYTES:
                     snap["hash"] = _sha(path.read_bytes())
                 return snap
             if path.is_dir():
-                return {"path": str(path), "hash": None, "blob": None,
-                        "mode": (stat.S_IMODE(path.stat().st_mode)
-                                 if os.name == "posix" else None),
-                        "symlink": None, "absent": False, "dir": True}
+                return dict(base, dir=True, mode=(
+                    stat.S_IMODE(path.stat().st_mode)
+                    if os.name == "posix" else None))
+            special = special_type(path)
+            if special is not None:
+                return dict(base, special=special, mode=(
+                    stat.S_IMODE(path.lstat().st_mode)
+                    if os.name == "posix" else None))
             if not path.is_file():
-                return {"path": str(path), "hash": None, "blob": None,
-                        "mode": None, "symlink": None, "dir": False,
-                        "absent": not path.exists()}
-            mode = (stat.S_IMODE(path.stat().st_mode)
+                return dict(base, absent=not path.exists())
+            st = path.stat()
+            mode = (stat.S_IMODE(st.st_mode)
                     if os.name == "posix" else None)
             data = path.read_bytes()
         except OSError:
-            return {"path": str(path), "hash": None, "blob": None,
-                    "mode": None, "symlink": None, "dir": False,
-                    "absent": False, "unreadable": True}
+            return dict(base, unreadable=True)
+        snap = dict(base, mode=mode, nlink=st.st_nlink,
+                    link_id=link_id(st), hash=_sha(data))
         if len(data) > MAX_FILE_BYTES:
-            return {"path": str(path), "hash": _sha(data), "blob": None,
-                    "mode": mode, "symlink": None, "dir": False,
-                    "absent": False, "oversize": True}
-        return {"path": str(path), "hash": _sha(data),
-                "blob": self._store_blob(data), "mode": mode,
-                "symlink": None, "absent": False, "dir": False}
+            snap["oversize"] = True
+            return snap
+        if store_blob and st.st_nlink <= 1:
+            snap["blob"] = self._store_blob(data)
+        return snap
 
-    def _manifest(self, workspace: Path) -> tuple[dict[str, dict], bool]:
+    def _manifest(self, workspace: Path,
+                  store_blobs: bool = True) -> tuple[dict[str, dict], bool]:
         """Bounded before-state of a whole workspace (shell tools)."""
         state: dict[str, dict] = {}
         total = 0
@@ -317,14 +373,43 @@ class Journal:
             for name in sorted(filenames + linked_dirs + dirnames):
                 if len(state) >= MAX_MANIFEST_FILES or total > MAX_MANIFEST_BYTES:
                     truncated = True
+                    if store_blobs:
+                        self._store_manifest_blobs(state)
                     return state, truncated
                 path = Path(dirpath) / name
-                snap = self._snapshot_file(path)
+                snap = self._snapshot_file(path, store_blob=False)
                 if snap["hash"] is not None and not path.is_symlink():
                     total += min(path.stat().st_size, MAX_FILE_BYTES) \
                         if path.exists() else 0
                 state[str(path)] = snap
+        if store_blobs:
+            self._store_manifest_blobs(state)
         return state, truncated
+
+    def _store_manifest_blobs(self, state: dict[str, dict]) -> None:
+        # Store before-image blobs only now that link groups are
+        # known: a multiply-linked file whose links are not all in
+        # this manifest may be a hardlink to a file outside the
+        # workspace, and its bytes must not be copied into the
+        # journal. Fully-internal groups and single-link files are
+        # ordinary workspace bytes.
+        groups: dict[str, int] = {}
+        for snap in state.values():
+            if snap.get("link_id"):
+                groups[snap["link_id"]] = groups.get(snap["link_id"], 0) + 1
+        for path_str, snap in state.items():
+            if snap["hash"] is None or snap.get("oversize") \
+                    or snap.get("symlink") is not None:
+                continue
+            if snap.get("link_id") and \
+                    groups[snap["link_id"]] < (snap.get("nlink") or 0):
+                continue
+            try:
+                data = Path(path_str).read_bytes()
+            except OSError:
+                continue
+            if _sha(data) == snap["hash"]:
+                snap["blob"] = self._store_blob(data)
 
     @staticmethod
     def _targets(payload: dict, workspace: Path) -> list[Path]:
@@ -433,10 +518,11 @@ class Journal:
             return entry
         before: dict[str, dict] = pending.get("before") or {}
         if pending.get("mode") == "manifest":
-            after, _ = self._manifest(workspace)
+            after, _ = self._manifest(workspace, store_blobs=False)
             paths = sorted(set(before) | set(after))
         else:
-            after = {p: self._snapshot_file(Path(p)) for p in before}
+            after = {p: self._snapshot_file(Path(p), store_blob=False)
+                     for p in before}
             paths = sorted(before)
         changes = []
         for path in paths:
@@ -446,7 +532,10 @@ class Journal:
                     bool(b.get("absent")) == bool(a.get("absent")) and \
                     b.get("mode") == a.get("mode") and \
                     b.get("symlink") == a.get("symlink") and \
-                    bool(b.get("dir")) == bool(a.get("dir")):
+                    bool(b.get("dir")) == bool(a.get("dir")) and \
+                    b.get("special") == a.get("special") and \
+                    b.get("nlink") == a.get("nlink") and \
+                    b.get("link_id") == a.get("link_id"):
                 continue
             changes.append({
                 "path": path,
@@ -457,11 +546,17 @@ class Journal:
                 "before_mode": b.get("mode"),
                 "before_symlink": b.get("symlink"),
                 "before_dir": bool(b.get("dir")),
+                "before_special": b.get("special"),
+                "before_nlink": b.get("nlink"),
+                "before_link_id": b.get("link_id"),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
                 "after_mode": a.get("mode"),
                 "after_symlink": a.get("symlink"),
                 "after_dir": bool(a.get("dir")),
+                "after_special": a.get("special"),
+                "after_nlink": a.get("nlink"),
+                "after_link_id": a.get("link_id"),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -513,15 +608,46 @@ class Journal:
 
     @staticmethod
     def _clear_path(path: Path) -> None:
-        """Remove a file, link, or empty directory at path.
+        """Remove a file, link, special file, or empty directory.
 
         A non-empty directory raises OSError: undo never recursively
         deletes contents it did not journal (a human may have added
         files inside a directory the agent created)."""
-        if path.is_symlink() or path.is_file():
+        if path.is_symlink() or path.is_file() \
+                or special_type(path) is not None:
             path.unlink()
         elif path.is_dir():
             path.rmdir()
+
+    def _hardlink_sibling(self, change: dict,
+                          changes: list[dict]) -> Optional[Path]:
+        """A surviving in-entry link to the same inode, if any."""
+        link = change.get("before_link_id")
+        if not link:
+            return None
+        for other in changes:
+            if other is change or other.get("before_link_id") != link:
+                continue
+            sibling = Path(other["path"])
+            if sibling.is_file() and not sibling.is_symlink():
+                snap = self._snapshot_file(sibling, store_blob=False)
+                if snap.get("hash") == change.get("before_hash"):
+                    return sibling
+        return None
+
+    @staticmethod
+    def _nlink_only(change: dict) -> bool:
+        return (change.get("before_nlink") != change.get("after_nlink")
+                and change.get("before_hash") == change.get("after_hash")
+                and bool(change.get("before_absent"))
+                == bool(change.get("after_absent"))
+                and change.get("before_mode") == change.get("after_mode")
+                and change.get("before_symlink")
+                == change.get("after_symlink")
+                and bool(change.get("before_dir"))
+                == bool(change.get("after_dir"))
+                and change.get("before_special")
+                == change.get("after_special"))
 
     def undo(self, ref: str = "last", force: bool = False) -> UndoReport:
         entry = self._resolve_entry(ref)
@@ -529,9 +655,17 @@ class Journal:
                             already_undone=bool(entry.get("undone")))
         if report.already_undone and not force:
             return report
-        for change in reversed(entry.get("changes") or []):
+        changes = entry.get("changes") or []
+        # Link-count-only changes judge last: deleting a planted
+        # hardlink (or relinking a deleted one) is what restores
+        # the sibling's count, whichever path sorts first.
+        ordered = ([c for c in reversed(changes)
+                    if not self._nlink_only(c)]
+                   + [c for c in reversed(changes)
+                      if self._nlink_only(c)])
+        for change in ordered:
             path = Path(change["path"])
-            current = self._snapshot_file(path)
+            current = self._snapshot_file(path, store_blob=False)
             cur_hash = current.get("hash")
             cur_absent = bool(current.get("absent"))
             # Legacy entries carry no after_mode/after_symlink; only
@@ -545,11 +679,50 @@ class Journal:
             dir_diverged = ("after_dir" in change
                             and bool(current.get("dir"))
                             != bool(change.get("after_dir")))
+            special_diverged = ("after_special" in change
+                                and current.get("special")
+                                != change.get("after_special"))
+            inode_diverged = (
+                "after_link_id" in change
+                and not self._nlink_only(change)
+                and change.get("after_link_id") is not None
+                and current.get("link_id") != change.get("after_link_id"))
+            if not self._nlink_only(change) and \
+                    cur_hash == change.get("before_hash") and \
+                    cur_absent == bool(change.get("before_absent")) and \
+                    current.get("mode") == change.get("before_mode") and \
+                    current.get("symlink") == change.get("before_symlink") and \
+                    bool(current.get("dir")) == bool(change.get("before_dir")) and \
+                    current.get("special") == change.get("before_special") and \
+                    (not change.get("before_link_id")
+                     or current.get("link_id")
+                     == change.get("before_link_id")):
+                # Already at before-state: a sibling entry for the
+                # same hardlinked inode restored it, or a partial
+                # undo is being retried.
+                report.restored.append(str(path))
+                continue
             if not force and (cur_hash != change.get("after_hash")
                               or cur_absent != bool(change.get("after_absent"))
                               or mode_diverged or link_diverged
-                              or dir_diverged):
+                              or dir_diverged or special_diverged
+                              or inode_diverged):
                 report.conflicts.append(str(path))
+                continue
+            if self._nlink_only(change):
+                if current.get("nlink") == change.get("before_nlink"):
+                    report.restored.append(str(path))
+                elif (change.get("after_nlink") or 0) > \
+                        (change.get("before_nlink") or 0):
+                    report.conflicts.append(
+                        f"{path} (hardlink added outside the journal; "
+                        f"link count {current.get('nlink')} != "
+                        f"{change.get('before_nlink')}, not undoable)")
+                else:
+                    report.conflicts.append(
+                        f"{path} (hardlink removed outside the journal; "
+                        f"link count {current.get('nlink')} != "
+                        f"{change.get('before_nlink')}, not undoable)")
                 continue
             before_link = change.get("before_symlink")
             if before_link is not None:
@@ -571,6 +744,27 @@ class Journal:
                 except OSError:
                     report.conflicts.append(str(path))
                 continue
+            if change.get("before_special"):
+                kind = change["before_special"]
+                if kind != "fifo":
+                    # A socket or device node cannot be recreated
+                    # by undo; say so instead of claiming success.
+                    report.conflicts.append(
+                        f"{path} (was a {kind}; special files other "
+                        f"than FIFOs cannot be recreated, not undoable)")
+                    continue
+                try:
+                    if current.get("special") != "fifo":
+                        self._clear_path(path)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        os.mkfifo(path)
+                    before_mode = change.get("before_mode")
+                    if before_mode is not None and os.name == "posix":
+                        path.chmod(before_mode)
+                    report.restored.append(str(path))
+                except (OSError, AttributeError):
+                    report.conflicts.append(str(path))
+                continue
             if change.get("before_dir"):
                 try:
                     if path.is_dir() and not path.is_symlink():
@@ -589,12 +783,29 @@ class Journal:
             if change.get("before_absent"):
                 try:
                     self._clear_path(path)
-                    report.deleted.append(str(path))
+                    if os.path.lexists(path):
+                        report.conflicts.append(str(path))
+                    else:
+                        report.deleted.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
                 continue
             before_mode = change.get("before_mode")
             blob = change.get("before_blob")
+            sibling = self._hardlink_sibling(change, changes)
+            if sibling is not None and \
+                    current.get("link_id") != change.get("before_link_id"):
+                # Deleted or replaced hardlink with a surviving
+                # sibling: relink the same inode instead of writing
+                # a copy that silently breaks the link.
+                try:
+                    self._clear_path(path)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(sibling, path)
+                    report.restored.append(str(path))
+                except OSError:
+                    report.conflicts.append(str(path))
+                continue
             if not blob or change.get("before_oversize"):
                 # A mode-only change needs no before-image bytes: if
                 # the bytes are already the before bytes, restoring
@@ -604,6 +815,11 @@ class Journal:
                         and path.is_file() and not path.is_symlink()):
                     path.chmod(before_mode)
                     report.restored.append(str(path))
+                elif change.get("before_link_id"):
+                    report.conflicts.append(
+                        f"{path} (hardlinked file; before-image not "
+                        f"stored because another link may live "
+                        f"outside the workspace, not undoable)")
                 else:
                     report.conflicts.append(
                         f"{path} (before-image not stored: oversize)")
@@ -612,16 +828,36 @@ class Journal:
             if _sha(data) != change.get("before_hash"):
                 report.conflicts.append(f"{path} (blob hash mismatch)")
                 continue
+            if change.get("before_link_id") and not force and \
+                    current.get("link_id") != change.get("before_link_id"):
+                report.conflicts.append(
+                    f"{path} (hardlink identity changed; restoring "
+                    f"bytes would break the link, not undoable)")
+                continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            if path.is_dir() and not path.is_symlink():
-                try:
-                    path.rmdir()  # file swapped for an empty dir
-                except OSError:
-                    report.conflicts.append(str(path))
-                    continue
-            tmp = path.with_name(f".{path.name}.txguard-{uuid.uuid4().hex[:8]}")
-            tmp.write_bytes(data)
-            tmp.replace(path)
+            if change.get("before_link_id") and \
+                    current.get("link_id") == change.get("before_link_id") \
+                    and path.is_file() and not path.is_symlink():
+                # Same inode: write in place so every link sees the
+                # restored bytes, instead of replacing the path and
+                # leaving the other links modified.
+                with path.open("r+b") as fh:
+                    fh.seek(0)
+                    fh.truncate()
+                    fh.write(data)
+            else:
+                if path.is_dir() and not path.is_symlink():
+                    try:
+                        path.rmdir()  # file swapped for an empty dir
+                    except OSError:
+                        report.conflicts.append(str(path))
+                        continue
+                elif special_type(path) is not None:
+                    self._clear_path(path)  # file swapped for a FIFO
+                tmp = path.with_name(
+                    f".{path.name}.txguard-{uuid.uuid4().hex[:8]}")
+                tmp.write_bytes(data)
+                tmp.replace(path)
             if before_mode is not None and os.name == "posix":
                 path.chmod(before_mode)
             report.restored.append(str(path))

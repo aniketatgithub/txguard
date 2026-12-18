@@ -90,5 +90,17 @@ entries stay in the journal, marked undone; the journal is append-only.
   target may live outside the workspace. Targets over the 2 MB
   snapshot cap are not hashed, so a write through such a link is
   not detected.
+- Hardlinks and special files are journaled state. A planted or
+  deleted FIFO is recorded (kind + mode) and undo removes or
+  recreates it; sockets and device nodes are recorded but cannot
+  be recreated, so undo reports them as conflicts. A hardlink
+  records link count and inode identity: deleting one link of an
+  in-workspace pair relinks the survivor, editing an in-workspace
+  pair restores in place, and a link added or removed outside the
+  journal is a conflict. Bytes of a multiply-linked file are
+  stored only when every link is inside the workspace manifest;
+  editing through a hardlink to an outside file is recorded and
+  reported not undoable, and planting such a link copies none of
+  its bytes into the journal. After-images store no blobs at all.
 - Undo covers files. Database and API effects need the `Guard`
   transaction API and its adapters.
