@@ -33,10 +33,13 @@ This backend stores snapshots as git blob objects instead:
   semantics implemented with difflib, so binary content is reported
   as binary instead of dumped.
 
+A symlink snapshots as its target text, never followed, and
+restores as a link; a write through a link journals the in-workspace
+target as its own file (see core Guard).
+
 Honest limits: snapshot blobs stay in ``.git/objects`` as unreachable
-objects until ``git gc`` prunes them; symlinks snapshot as their
-target's bytes (the link itself is not journaled); a file that is
-not inside a git work tree cannot use this backend.
+objects until ``git gc`` prunes them; a file that is not inside a
+git work tree cannot use this backend.
 """
 
 from __future__ import annotations
@@ -54,9 +57,10 @@ from typing import Optional
 class GitSnapshot:
     """One file's prior (or after) state as a git blob reference."""
 
-    oid: Optional[str]  # None means the file did not exist
+    oid: Optional[str]  # None means absent, unless symlink is set
     executable: bool = False
     mode: Optional[int] = None  # POSIX permission bits, if recorded
+    symlink: Optional[str] = None  # link target text; oid stays None
 
 
 class GitJournal:
@@ -109,7 +113,11 @@ class GitJournal:
     # ------------------------------------------------ snapshots
 
     def snapshot(self, path: Path) -> GitSnapshot:
-        """Store the file's current bytes as a blob; None if absent."""
+        """Store the file's current bytes as a blob; None if absent.
+        A symlink records its target text instead, never followed:
+        the target's bytes are not copied into the object store."""
+        if path.is_symlink():
+            return GitSnapshot(oid=None, symlink=os.readlink(path))
         if not path.is_file():
             return GitSnapshot(oid=None)
         oid = self._git("hash-object", "-w", "--no-filters", "--", str(path)).stdout.decode().strip()
@@ -136,20 +144,32 @@ class GitJournal:
         bytes only: core rollback uses that for the after-image, so
         an agent chmod after its last write is undone rather than
         misread as a concurrent human edit (bytes still conflict)."""
+        if snapshot.symlink is not None:
+            return path.is_symlink() and os.readlink(path) == snapshot.symlink
         if snapshot.oid is None:
-            return not path.exists()
-        if not path.is_file() or self.oid_of(path) != snapshot.oid:
+            return not path.exists() and not path.is_symlink()
+        if path.is_symlink() or not path.is_file() \
+                or self.oid_of(path) != snapshot.oid:
             return False
         if include_mode and snapshot.mode is not None and os.name == "posix":
             return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
         return True
 
     def restore(self, path: Path, snapshot: GitSnapshot) -> None:
+        if snapshot.symlink is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            path.symlink_to(snapshot.symlink)
+            return
         if snapshot.oid is None:
-            if path.is_file():
+            if path.is_symlink() or path.is_file():
                 path.unlink()
             return
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            # Never write prior bytes through a planted link.
+            path.unlink()
         path.write_bytes(self.read(snapshot) or b"")
         if os.name == "posix":
             if snapshot.mode is not None:
@@ -163,6 +183,12 @@ class GitJournal:
 
     def diff(self, rel: str, prior: GitSnapshot, current: Path) -> str:
         """Unified diff from the snapshot to the file's current state."""
+        if prior.symlink is not None or current.is_symlink():
+            before_link = prior.symlink
+            after_link = os.readlink(current) if current.is_symlink() else None
+            if before_link == after_link:
+                return ""
+            return (f"symlink {rel}: {before_link!r} -> {after_link!r}\n")
         before = self.read(prior)
         after = current.read_bytes() if current.is_file() else None
         if before == after:

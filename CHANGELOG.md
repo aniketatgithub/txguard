@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.15.0 - 2026-12-18
+
+Guard transactions and the git journal backend now treat a symlink
+as its own state, matching the hook recorder. Before this, the
+transaction layer followed links: retargeting a link to a
+same-content file and planting a dangling link were invisible to
+`state_hash`, editing a target outside the workspace changed the
+workspace hash, `fs_delete` on a link deleted its target, and the
+git backend snapshot a link as its target's bytes.
+
+- `state_hash` and the concurrent-change manifest record the link
+  target text, never followed. An in-workspace target is hashed as
+  its own entry; an outside target is not workspace state.
+- Snapshots and after-images journal the link itself. A write
+  through a link also journals the in-workspace target as its own
+  file, so rollback undoes the byte change and keeps the link,
+  including a dangling link whose target the write created.
+  `fs_delete` removes the link, not the target. Rollback never
+  writes prior bytes through a planted link, and a concurrent
+  retarget is preserved and reported as a conflict.
+- Git backend: `GitSnapshot` gains a `symlink` field; links restore
+  as links and target bytes are not copied into the object store.
+- 156 tests (8 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.14.0 - 2026-12-18
 
 Symlinks are journaled state in the hook recorder, closing a silent

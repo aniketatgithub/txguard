@@ -195,7 +195,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.14.0. Method: simulated
+Measured on 2026-12-18 against txguard 0.15.0. Method: simulated
 agent, mock DB, and mock egress, so nothing touches the network; the
 enforcement code path is the real one. The Postgres row comes from
 the CI job running against a real postgres:16 service. Counts below
@@ -214,12 +214,12 @@ are from that version and its test suite. Reproduce with
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
 | Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
-| Symlink journaling (plant, retarget, file/link swaps, write-through) | recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal |
+| Symlink journaling (plant, retarget, file/link swaps, write-through) | hook recorder: recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal. Guard transactions (memory + git backends): the link itself is journaled state in `state_hash`, snapshots, and rollback; a write through a link journals the in-workspace target too, so rollback undoes it; `fs_delete` removes the link, not the target |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 148 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 156 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 

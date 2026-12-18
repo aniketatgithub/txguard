@@ -1034,13 +1034,18 @@ class Guard:
     # ------------------------------------------------ state hashing
 
     def _workspace_files(self) -> list[Path]:
-        """Regular files under root, excluding any .git directory.
-        Git internals are not workspace state: the git journal writes
-        blob objects there, and hashing them would make a perfect
-        rollback report a hash mismatch."""
+        """Regular files and symlinks under root, excluding any .git
+        directory. Git internals are not workspace state: the git
+        journal writes blob objects there, and hashing them would make
+        a perfect rollback report a hash mismatch. A symlink is state
+        of its own (its target text), never followed: retargeting a
+        link, planting a dangling one, or editing a target outside the
+        workspace must not be invisible to, or pollute, the hash. A
+        target inside the workspace is hashed as its own entry."""
         return [
             p for p in self.root.rglob("*")
-            if p.is_file() and ".git" not in p.relative_to(self.root).parts
+            if (p.is_symlink() or p.is_file())
+            and ".git" not in p.relative_to(self.root).parts
         ]
 
     def state_hash(self) -> str:
@@ -1052,9 +1057,15 @@ class Guard:
             excluded = {base, Path(str(base) + "-wal"),
                         Path(str(base) + "-journal"), Path(str(base) + "-shm")}
         for path in sorted(self._workspace_files()):
+            rel = path.relative_to(self.root).as_posix()
+            if path.is_symlink():
+                h.update(rel.encode())
+                h.update(b"\x00link\x00")
+                h.update(os.readlink(path).encode())
+                h.update(b"\x00")
+                continue
             if path.resolve() in excluded:
                 continue
-            rel = path.relative_to(self.root).as_posix()
             h.update(rel.encode())
             h.update(b"\x00")
             if os.name == "posix":
@@ -1076,7 +1087,22 @@ class Guard:
             raise Blocked("fs", ["path_escape"], f"{rel!r} escapes the workspace root")
         return path
 
-    def _snapshot_file(self, rel: str) -> None:
+    def _lexical(self, rel: str) -> Path:
+        """Workspace path without resolving the final component, so a
+        symlink there is journaled as a link, not as its target. The
+        parent chain must still resolve inside the root: writing
+        through a symlinked directory that escapes is a path escape,
+        while deleting or replacing a link that points outside is
+        ordinary workspace state."""
+        path = Path(os.path.normpath(self.root / rel))
+        if path != self.root and self.root not in path.parents:
+            raise Blocked("fs", ["path_escape"], f"{rel!r} escapes the workspace root")
+        parent = path.parent.resolve()
+        if parent != self.root and self.root not in parent.parents:
+            raise Blocked("fs", ["path_escape"], f"{rel!r} escapes the workspace root")
+        return path
+
+    def _snapshot_file(self, rel: str, through_link: bool = True) -> None:
         tx = self._active_tx
         if tx is None:
             return
@@ -1088,16 +1114,28 @@ class Guard:
         tx._touched_files.add(rel)
         if rel in tx._file_snapshots:
             return
-        path = self._resolve(rel)
+        path = self._lexical(rel)
         if self.file_journal is not None:
             tx._file_snapshots[rel] = (
                 self.file_journal.snapshot(path)
-                if path.is_file() or not path.exists()
+                if path.is_symlink() or path.is_file() or not path.exists()
                 else _NON_FILE
             )
+        elif path.is_symlink():
+            tx._file_snapshots[rel] = ("symlink", os.readlink(path))
+            tx._file_modes[rel] = None
         else:
             tx._file_snapshots[rel] = path.read_bytes() if path.is_file() else None
             tx._file_modes[rel] = _posix_mode(path)
+        if through_link and path.is_symlink():
+            # A write through the link lands on its target, so the
+            # target is journaled as its own file when it lives in
+            # the workspace (including a dangling link whose target
+            # the write would create). A target outside is refused
+            # by _resolve at write time, never journaled or restored.
+            target = path.resolve()
+            if target != path and self.root in target.parents:
+                self._snapshot_file(target.relative_to(self.root).as_posix())
 
     def _snapshot_table(self, table: str) -> None:
         tx = self._active_tx
@@ -1116,8 +1154,13 @@ class Guard:
         to report that they changed concurrently."""
         files: dict[str, tuple] = {}
         for path in self._workspace_files():
+            if path.is_symlink():
+                files[path.relative_to(self.root).as_posix()] = (
+                    "link", os.readlink(path))
+                continue
             st = path.stat()
             files[path.relative_to(self.root).as_posix()] = (
+                "file",
                 st.st_size,
                 st.st_mtime_ns,
                 stat.S_IMODE(st.st_mode) if os.name == "posix" else None,
@@ -1416,7 +1459,7 @@ _NON_FILE = object()  # a path exists but is not a regular file
 def _posix_mode(path: Path) -> Optional[int]:
     """Permission bits are journaled state on POSIX; elsewhere None
     (mode comparison then always agrees, preserving old behavior)."""
-    if os.name != "posix" or not path.is_file():
+    if os.name != "posix" or path.is_symlink() or not path.is_file():
         return None
     try:
         return stat.S_IMODE(path.stat().st_mode)
@@ -1554,16 +1597,18 @@ class Transaction:
         guard = self.guard
         for rel in self._touched_files:
             try:
-                path = guard._resolve(rel)
+                path = guard._lexical(rel)
             except Blocked:
                 self._file_after[rel] = _NON_FILE
                 continue
             if guard.file_journal is not None:
                 self._file_after[rel] = (
                     guard.file_journal.snapshot(path)
-                    if path.is_file() or not path.exists()
+                    if path.is_symlink() or path.is_file() or not path.exists()
                     else _NON_FILE
                 )
+            elif path.is_symlink():
+                self._file_after[rel] = ("symlink", os.readlink(path))
             elif path.is_file():
                 self._file_after[rel] = path.read_bytes()
             elif path.exists():
@@ -1630,7 +1675,7 @@ class Transaction:
     ) -> None:
         guard = self.guard
         try:
-            path = guard._resolve(rel)
+            path = guard._lexical(rel)
         except Blocked:
             conflicts.append(
                 f"file {rel} (path now escapes the workspace root; "
@@ -1640,8 +1685,10 @@ class Transaction:
         if isinstance(prior, GitSnapshot) or prior is _NON_FILE:
             self._rollback_file_git(rel, prior, force, restored, conflicts, path)
             return
-        if path.is_file():
-            current: Any = path.read_bytes()
+        if path.is_symlink():
+            current: Any = ("symlink", os.readlink(path))
+        elif path.is_file():
+            current = path.read_bytes()
         elif path.exists():
             current = _NON_FILE
         else:
@@ -1675,11 +1722,21 @@ class Transaction:
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
         if prior is None:
-            if path.is_file():
+            if path.is_symlink() or path.is_file():
                 path.unlink()
             restored.append(f"file {rel} (created file removed)")
+        elif isinstance(prior, tuple):  # ("symlink", target)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            path.symlink_to(prior[1])
+            restored.append(f"file {rel} (prior symlink restored)")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                # Never write prior bytes through a link the agent
+                # planted where a regular file used to be.
+                path.unlink()
             path.write_bytes(prior)
             if prior_mode is not None and os.name == "posix":
                 path.chmod(prior_mode)
@@ -1707,7 +1764,7 @@ class Transaction:
         if journal.matches(path, prior):
             restored.append(f"file {rel} (already at prior state)")
             return
-        if path.exists() and not path.is_file():
+        if path.exists() and not path.is_file() and not path.is_symlink():
             conflicts.append(
                 f"file {rel} (replaced by a non-file; left untouched)"
             )
@@ -1727,7 +1784,9 @@ class Transaction:
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
         journal.restore(path, prior)
-        if prior.oid is None:
+        if prior.symlink is not None:
+            restored.append(f"file {rel} (prior symlink restored)")
+        elif prior.oid is None:
             restored.append(f"file {rel} (created file removed)")
         else:
             restored.append(f"file {rel} (prior bytes restored)")
@@ -1850,13 +1909,16 @@ def register_builtins(guard: Guard, untrusted_content: str = "") -> Guard:
         return "".join(diff) or f"(no change to {path})"
 
     def fs_delete(path: str) -> str:
-        guard._snapshot_file(path)
-        guard._resolve(path).unlink()
+        # Deleting a symlink deletes the link, not its target.
+        guard._snapshot_file(path, through_link=False)
+        guard._lexical(path).unlink()
         return f"deleted {path}"
 
     def fs_delete_diff(args: dict) -> str:
         path = str(args["path"])
-        p = guard._resolve(path)
+        p = guard._lexical(path)
+        if p.is_symlink():
+            return f"- delete symlink {path} -> {os.readlink(p)}"
         n = len(p.read_bytes()) if p.is_file() else 0
         return f"- delete file {path} ({n} bytes)"
 
