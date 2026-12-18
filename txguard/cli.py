@@ -548,27 +548,44 @@ def _wants_help(cmd: str, rest: list[str]) -> bool:
 def main(argv: Optional[list[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("-V", "--version"):
+        if len(argv) > 1:
+            print(f"unknown argument: {argv[1]}", file=sys.stderr)
+            return 2
         print(f"txguard {__version__}")
         return 0
     if argv and argv[0] == "help":
-        if len(argv) == 1 or argv[1] in _SUBCOMMANDS:
+        if len(argv) == 1:
             print(USAGE)
             return 0
-        print(f"unknown command: {argv[1]}", file=sys.stderr)
-        print(USAGE, file=sys.stderr)
-        return 2
+        if argv[1] not in _SUBCOMMANDS:
+            print(f"unknown command: {argv[1]}", file=sys.stderr)
+            print(USAGE, file=sys.stderr)
+            return 2
+        if len(argv) > 2:
+            print(f"unknown help argument: {argv[2]}",
+                  file=sys.stderr)
+            return 2
+        print(USAGE)
+        return 0
     if not argv:
         return demo.main(argv)
     cmd, rest = argv[0], argv[1:]
     if cmd in _HELP_FLAGS:
-        print(USAGE)
-        return 0
+        if not rest or (len(rest) == 1 and rest[0] in _SUBCOMMANDS):
+            print(USAGE)
+            return 0
+        print(f"unknown argument: {rest[0]}", file=sys.stderr)
+        return 2
     # Help before anything acts: undo/prune/uninstall --help must
     # never reach the journal, and demo --help must not run it.
     if cmd in _SUBCOMMANDS and _wants_help(cmd, rest):
         print(USAGE)
         return 0
     if cmd in ("demo", "bench"):
+        if rest:
+            print(f"unknown {cmd} argument: {rest[0]}",
+                  file=sys.stderr)
+            return 2
         return demo.main(argv)
     if cmd == "hooks-config":
         if len(rest) > 1 or (rest and rest[0].startswith("-")):
@@ -584,6 +601,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return mcp_proxy_main(rest)
     journal = Journal()
     if cmd == "hook" and rest and rest[0] in ("pre", "post"):
+        # Extra args are tolerated here, unlike every other
+        # surface: the recorder must never block the agent, and a
+        # hook harness appending its own args must not turn into
+        # a failing (tool-blocking) hook.
         return _cmd_hook(rest[0], journal)
     if cmd == "log":
         return _cmd_log(rest, journal)

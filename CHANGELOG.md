@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.4 - 2026-12-18
+
+Extra arguments are rejected instead of silently ignored.
+`demo x`, `bench --bogus`, `--version x`, `-h nope`, and
+`help undo x` used to run or print as if the extra argument
+had taken effect; they now exit 2 naming the unknown argument,
+before anything runs. `--help undo` (topic form) still works.
+The one deliberate exception is `hook pre/post`: extra args
+stay tolerated there, because the recorder must never block
+the agent and a hook harness appending its own args must not
+turn into a failing, tool-blocking hook.
+
+- 230 tests (2 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.3 - 2026-12-18
 
 Flag values are validated before anything acts. `prune

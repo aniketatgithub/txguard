@@ -147,3 +147,34 @@ class TestArgumentValues(unittest.TestCase):
         code, out, _ = run(["hooks-config", "my-txguard"])
         self.assertEqual(code, 0)
         self.assertIn("my-txguard hook pre", out)
+
+    def test_extra_args_rejected_before_anything_runs(self):
+        # demo/bench used to silently ignore extra args and run;
+        # --version/-h/help did the same. A typo'd flag must fail
+        # loudly instead of looking like it took effect.
+        for argv in (["demo", "x"], ["bench", "--bogus"],
+                     ["--version", "x"], ["-V", "x"],
+                     ["-h", "nope"], ["--help", "undo", "x"],
+                     ["help", "undo", "x"]):
+            code, out, err = run(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertIn("unknown", err, argv)
+            self.assertNotIn("simulated agent", out, argv)
+            self.assertNotIn(__version__, out, argv)
+        self.assertFalse(self.home.exists())
+        # The topic forms still work.
+        for argv in (["--help", "undo"], ["-h", "log"],
+                     ["help", "undo"]):
+            code, out, _ = run(argv)
+            self.assertEqual(code, 0, argv)
+            self.assertIn("txguard undo", out, argv)
+
+    def test_hook_extra_args_stay_fail_open(self):
+        # The one tolerant surface: a hook harness appending its
+        # own args must never turn the recorder into a failing,
+        # tool-blocking hook.
+        for phase in ("pre", "post"):
+            with mock.patch.object(sys, "stdin", io.StringIO("{}")):
+                code, out, _ = run(["hook", phase, "--harness-arg"])
+            self.assertEqual(code, 0, phase)
+            self.assertEqual(out.strip(), "{}", phase)
