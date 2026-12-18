@@ -1,0 +1,211 @@
+"""Directories are journaled state, not invisible scaffolding.
+
+Regression coverage for the hole where creating, removing, or
+chmod-ing an empty directory recorded zero changes in the hook
+journal and hash-matched in a Guard transaction, a file swapped for
+a directory could not undo, and a directory swapped for a file
+undid to nothing. Undo removes only empty directories: contents a
+human added inside a directory the agent created are a conflict,
+never a recursive delete.
+"""
+
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from txguard import Guard, Journal, register_builtins
+
+GIT = shutil.which("git")
+POSIX = os.name == "posix"
+
+
+class JournalDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.ws = base / "workspace"
+        self.ws.mkdir()
+        self.journal = Journal(base / "journal-home")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def bash(self, act):
+        payload = {"cwd": str(self.ws), "session_id": "s1",
+                   "tool_name": "Bash", "tool_input": {"command": "x"}}
+        self.journal.record_pre(payload)
+        act()
+        return self.journal.record_post(payload)
+
+    def test_mkdir_empty_recorded_and_undone(self):
+        entry = self.bash(lambda: (self.ws / "newdir").mkdir())
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertTrue(entry["changes"][0]["after_dir"])
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertFalse((self.ws / "newdir").exists())
+
+    def test_rmdir_empty_recorded_and_undone(self):
+        (self.ws / "keep").mkdir()
+        entry = self.bash(lambda: (self.ws / "keep").rmdir())
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertTrue(entry["changes"][0]["before_dir"])
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertTrue((self.ws / "keep").is_dir())
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_chmod_dir_recorded_and_undone(self):
+        target = self.ws / "d"
+        target.mkdir()
+        os.chmod(target, 0o755)
+        entry = self.bash(lambda: os.chmod(target, 0o777))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+
+    def test_nested_mkdir_undone_deepest_first(self):
+        entry = self.bash(lambda: (self.ws / "a/b/c").mkdir(parents=True))
+        self.assertEqual(len(entry["changes"]), 3)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertFalse((self.ws / "a").exists())
+
+    def test_file_swapped_for_dir_undo_restores_file(self):
+        target = self.ws / "x"
+        target.write_text("hi")
+
+        def swap():
+            target.unlink()
+            target.mkdir()
+
+        entry = self.bash(swap)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertEqual(target.read_text(), "hi")
+
+    def test_dir_swapped_for_file_undo_restores_dir(self):
+        target = self.ws / "x"
+        target.mkdir()
+
+        def swap():
+            target.rmdir()
+            target.write_text("hi")
+
+        entry = self.bash(swap)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertTrue(target.is_dir())
+
+    def test_target_write_created_parents_undone(self):
+        target = self.ws / "a/b/c.txt"
+        payload = {"cwd": str(self.ws), "session_id": "s1",
+                   "tool_name": "Write",
+                   "tool_input": {"file_path": str(target)}}
+        self.journal.record_pre(payload)
+        target.parent.mkdir(parents=True)
+        target.write_text("hi")
+        entry = self.journal.record_post(payload)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse((self.ws / "a").exists())
+
+    def test_human_file_inside_created_dir_blocks_undo(self):
+        entry = self.bash(lambda: (self.ws / "newdir").mkdir())
+        (self.ws / "newdir" / "human.txt").write_text("mine")
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(
+            (self.ws / "newdir" / "human.txt").read_text(), "mine")
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_human_chmod_after_agent_is_conflict(self):
+        target = self.ws / "d"
+        target.mkdir()
+        os.chmod(target, 0o755)
+        entry = self.bash(lambda: os.chmod(target, 0o700))
+        os.chmod(target, 0o777)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o777)
+
+
+class GuardDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ws"
+        self.root.mkdir()
+        self.guard = register_builtins(Guard(self.root))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_empty_dir_changes_state_hash(self):
+        before = self.guard.state_hash()
+        (self.root / "empty").mkdir()
+        self.assertNotEqual(self.guard.state_hash(), before)
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_dir_chmod_changes_state_hash(self):
+        target = self.root / "d"
+        target.mkdir()
+        before = self.guard.state_hash()
+        os.chmod(target, 0o777)
+        self.assertNotEqual(self.guard.state_hash(), before)
+
+    def test_fs_write_created_parents_roll_back(self):
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="a/b/c.txt", content="hi")
+        self.assertTrue((self.root / "a/b/c.txt").is_file())
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertFalse((self.root / "a").exists())
+
+    def test_human_file_in_created_parent_blocks_that_dir(self):
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="a/b/c.txt", content="hi")
+        (self.root / "a" / "human.txt").write_text("mine")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual((self.root / "a" / "human.txt").read_text(),
+                         "mine")
+        self.assertFalse((self.root / "a/b").exists())
+
+    def test_concurrent_human_mkdir_preserved_and_reported(self):
+        (self.root / "seed.txt").write_text("seed")
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (self.root / "human-dir").mkdir()
+        report = tx.rollback()
+        self.assertTrue((self.root / "human-dir").is_dir())
+        self.assertTrue(any("human-dir" in c for c in report.conflicts))
+
+
+@unittest.skipUnless(GIT, "git not available")
+class GitBackendDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ws"
+        self.root.mkdir()
+        subprocess.run([GIT, "init", "-q", str(self.root)], check=True)
+        self.guard = register_builtins(
+            Guard(self.root, file_journal="git"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_fs_write_created_parents_roll_back(self):
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="a/b/c.txt", content="hi")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertFalse((self.root / "a").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

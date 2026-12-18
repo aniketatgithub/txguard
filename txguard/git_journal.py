@@ -57,10 +57,11 @@ from typing import Optional
 class GitSnapshot:
     """One file's prior (or after) state as a git blob reference."""
 
-    oid: Optional[str]  # None means absent, unless symlink is set
+    oid: Optional[str]  # None means absent, unless symlink/dir is set
     executable: bool = False
     mode: Optional[int] = None  # POSIX permission bits, if recorded
     symlink: Optional[str] = None  # link target text; oid stays None
+    directory: bool = False  # a directory (existence + mode); oid None
 
 
 class GitJournal:
@@ -118,6 +119,11 @@ class GitJournal:
         the target's bytes are not copied into the object store."""
         if path.is_symlink():
             return GitSnapshot(oid=None, symlink=os.readlink(path))
+        if path.is_dir():
+            return GitSnapshot(
+                oid=None, directory=True,
+                mode=(stat.S_IMODE(path.stat().st_mode)
+                      if os.name == "posix" else None))
         if not path.is_file():
             return GitSnapshot(oid=None)
         oid = self._git("hash-object", "-w", "--no-filters", "--", str(path)).stdout.decode().strip()
@@ -146,6 +152,13 @@ class GitJournal:
         misread as a concurrent human edit (bytes still conflict)."""
         if snapshot.symlink is not None:
             return path.is_symlink() and os.readlink(path) == snapshot.symlink
+        if snapshot.directory:
+            if path.is_symlink() or not path.is_dir():
+                return False
+            if include_mode and snapshot.mode is not None \
+                    and os.name == "posix":
+                return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
+            return True
         if snapshot.oid is None:
             return not path.exists() and not path.is_symlink()
         if path.is_symlink() or not path.is_file() \
@@ -155,21 +168,39 @@ class GitJournal:
             return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
         return True
 
+    @staticmethod
+    def _clear(path: Path) -> None:
+        """Remove a file, link, or empty directory. A non-empty
+        directory raises OSError: contents are never recursively
+        deleted by a restore."""
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            path.rmdir()
+
     def restore(self, path: Path, snapshot: GitSnapshot) -> None:
+        if snapshot.directory:
+            if not path.is_dir() or path.is_symlink():
+                self._clear(path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.mkdir()
+            if snapshot.mode is not None and os.name == "posix":
+                path.chmod(snapshot.mode)
+            return
         if snapshot.symlink is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if path.is_symlink() or path.is_file():
-                path.unlink()
+            self._clear(path)
             path.symlink_to(snapshot.symlink)
             return
         if snapshot.oid is None:
-            if path.is_symlink() or path.is_file():
-                path.unlink()
+            self._clear(path)
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.is_symlink():
-            # Never write prior bytes through a planted link.
-            path.unlink()
+        if path.is_symlink() or path.is_dir():
+            # Never write prior bytes through a planted link, and a
+            # file swapped for a directory restores over the empty
+            # directory only.
+            self._clear(path)
         path.write_bytes(self.read(snapshot) or b"")
         if os.name == "posix":
             if snapshot.mode is not None:

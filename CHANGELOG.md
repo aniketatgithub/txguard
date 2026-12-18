@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.16.0 - 2026-12-18
+
+Directories are journaled state on every surface, closing a silent
+hole: creating, removing, or chmod-ing an empty directory recorded
+zero changes in the hook journal and hash-matched in a Guard
+transaction, a file swapped for a directory could not undo, and a
+directory swapped for a file undid to nothing.
+
+- Hook recorder: manifest mode lists real subdirectories, target
+  mode journals in-workspace ancestor directories (parents a Write
+  creates implicitly), and snapshots carry existence + POSIX mode.
+  Undo restores a removed directory with its mode, removes a
+  created directory only when empty, and restores either side of a
+  file/directory swap. Contents a human added inside a directory
+  the agent created are a conflict, never a recursive delete; a
+  later human chmod is a conflict. Legacy entries without the
+  directory fields still undo.
+- Guard transactions: directories are in `state_hash` and the
+  concurrent-change manifest, ancestor directories a write creates
+  are journaled so rollback removes them, and a concurrent human
+  mkdir is preserved and reported. Git backend: `GitSnapshot` gains
+  a `directory` field with the same empty-only removal rule.
+- Shell-tool directory changes inside a Guard transaction are now
+  hash-visible; shell stays non-rollbackable, as documented.
+- 171 tests (15 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.15.0 - 2026-12-18
 
 Guard transactions and the git journal backend now treat a symlink

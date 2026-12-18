@@ -1034,17 +1034,19 @@ class Guard:
     # ------------------------------------------------ state hashing
 
     def _workspace_files(self) -> list[Path]:
-        """Regular files and symlinks under root, excluding any .git
-        directory. Git internals are not workspace state: the git
+        """Files, symlinks, and directories under root, excluding any
+        .git directory. Git internals are not workspace state: the git
         journal writes blob objects there, and hashing them would make
         a perfect rollback report a hash mismatch. A symlink is state
         of its own (its target text), never followed: retargeting a
         link, planting a dangling one, or editing a target outside the
         workspace must not be invisible to, or pollute, the hash. A
-        target inside the workspace is hashed as its own entry."""
+        target inside the workspace is hashed as its own entry. A
+        directory is state too (existence + mode): creating, removing,
+        or chmod-ing an empty directory must not hash-identical."""
         return [
             p for p in self.root.rglob("*")
-            if (p.is_symlink() or p.is_file())
+            if (p.is_symlink() or p.is_file() or p.is_dir())
             and ".git" not in p.relative_to(self.root).parts
         ]
 
@@ -1062,6 +1064,13 @@ class Guard:
                 h.update(rel.encode())
                 h.update(b"\x00link\x00")
                 h.update(os.readlink(path).encode())
+                h.update(b"\x00")
+                continue
+            if path.is_dir():
+                h.update(rel.encode())
+                h.update(b"\x00dir\x00")
+                if os.name == "posix":
+                    h.update(oct(stat.S_IMODE(path.stat().st_mode)).encode())
                 h.update(b"\x00")
                 continue
             if path.resolve() in excluded:
@@ -1102,6 +1111,31 @@ class Guard:
             raise Blocked("fs", ["path_escape"], f"{rel!r} escapes the workspace root")
         return path
 
+    def _record_snapshot(self, rel: str) -> None:
+        """Prior state of one path into the active transaction:
+        bytes, ("symlink", target), ("dir", mode), None if absent,
+        _NON_FILE for other special files, or a GitSnapshot."""
+        tx = self._active_tx
+        assert tx is not None
+        path = self._lexical(rel)
+        if self.file_journal is not None:
+            tx._file_snapshots[rel] = (
+                self.file_journal.snapshot(path)
+                if path.is_symlink() or path.is_file() or path.is_dir()
+                or not path.exists()
+                else _NON_FILE
+            )
+        elif path.is_symlink():
+            tx._file_snapshots[rel] = ("symlink", os.readlink(path))
+            tx._file_modes[rel] = None
+        elif path.is_dir():
+            tx._file_snapshots[rel] = ("dir", _posix_mode(path))
+            tx._file_modes[rel] = _posix_mode(path)
+        else:
+            tx._file_snapshots[rel] = (
+                path.read_bytes() if path.is_file() else None)
+            tx._file_modes[rel] = _posix_mode(path)
+
     def _snapshot_file(self, rel: str, through_link: bool = True) -> None:
         tx = self._active_tx
         if tx is None:
@@ -1114,19 +1148,29 @@ class Guard:
         tx._touched_files.add(rel)
         if rel in tx._file_snapshots:
             return
+        # Journal ancestor directories first (shallow to deep, so
+        # rollback in reverse removes the file before its created
+        # parents): fs_write creates missing parents implicitly, and
+        # a rollback that deletes the file but leaves the directories
+        # is not hash-identical now that directories are state.
+        parts = Path(rel).parts
+        for depth in range(1, len(parts)):
+            ancestor = Path(*parts[:depth]).as_posix()
+            if ancestor not in tx._file_snapshots:
+                self._record_snapshot(ancestor)
+                if tx._file_snapshots[ancestor] is None or (
+                        isinstance(tx._file_snapshots[ancestor],
+                                   GitSnapshot)
+                        and tx._file_snapshots[ancestor].oid is None
+                        and not tx._file_snapshots[ancestor].directory
+                        and tx._file_snapshots[ancestor].symlink is None):
+                    # Absent now, created by this call: capture its
+                    # after-image once. Existing ancestors are not
+                    # touched, so a later human chmod is judged at
+                    # rollback, not absorbed into an after-image.
+                    tx._touched_files.add(ancestor)
         path = self._lexical(rel)
-        if self.file_journal is not None:
-            tx._file_snapshots[rel] = (
-                self.file_journal.snapshot(path)
-                if path.is_symlink() or path.is_file() or not path.exists()
-                else _NON_FILE
-            )
-        elif path.is_symlink():
-            tx._file_snapshots[rel] = ("symlink", os.readlink(path))
-            tx._file_modes[rel] = None
-        else:
-            tx._file_snapshots[rel] = path.read_bytes() if path.is_file() else None
-            tx._file_modes[rel] = _posix_mode(path)
+        self._record_snapshot(rel)
         if through_link and path.is_symlink():
             # A write through the link lands on its target, so the
             # target is journaled as its own file when it lives in
@@ -1157,6 +1201,13 @@ class Guard:
             if path.is_symlink():
                 files[path.relative_to(self.root).as_posix()] = (
                     "link", os.readlink(path))
+                continue
+            if path.is_dir():
+                files[path.relative_to(self.root).as_posix()] = (
+                    "dir",
+                    stat.S_IMODE(path.stat().st_mode)
+                    if os.name == "posix" else None,
+                )
                 continue
             st = path.stat()
             files[path.relative_to(self.root).as_posix()] = (
@@ -1459,7 +1510,8 @@ _NON_FILE = object()  # a path exists but is not a regular file
 def _posix_mode(path: Path) -> Optional[int]:
     """Permission bits are journaled state on POSIX; elsewhere None
     (mode comparison then always agrees, preserving old behavior)."""
-    if os.name != "posix" or path.is_symlink() or not path.is_file():
+    if os.name != "posix" or path.is_symlink() \
+            or not (path.is_file() or path.is_dir()):
         return None
     try:
         return stat.S_IMODE(path.stat().st_mode)
@@ -1604,11 +1656,14 @@ class Transaction:
             if guard.file_journal is not None:
                 self._file_after[rel] = (
                     guard.file_journal.snapshot(path)
-                    if path.is_symlink() or path.is_file() or not path.exists()
+                    if path.is_symlink() or path.is_file() or path.is_dir()
+                    or not path.exists()
                     else _NON_FILE
                 )
             elif path.is_symlink():
                 self._file_after[rel] = ("symlink", os.readlink(path))
+            elif path.is_dir():
+                self._file_after[rel] = ("dir", _posix_mode(path))
             elif path.is_file():
                 self._file_after[rel] = path.read_bytes()
             elif path.exists():
@@ -1687,6 +1742,8 @@ class Transaction:
             return
         if path.is_symlink():
             current: Any = ("symlink", os.readlink(path))
+        elif path.is_dir():
+            current = ("dir", _posix_mode(path))
         elif path.is_file():
             current = path.read_bytes()
         elif path.exists():
@@ -1700,7 +1757,7 @@ class Transaction:
             restored.append(f"file {rel} (already at prior state)")
             return
         if current is _NON_FILE:
-            # Never remove a directory or special file to restore bytes,
+            # Never remove a special file to restore prior state,
             # not even under force.
             conflicts.append(
                 f"file {rel} (replaced by a non-file; left untouched)"
@@ -1711,7 +1768,11 @@ class Transaction:
         # undoing it is the point; a human chmod-only change in the
         # same window is overwritten (documented in README), while
         # human bytes are always preserved.
-        diverged = current != after
+        # A directory's mode alone never conflicts either, same rule
+        # as file bytes vs mode above.
+        diverged = current != after and not (
+            isinstance(current, tuple) and isinstance(after, tuple)
+            and current[0] == after[0] == "dir")
         if diverged and not force:
             conflicts.append(
                 f"file {rel} (concurrent edit preserved; rollback skipped)"
@@ -1721,26 +1782,48 @@ class Transaction:
             conflicts.append(
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
-        if prior is None:
-            if path.is_symlink() or path.is_file():
-                path.unlink()
-            restored.append(f"file {rel} (created file removed)")
-        elif isinstance(prior, tuple):  # ("symlink", target)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.is_symlink() or path.is_file():
-                path.unlink()
-            path.symlink_to(prior[1])
-            restored.append(f"file {rel} (prior symlink restored)")
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if path.is_symlink():
-                # Never write prior bytes through a link the agent
-                # planted where a regular file used to be.
-                path.unlink()
-            path.write_bytes(prior)
-            if prior_mode is not None and os.name == "posix":
-                path.chmod(prior_mode)
-            restored.append(f"file {rel} (prior bytes restored)")
+        try:
+            if prior is None:
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    # Only an empty directory goes: contents a human
+                    # added inside are preserved as a conflict.
+                    path.rmdir()
+                restored.append(f"file {rel} (created file removed)")
+            elif isinstance(prior, tuple) and prior[0] == "dir":
+                if not path.is_dir() or path.is_symlink():
+                    if path.is_symlink() or path.is_file():
+                        path.unlink()
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.mkdir()
+                if prior[1] is not None and os.name == "posix":
+                    path.chmod(prior[1])
+                restored.append(f"file {rel} (prior directory restored)")
+            elif isinstance(prior, tuple):  # ("symlink", target)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.is_dir():
+                    path.rmdir()
+                path.symlink_to(prior[1])
+                restored.append(f"file {rel} (prior symlink restored)")
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.is_symlink():
+                    # Never write prior bytes through a link the agent
+                    # planted where a regular file used to be.
+                    path.unlink()
+                elif path.is_dir():
+                    path.rmdir()  # empty only; contents conflict
+                path.write_bytes(prior)
+                if prior_mode is not None and os.name == "posix":
+                    path.chmod(prior_mode)
+                restored.append(f"file {rel} (prior bytes restored)")
+        except OSError:
+            conflicts.append(
+                f"file {rel} (directory not empty or not removable; "
+                "left untouched)")
 
     def _rollback_file_git(
         self,
@@ -1764,7 +1847,8 @@ class Transaction:
         if journal.matches(path, prior):
             restored.append(f"file {rel} (already at prior state)")
             return
-        if path.exists() and not path.is_file() and not path.is_symlink():
+        if path.exists() and not path.is_file() and not path.is_symlink() \
+                and not path.is_dir():
             conflicts.append(
                 f"file {rel} (replaced by a non-file; left untouched)"
             )
@@ -1783,8 +1867,16 @@ class Transaction:
             conflicts.append(
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
-        journal.restore(path, prior)
-        if prior.symlink is not None:
+        try:
+            journal.restore(path, prior)
+        except OSError:
+            conflicts.append(
+                f"file {rel} (directory not empty or not removable; "
+                "left untouched)")
+            return
+        if prior.directory:
+            restored.append(f"file {rel} (prior directory restored)")
+        elif prior.symlink is not None:
             restored.append(f"file {rel} (prior symlink restored)")
         elif prior.oid is None:
             restored.append(f"file {rel} (created file removed)")

@@ -70,6 +70,13 @@ entries stay in the journal, marked undone; the journal is append-only.
   recorder attributes to the wrong entry or misses.
 - Manifest mode is bounded (5,000 files / 50 MB of before-images).
   Truncation is recorded on the entry, never silent.
+- Directories are journaled state (existence + POSIX mode) in both
+  manifest mode and as target ancestors: creating, removing, or
+  chmod-ing an empty directory, swapping a file for a directory or
+  back, and parents a Write creates implicitly are recorded and
+  undoable. Undo removes only empty directories; contents a human
+  added inside a directory the agent created are a conflict, never
+  a recursive delete. The workspace root itself is not an entry.
 - File bytes and POSIX permission mode are restored; a mode-only
   change (`chmod` with no byte change) is recorded and undoable,
   and a human `chmod` after the agent's tool ran is a conflict, not

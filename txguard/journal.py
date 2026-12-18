@@ -261,34 +261,44 @@ class Journal:
         writing through a link all register as changes. Target bytes
         are never stored as a blob: the target may live outside the
         workspace and carry secrets the journal must not copy.
+
+        A directory is state of its own too (existence + POSIX mode):
+        creating, removing, or chmod-ing an empty directory, and
+        swapping a file for a directory or back, all register.
+        Directory contents are their own manifest entries.
         """
         try:
             if path.is_symlink():
                 snap = {"path": str(path), "hash": None, "blob": None,
-                        "mode": None, "absent": False,
+                        "mode": None, "absent": False, "dir": False,
                         "symlink": os.readlink(path)}
                 if path.is_file() and \
                         path.stat().st_size <= MAX_FILE_BYTES:
                     snap["hash"] = _sha(path.read_bytes())
                 return snap
+            if path.is_dir():
+                return {"path": str(path), "hash": None, "blob": None,
+                        "mode": (stat.S_IMODE(path.stat().st_mode)
+                                 if os.name == "posix" else None),
+                        "symlink": None, "absent": False, "dir": True}
             if not path.is_file():
                 return {"path": str(path), "hash": None, "blob": None,
-                        "mode": None, "symlink": None,
+                        "mode": None, "symlink": None, "dir": False,
                         "absent": not path.exists()}
             mode = (stat.S_IMODE(path.stat().st_mode)
                     if os.name == "posix" else None)
             data = path.read_bytes()
         except OSError:
             return {"path": str(path), "hash": None, "blob": None,
-                    "mode": None, "symlink": None,
+                    "mode": None, "symlink": None, "dir": False,
                     "absent": False, "unreadable": True}
         if len(data) > MAX_FILE_BYTES:
             return {"path": str(path), "hash": _sha(data), "blob": None,
-                    "mode": mode, "symlink": None,
+                    "mode": mode, "symlink": None, "dir": False,
                     "absent": False, "oversize": True}
         return {"path": str(path), "hash": _sha(data),
                 "blob": self._store_blob(data), "mode": mode,
-                "symlink": None, "absent": False}
+                "symlink": None, "absent": False, "dir": False}
 
     def _manifest(self, workspace: Path) -> tuple[dict[str, dict], bool]:
         """Bounded before-state of a whole workspace (shell tools)."""
@@ -301,7 +311,10 @@ class Journal:
             linked_dirs = [d for d in dirnames
                            if (Path(dirpath) / d).is_symlink()]
             dirnames[:] = [d for d in dirnames if d not in linked_dirs]
-            for name in sorted(filenames + linked_dirs):
+            # Real subdirectories are entries too, so an empty-dir
+            # create/remove/chmod is not invisible. The workspace
+            # root itself is not an entry.
+            for name in sorted(filenames + linked_dirs + dirnames):
                 if len(state) >= MAX_MANIFEST_FILES or total > MAX_MANIFEST_BYTES:
                     truncated = True
                     return state, truncated
@@ -347,7 +360,18 @@ class Journal:
         self._ensure()
         targets = self._targets(payload, workspace)
         if targets:
-            before = {str(p): self._snapshot_file(p) for p in targets}
+            # Journal in-workspace ancestor directories too: a Write
+            # to a/b/c.txt creates a/ and a/b/ implicitly, and undo
+            # that deletes only the file leaves directories the
+            # agent created (and blocks an earlier entry's rmdir).
+            expanded = list(targets)
+            for target in targets:
+                parent = target.parent
+                while parent != workspace and workspace in parent.parents:
+                    if parent not in expanded:
+                        expanded.append(parent)
+                    parent = parent.parent
+            before = {str(p): self._snapshot_file(p) for p in expanded}
             mode, truncated = "targets", False
         else:
             before, truncated = self._manifest(workspace)
@@ -421,7 +445,8 @@ class Journal:
             if b.get("hash") == a.get("hash") and \
                     bool(b.get("absent")) == bool(a.get("absent")) and \
                     b.get("mode") == a.get("mode") and \
-                    b.get("symlink") == a.get("symlink"):
+                    b.get("symlink") == a.get("symlink") and \
+                    bool(b.get("dir")) == bool(a.get("dir")):
                 continue
             changes.append({
                 "path": path,
@@ -431,10 +456,12 @@ class Journal:
                 "before_oversize": bool(b.get("oversize")),
                 "before_mode": b.get("mode"),
                 "before_symlink": b.get("symlink"),
+                "before_dir": bool(b.get("dir")),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
                 "after_mode": a.get("mode"),
                 "after_symlink": a.get("symlink"),
+                "after_dir": bool(a.get("dir")),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -484,6 +511,18 @@ class Journal:
             return prefix[0]
         raise LookupError(f"no journal entry matches {ref!r}")
 
+    @staticmethod
+    def _clear_path(path: Path) -> None:
+        """Remove a file, link, or empty directory at path.
+
+        A non-empty directory raises OSError: undo never recursively
+        deletes contents it did not journal (a human may have added
+        files inside a directory the agent created)."""
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            path.rmdir()
+
     def undo(self, ref: str = "last", force: bool = False) -> UndoReport:
         entry = self._resolve_entry(ref)
         report = UndoReport(entry_id=entry["id"],
@@ -503,9 +542,13 @@ class Journal:
             link_diverged = ("after_symlink" in change
                              and current.get("symlink")
                              != change.get("after_symlink"))
+            dir_diverged = ("after_dir" in change
+                            and bool(current.get("dir"))
+                            != bool(change.get("after_dir")))
             if not force and (cur_hash != change.get("after_hash")
                               or cur_absent != bool(change.get("after_absent"))
-                              or mode_diverged or link_diverged):
+                              or mode_diverged or link_diverged
+                              or dir_diverged):
                 report.conflicts.append(str(path))
                 continue
             before_link = change.get("before_symlink")
@@ -521,18 +564,31 @@ class Journal:
                         f"stored, not undoable)")
                     continue
                 try:
-                    if path.exists() or path.is_symlink():
-                        path.unlink()
+                    self._clear_path(path)
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.symlink_to(before_link)
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
                 continue
+            if change.get("before_dir"):
+                try:
+                    if path.is_dir() and not path.is_symlink():
+                        pass  # mode-only change; chmod below
+                    else:
+                        self._clear_path(path)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.mkdir()
+                    before_mode = change.get("before_mode")
+                    if before_mode is not None and os.name == "posix":
+                        path.chmod(before_mode)
+                    report.restored.append(str(path))
+                except OSError:
+                    report.conflicts.append(str(path))
+                continue
             if change.get("before_absent"):
                 try:
-                    if path.exists() or path.is_symlink():
-                        path.unlink()
+                    self._clear_path(path)
                     report.deleted.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -557,6 +613,12 @@ class Journal:
                 report.conflicts.append(f"{path} (blob hash mismatch)")
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_dir() and not path.is_symlink():
+                try:
+                    path.rmdir()  # file swapped for an empty dir
+                except OSError:
+                    report.conflicts.append(str(path))
+                    continue
             tmp = path.with_name(f".{path.name}.txguard-{uuid.uuid4().hex[:8]}")
             tmp.write_bytes(data)
             tmp.replace(path)
