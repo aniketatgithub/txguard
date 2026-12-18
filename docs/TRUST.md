@@ -62,7 +62,12 @@ gates the destructive paths: `undo` and `prune` verify the chain
 first and refuse on a break (`--force` overrides conflicts, never
 this), because undo acts on the paths a record names and prune
 re-chains what survives. Recording is exempt, since hooks never
-block the agent and appending cannot hide an earlier break. Appends and
+block the agent and appending cannot hide an earlier break. The
+recorder also never journals its own state: a tool call aimed
+at the journal root (journal.jsonl, a blob, a pending snapshot)
+records no change, so undo can never restore an old journal
+over newer entries and erase history into a verifying prefix;
+undo refuses legacy entries that name recorder files. Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook
 processes: without it, two hooks chaining to the same last line would

@@ -362,5 +362,50 @@ class TestJournalSymlinks(JournalCase):
         self.assertEqual(os.readlink(self.ws / "link"), str(c))
 
 
+class TestOwnStateNeverJournaled(JournalCase):
+    def test_tool_targeting_journal_records_no_change(self):
+        self.edit("app.py", "v1\n", "v2\n")
+        log = self.journal.log_path
+        p = self.payload("Write", {"file_path": str(log),
+                                   "content": ""})
+        self.journal.record_pre(p)
+        log.write_text("")  # agent truncates history
+        entry = self.journal.record_post(p)
+        self.assertEqual(entry["changes"], [])
+        # No before-image of the journal was stored as a blob.
+        for blob in self.journal.blobs.iterdir():
+            self.assertNotIn(b'"type": "entry"', blob.read_bytes())
+
+    def test_mixed_targets_journal_only_workspace_file(self):
+        blob = self.journal.blobs / "deadbeef"
+        p = self.payload("Write", {"file_path": str(self.ws / "a.py"),
+                                   "path": str(blob)})
+        self.journal.record_pre(p)
+        (self.ws / "a.py").write_text("x\n")
+        entry = self.journal.record_post(p)
+        self.assertEqual([c["path"] for c in entry["changes"]],
+                         [str(self.ws / "a.py")])
+        self.assertFalse(blob.exists())
+
+    def test_undo_refuses_legacy_own_state_change(self):
+        # An entry recorded before own-state filtering, naming a
+        # blob: undo must not rewrite recorder state.
+        self.journal._ensure()
+        victim = self.journal.blobs / "cafe"
+        victim.write_text("current\n")
+        self.journal._append({
+            "type": "entry", "id": "legacyown1", "ts": 0,
+            "session": "s1", "tool": "Write", "cwd": str(self.ws),
+            "changes": [{
+                "path": str(victim),
+                "before_hash": "0" * 64, "before_blob": None,
+                "before_absent": True, "after_hash": "1" * 64,
+                "after_absent": False}]})
+        report = self.journal.undo("legacyown1", force=True)
+        self.assertFalse(report.clean)
+        self.assertIn("journal root", report.conflicts[0])
+        self.assertEqual(victim.read_text(), "current\n")
+
+
 if __name__ == "__main__":
     unittest.main()

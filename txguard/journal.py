@@ -343,6 +343,26 @@ class Journal:
                 "(set TXGUARD_HOME elsewhere)"
             )
 
+    def _is_own_state(self, path: Path) -> bool:
+        """True for paths inside the journal root itself.
+
+        The recorder never journals its own state: a tool call
+        aimed at journal.jsonl, a blob, or a pending snapshot would
+        otherwise store a before-image of the journal in the
+        journal, and undoing that entry would rewrite recorder
+        state (an old journal.jsonl restored over newer entries
+        erases history into a prefix that still verifies). A
+        symlink elsewhere pointing into the root is not own state:
+        the link itself is journaled, and a write through it is
+        already recorded as not undoable."""
+        roots = {Path(os.path.abspath(self.root)),
+                 self.root.resolve()}
+        candidates = {Path(os.path.abspath(path))}
+        if not path.is_symlink():
+            candidates.add(path.resolve())
+        return any(candidate == root or root in candidate.parents
+                   for candidate in candidates for root in roots)
+
     def _store_blob(self, data: bytes) -> str:
         digest = _sha(data)
         path = self.blobs / digest
@@ -702,7 +722,12 @@ class Journal:
         self._check_outside(workspace)
         self._ensure()
         targets = self._targets(payload, workspace)
+        # Own state is never journaled (see _is_own_state). A call
+        # touching only the journal records an empty targets entry,
+        # not a full workspace manifest.
+        journaled = [p for p in targets if not self._is_own_state(p)]
         if targets:
+            targets = journaled
             # Journal in-workspace ancestor directories too: a Write
             # to a/b/c.txt creates a/ and a/b/ implicitly, and undo
             # that deletes only the file leaves directories the
@@ -775,6 +800,10 @@ class Journal:
             self._append(entry)
             return entry
         before: dict[str, dict] = pending.get("before") or {}
+        # Pending snapshots written before own-state filtering (or
+        # by hand) must not turn recorder files into changes.
+        before = {p: snap for p, snap in before.items()
+                  if not self._is_own_state(Path(p))}
         if pending.get("mode") == "manifest":
             after, _ = self._manifest(workspace, store_blobs=False)
             paths = sorted(set(before) | set(after))
@@ -941,6 +970,14 @@ class Journal:
                       if self._nlink_only(c)])
         for change in ordered:
             path = Path(change["path"])
+            if self._is_own_state(path):
+                # Legacy entries recorded before own-state
+                # filtering: undo must never rewrite the journal
+                # it is reading from.
+                report.conflicts.append(
+                    f"{path} (inside the journal root; recorder "
+                    f"state is not undoable)")
+                continue
             current = self._snapshot_file(path, store_blob=False)
             cur_hash = current.get("hash")
             cur_absent = bool(current.get("absent"))

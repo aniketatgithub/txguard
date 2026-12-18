@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.8 - 2026-12-18
+
+The recorder no longer journals its own state. A tool call aimed
+at `journal.jsonl`, a blob, or a pending snapshot inside the
+journal root previously stored a before-image of the journal in
+the journal (reproduced: an agent truncating `journal.jsonl` was
+recorded as an ordinary change), and undoing such an entry would
+rewrite recorder state: an old journal restored over newer
+entries erases history into a prefix that still verifies. Targets
+inside the journal root are now dropped at record time (a call
+touching only the journal records an empty entry, not a workspace
+manifest), pending snapshots naming recorder files produce no
+changes, and `undo` refuses legacy changes inside the root. A
+symlink elsewhere pointing into the root is still journaled as a
+link, with writes through it recorded as not undoable.
+
+- 240 tests (3 new: journal-targeting call records no change and
+  stores no journal blob, mixed targets journal only the
+  workspace file, forced undo of a legacy own-state change
+  refused); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.7 - 2026-12-18
 
 `undo` and `prune` now verify the journal hash chain before
