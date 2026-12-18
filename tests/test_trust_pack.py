@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import multiprocessing
 import json
 import os
 import stat
@@ -12,6 +13,23 @@ from pathlib import Path
 
 from txguard import cli
 from txguard.journal import Journal, hooks_config
+
+
+def _append_worker(root, count):
+    journal = Journal(root)
+    for i in range(count):
+        journal._append({
+            "type": "entry", "id": f"{os.getpid()}-{i}", "ts": 0,
+            "changes": [{"path": f"/ws/f{k}.py",
+                         "before_hash": "x" * 64} for k in range(50)],
+        })
+
+
+def _prune_worker(root, rounds):
+    journal = Journal(root)
+    for _ in range(rounds):
+        journal.prune(36500)  # keeps everything, still rewrites
+
 
 
 class TrustPackCase(unittest.TestCase):
@@ -121,6 +139,39 @@ class TestHashChain(TrustPackCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["chained"], 1)  # the undo record
 
+
+
+class TestConcurrentWriters(TrustPackCase):
+    """Parallel tool calls mean parallel hook processes appending."""
+
+    def run_workers(self, specs):
+        ctx = multiprocessing.get_context(
+            "fork" if "fork" in multiprocessing.get_all_start_methods()
+            else None)
+        procs = [ctx.Process(target=fn, args=args) for fn, args in specs]
+        for proc in procs:
+            proc.start()
+        for proc in procs:
+            proc.join(120)
+            self.assertEqual(proc.exitcode, 0)
+
+    def test_parallel_appends_do_not_fork_the_chain(self):
+        # Before the journal lock, 8 writers chained records to the
+        # same last line and verify_chain reported tampering.
+        self.run_workers(
+            [(_append_worker, (str(self.root), 25))] * 8)
+        result = self.journal.verify_chain()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["chained"], 200)
+        self.assertEqual(len(self.journal.records()), 200)
+
+    def test_prune_rewrite_does_not_drop_concurrent_appends(self):
+        self.run_workers(
+            [(_append_worker, (str(self.root), 25))] * 4
+            + [(_prune_worker, (str(self.root), 10))])
+        result = self.journal.verify_chain()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(self.journal.records()), 100)
 
 class TestPrune(TrustPackCase):
     def age_entries(self, days):

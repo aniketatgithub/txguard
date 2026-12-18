@@ -57,7 +57,12 @@ not install yet.
 
 Journal records are hash-chained: each record carries the SHA-256 of
 the previous line, so editing or deleting a past entry is detectable
-with `txguard doctor`, which names the first broken line. Records
+with `txguard doctor`, which names the first broken line. Appends and
+prune rewrites hold a cross-process lock file (`.journal.lock` in the
+journal root), because parallel tool calls run parallel hook
+processes: without it, two hooks chaining to the same last line would
+fork the chain and doctor would report tampering that never happened.
+The lock covers only the append or rewrite, never snapshotting. Records
 written before 0.7.0 have no chain hash and verify as a legacy
 prefix; the chain starts at the first new record. Pruning rewrites
 the journal and re-chains the surviving records, which is a

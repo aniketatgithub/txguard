@@ -24,6 +24,7 @@ This is a recorder, not a firewall; enforcement lives in ``core``.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import math
@@ -34,6 +35,15 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore[assignment]
+try:
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None  # type: ignore[assignment]
 
 MAX_FILE_BYTES = 2_000_000
 MAX_XATTR_BYTES = 65_536  # stored user.* xattr values per path
@@ -245,6 +255,7 @@ class Journal:
         self.log_path = self.root / "journal.jsonl"
         self.blobs = self.root / "blobs"
         self.pending_dir = self.root / "pending"
+        self.lock_path = self.root / ".journal.lock"
         self._repaired = False
 
     # -- storage -----------------------------------------------------
@@ -273,6 +284,44 @@ class Journal:
                 for child in directory.iterdir():
                     if child.is_file():
                         self._chmod(child, 0o600)
+
+    @contextlib.contextmanager
+    def _locked(self):
+        """Cross-process lock serializing journal appends and rewrites.
+
+        Parallel tool calls mean parallel hook processes. Without a
+        lock, two post hooks can both read the same last line, chain
+        their records to it, and fork the hash chain, so doctor then
+        reports tampering that never happened (and a prune rewrite
+        racing an append can drop the appended entry). The lock is
+        held only for the append/rewrite itself, never while
+        snapshotting, so hooks still overlap where it is safe.
+        """
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._chmod(self.root, 0o700)
+        fh = self.lock_path.open("a+b")
+        try:
+            self._chmod(self.lock_path, 0o600)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            elif msvcrt is not None:
+                fh.seek(0)
+                if not fh.read(1):
+                    fh.write(b"\0")
+                    fh.flush()
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            yield
+        finally:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                elif msvcrt is not None:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            fh.close()
 
     def _check_outside(self, workspace: Path) -> None:
         root = self.root.resolve()
@@ -305,15 +354,20 @@ class Journal:
         return _sha(last.encode("utf-8")) if last else GENESIS
 
     def _append(self, record: dict) -> None:
-        self._ensure()
         # Hash chain: prev is the SHA-256 of the previous raw line, so
         # editing or deleting a past entry breaks verification at the
         # next line. Detectable, not impossible (see docs/TRUST.md).
-        record = dict(record)
-        record["prev"] = self._last_line_hash()
-        with self.log_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, sort_keys=True) + "\n")
-        self._chmod(self.log_path, 0o600)
+        # Reading the last line and appending must be one critical
+        # section across processes, or parallel hooks fork the chain.
+        with self._locked():
+            self._ensure()
+            record = dict(record)
+            record["prev"] = self._last_line_hash()
+            with self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, sort_keys=True) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            self._chmod(self.log_path, 0o600)
 
     def _raw_lines(self) -> list[str]:
         if not self.log_path.exists():
@@ -367,6 +421,13 @@ class Journal:
 
     def prune(self, older_than_days: float,
               dry_run: bool = False) -> dict:
+        # The rewrite replaces journal.jsonl wholesale; hold the same
+        # lock as _append so a hook appending mid-prune is not lost.
+        with self._locked():
+            return self._prune_locked(older_than_days, dry_run=dry_run)
+
+    def _prune_locked(self, older_than_days: float,
+                      dry_run: bool = False) -> dict:
         """Drop old entries and blobs no surviving record references.
 
         Pending snapshots are never pruned and their blobs are kept.

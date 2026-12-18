@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.5 - 2026-12-18
+
+Journal appends are serialized across processes. Parallel tool
+calls run parallel hook processes, and two post hooks appending at
+once could both chain their record to the same last line, forking
+the hash chain so `doctor` reported tampering that never happened
+(reproduced with 8 concurrent writers: chain broke every trial).
+A prune rewrite racing an append could also drop the appended
+entry. Appends and prune now hold a cross-process lock file in the
+journal root (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows)
+for the append/rewrite only, and each append is flushed and fsynced
+before the lock is released. Snapshotting still overlaps.
+
+- 232 tests (2 new: 8 writers x 25 appends keep one chain;
+  prune rewrites racing appends lose no entries); bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.4 - 2026-12-18
 
 Extra arguments are rejected instead of silently ignored.
