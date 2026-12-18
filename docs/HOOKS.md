@@ -74,6 +74,14 @@ entries stay in the journal, marked undone; the journal is append-only.
   change (`chmod` with no byte change) is recorded and undoable,
   and a human `chmod` after the agent's tool ran is a conflict, not
   something undo overwrites. Timestamps and extended attributes are
-  not restored. Symlinks are not followed or restored.
+  not restored. Symlinks are journaled as links: planting,
+  retargeting, deleting, or swapping a file and a link is recorded
+  and undo restores the prior link or file; a human retarget after
+  the agent ran is a conflict. A write through a link to its target
+  is recorded (target hash before and after) but not undoable,
+  because target bytes are never copied into the journal; the
+  target may live outside the workspace. Targets over the 2 MB
+  snapshot cap are not hashed, so a write through such a link is
+  not detected.
 - Undo covers files. Database and API effects need the `Guard`
   transaction API and its adapters.

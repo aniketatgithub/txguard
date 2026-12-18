@@ -235,5 +235,84 @@ class TestJournalModes(JournalCase):
         self.assertEqual(self.mode("run.sh"), 0o750)
 
 
+@unittest.skipUnless(os.name == "posix", "symlink creation needs POSIX")
+class TestJournalSymlinks(JournalCase):
+    def bash(self, fn):
+        p = self.payload("Bash", {"command": "agent shell"})
+        self.journal.record_pre(p)
+        fn()
+        return self.journal.record_post(p)
+
+    def test_planted_symlink_recorded_and_undone(self):
+        outside = Path(self.tmp.name) / "outside.txt"
+        outside.write_text("secret\n")
+        entry = self.bash(lambda: (self.ws / "link").symlink_to(outside))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertEqual(entry["changes"][0]["after_symlink"],
+                         str(outside))
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean)
+        self.assertFalse((self.ws / "link").is_symlink())
+        self.assertEqual(outside.read_text(), "secret\n")
+
+    def test_retarget_and_symlink_to_file_undo_restores_link(self):
+        a = Path(self.tmp.name) / "a.txt"
+        b = Path(self.tmp.name) / "b.txt"
+        a.write_text("a\n")
+        b.write_text("b\n")
+        (self.ws / "link").symlink_to(a)
+        entry = self.bash(lambda: ((self.ws / "link").unlink(),
+                                   (self.ws / "link").symlink_to(b)))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertTrue(self.journal.undo(entry["id"]).clean)
+        self.assertEqual(os.readlink(self.ws / "link"), str(a))
+        entry = self.bash(lambda: ((self.ws / "link").unlink(),
+                                   (self.ws / "link").write_text("reg\n")))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertTrue(self.journal.undo(entry["id"]).clean)
+        self.assertEqual(os.readlink(self.ws / "link"), str(a))
+
+    def test_file_replaced_by_symlink_undo_restores_file(self):
+        outside = Path(self.tmp.name) / "outside.txt"
+        outside.write_text("outside\n")
+        (self.ws / "app.py").write_text("v1\n")
+        entry = self.bash(lambda: ((self.ws / "app.py").unlink(),
+                                   (self.ws / "app.py").symlink_to(outside)))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertTrue(self.journal.undo(entry["id"]).clean)
+        self.assertFalse((self.ws / "app.py").is_symlink())
+        self.assertEqual((self.ws / "app.py").read_text(), "v1\n")
+        self.assertEqual(outside.read_text(), "outside\n")
+
+    def test_write_through_symlink_recorded_not_undoable(self):
+        outside = Path(self.tmp.name) / "outside.txt"
+        outside.write_text("before\n")
+        (self.ws / "link").symlink_to(outside)
+        p = self.payload("Write", {"file_path": str(self.ws / "link")})
+        self.journal.record_pre(p)
+        outside.write_text("pwned\n")
+        entry = self.journal.record_post(p)
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertIn("write through symlink", report.conflicts[0])
+        self.assertEqual(outside.read_text(), "pwned\n")
+
+    def test_human_retarget_after_agent_is_conflict(self):
+        a = Path(self.tmp.name) / "a.txt"
+        b = Path(self.tmp.name) / "b.txt"
+        c = Path(self.tmp.name) / "c.txt"
+        for f in (a, b, c):
+            f.write_text("x\n")
+        (self.ws / "link").symlink_to(a)
+        entry = self.bash(lambda: ((self.ws / "link").unlink(),
+                                   (self.ws / "link").symlink_to(b)))
+        (self.ws / "link").unlink()
+        (self.ws / "link").symlink_to(c)  # human, after the agent
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(os.readlink(self.ws / "link"), str(c))
+
+
 if __name__ == "__main__":
     unittest.main()

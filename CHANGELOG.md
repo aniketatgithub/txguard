@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.14.0 - 2026-12-18
+
+Symlinks are journaled state in the hook recorder, closing a silent
+hole: planting a symlink, retargeting one, or writing through one
+to a file outside the workspace recorded no change at all, and a
+symlink replaced by a regular file undid by deleting the file
+instead of restoring the link.
+
+- Snapshots record the link target plus a hash of the target bytes
+  (regular-file targets within the 2 MB cap). Target bytes are
+  never stored as blobs, so journaling a link to a secret file does
+  not copy the secret into the journal.
+- Manifest mode includes symlinked files and directories (recorded
+  as links, never descended). Undo restores the prior link or file
+  in both swap directions, removes a planted link, and treats a
+  human retarget after the agent ran as a conflict. Legacy entries
+  without `after_symlink` still undo.
+- A write through a link is recorded with before/after target
+  hashes and reported on undo as not undoable, never silently
+  passed. Mode-only undo no longer chmods through a symlink.
+- 148 tests (5 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.13.0 - 2026-12-18
 
 Permission mode is journaled state on POSIX, closing a silent hole:

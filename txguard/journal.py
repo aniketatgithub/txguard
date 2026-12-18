@@ -253,24 +253,42 @@ class Journal:
 
     # -- snapshots ---------------------------------------------------
     def _snapshot_file(self, path: Path) -> dict:
-        """Before-state of one path: hash + blob, or absent/oversize."""
+        """Before-state of one path: hash + blob, or absent/oversize.
+
+        A symlink is state of its own: the link target is recorded,
+        plus a hash of the target bytes when the target is a regular
+        file within the size cap, so planting, retargeting, or
+        writing through a link all register as changes. Target bytes
+        are never stored as a blob: the target may live outside the
+        workspace and carry secrets the journal must not copy.
+        """
         try:
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink():
+                snap = {"path": str(path), "hash": None, "blob": None,
+                        "mode": None, "absent": False,
+                        "symlink": os.readlink(path)}
+                if path.is_file() and \
+                        path.stat().st_size <= MAX_FILE_BYTES:
+                    snap["hash"] = _sha(path.read_bytes())
+                return snap
+            if not path.is_file():
                 return {"path": str(path), "hash": None, "blob": None,
-                        "mode": None,
-                        "absent": not path.exists() and not path.is_symlink()}
+                        "mode": None, "symlink": None,
+                        "absent": not path.exists()}
             mode = (stat.S_IMODE(path.stat().st_mode)
                     if os.name == "posix" else None)
             data = path.read_bytes()
         except OSError:
             return {"path": str(path), "hash": None, "blob": None,
-                    "mode": None, "absent": False, "unreadable": True}
+                    "mode": None, "symlink": None,
+                    "absent": False, "unreadable": True}
         if len(data) > MAX_FILE_BYTES:
             return {"path": str(path), "hash": _sha(data), "blob": None,
-                    "mode": mode, "absent": False, "oversize": True}
+                    "mode": mode, "symlink": None,
+                    "absent": False, "oversize": True}
         return {"path": str(path), "hash": _sha(data),
                 "blob": self._store_blob(data), "mode": mode,
-                "absent": False}
+                "symlink": None, "absent": False}
 
     def _manifest(self, workspace: Path) -> tuple[dict[str, dict], bool]:
         """Bounded before-state of a whole workspace (shell tools)."""
@@ -279,15 +297,17 @@ class Journal:
         truncated = False
         for dirpath, dirnames, filenames in os.walk(workspace):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-            for name in sorted(filenames):
+            # Symlinked dirs are recorded as links, never descended.
+            linked_dirs = [d for d in dirnames
+                           if (Path(dirpath) / d).is_symlink()]
+            dirnames[:] = [d for d in dirnames if d not in linked_dirs]
+            for name in sorted(filenames + linked_dirs):
                 if len(state) >= MAX_MANIFEST_FILES or total > MAX_MANIFEST_BYTES:
                     truncated = True
                     return state, truncated
                 path = Path(dirpath) / name
-                if path.is_symlink():
-                    continue
                 snap = self._snapshot_file(path)
-                if snap["hash"] is not None:
+                if snap["hash"] is not None and not path.is_symlink():
                     total += min(path.stat().st_size, MAX_FILE_BYTES) \
                         if path.exists() else 0
                 state[str(path)] = snap
@@ -400,7 +420,8 @@ class Journal:
             a = after.get(path) or {"hash": None, "blob": None, "absent": True}
             if b.get("hash") == a.get("hash") and \
                     bool(b.get("absent")) == bool(a.get("absent")) and \
-                    b.get("mode") == a.get("mode"):
+                    b.get("mode") == a.get("mode") and \
+                    b.get("symlink") == a.get("symlink"):
                 continue
             changes.append({
                 "path": path,
@@ -409,9 +430,11 @@ class Journal:
                 "before_absent": bool(b.get("absent")),
                 "before_oversize": bool(b.get("oversize")),
                 "before_mode": b.get("mode"),
+                "before_symlink": b.get("symlink"),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
                 "after_mode": a.get("mode"),
+                "after_symlink": a.get("symlink"),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -472,14 +495,39 @@ class Journal:
             current = self._snapshot_file(path)
             cur_hash = current.get("hash")
             cur_absent = bool(current.get("absent"))
-            # Legacy entries carry no after_mode; only judge the mode
-            # when the entry recorded one, so old journals still undo.
+            # Legacy entries carry no after_mode/after_symlink; only
+            # judge those when the entry recorded them, so old
+            # journals still undo.
             mode_diverged = ("after_mode" in change
                              and current.get("mode") != change.get("after_mode"))
+            link_diverged = ("after_symlink" in change
+                             and current.get("symlink")
+                             != change.get("after_symlink"))
             if not force and (cur_hash != change.get("after_hash")
                               or cur_absent != bool(change.get("after_absent"))
-                              or mode_diverged):
+                              or mode_diverged or link_diverged):
                 report.conflicts.append(str(path))
+                continue
+            before_link = change.get("before_symlink")
+            if before_link is not None:
+                if before_link == change.get("after_symlink") and \
+                        change.get("before_hash") != change.get("after_hash"):
+                    # Same link, different target bytes: a write
+                    # through the link. Target bytes are never
+                    # stored, so this is recorded, not undoable.
+                    report.conflicts.append(
+                        f"{path} (write through symlink to "
+                        f"{before_link}; target before-image not "
+                        f"stored, not undoable)")
+                    continue
+                try:
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.symlink_to(before_link)
+                    report.restored.append(str(path))
+                except OSError:
+                    report.conflicts.append(str(path))
                 continue
             if change.get("before_absent"):
                 try:
@@ -497,7 +545,7 @@ class Journal:
                 # the mode is the whole undo, oversize or not.
                 if (before_mode is not None and os.name == "posix"
                         and cur_hash == change.get("before_hash")
-                        and path.is_file()):
+                        and path.is_file() and not path.is_symlink()):
                     path.chmod(before_mode)
                     report.restored.append(str(path))
                 else:
