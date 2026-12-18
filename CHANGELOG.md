@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.6 - 2026-12-18
+
+`uninstall --purge-journal` no longer deletes a directory just
+because it contains a `journal.jsonl` or a `blobs/` folder.
+`TXGUARD_HOME` is user-set, so a typo or stale export could aim
+the purge at a real directory and `rmtree` everything in it
+(reproduced: an unrelated file beside a lookalike journal was
+deleted). Purge now requires real journal structure and refuses,
+naming the strangers, when the root contains any top-level entry
+txguard did not create, when a journal child is a symlink, or
+when the root is home, an ancestor of home, or the filesystem
+root. A refused tree can still be deleted by hand.
+
+- 234 tests (2 new: purge refusal with unrelated files, lookalike
+  without journal structure); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.5 - 2026-12-18
 
 Journal appends are serialized across processes. Parallel tool

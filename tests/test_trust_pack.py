@@ -347,6 +347,38 @@ class TestDoctorUninstall(TrustPackCase):
                          0)
         self.assertFalse(self.root.exists())
 
+    def test_purge_refuses_root_with_unrelated_files(self):
+        # A TXGUARD_HOME typo aimed at a real directory that merely
+        # contains journal-looking names must not rmtree the rest.
+        self.root.mkdir(parents=True)
+        (self.root / "journal.jsonl").write_text("{}\n",
+                                                 encoding="utf-8")
+        (self.root / "blobs").mkdir()
+        keep = self.root / "keep.txt"
+        keep.write_text("mine\n", encoding="utf-8")
+        self.assertEqual(self.run_cli(["uninstall", "--purge-journal"]),
+                         2)
+        self.assertEqual(keep.read_text(encoding="utf-8"), "mine\n")
+        # Even a real journal refuses once a stranger file is in it.
+        keep.unlink()
+        self.record_edit()
+        stray = self.root / "notes.md"
+        stray.write_text("mine\n", encoding="utf-8")
+        self.assertEqual(self.run_cli(["uninstall", "--purge-journal"]),
+                         2)
+        self.assertTrue(stray.exists())
+        stray.unlink()
+        self.assertEqual(self.run_cli(["uninstall", "--purge-journal"]),
+                         0)
+        self.assertFalse(self.root.exists())
+
+    def test_purge_refuses_lookalike_without_journal_structure(self):
+        self.root.mkdir(parents=True)
+        (self.root / "blobs").mkdir()  # alone, this proves nothing
+        self.assertEqual(self.run_cli(["uninstall", "--purge-journal"]),
+                         2)
+        self.assertTrue((self.root / "blobs").exists())
+
     def test_prune_cli_dry_run(self):
         self.record_edit()
         self.assertEqual(

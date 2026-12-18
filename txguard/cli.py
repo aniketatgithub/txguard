@@ -418,6 +418,51 @@ def _cmd_prune(args: list[str], journal: Journal) -> int:
     return 0
 
 
+def _purge_refusal(root: Path) -> Optional[str]:
+    """Why --purge-journal must not rmtree this root, or None.
+
+    TXGUARD_HOME is user-set, so a typo (or a stale export) can aim
+    the purge at a directory that merely contains a journal.jsonl
+    or a blobs/ folder. Existence of one journal-looking name is
+    not proof the whole tree is txguard's: purge only a root whose
+    every top-level entry is a known journal entry, with real
+    journal structure, and refuse (naming the strangers) otherwise.
+    Deleting a refused tree by hand stays the user's call.
+    """
+    home = Path.home().resolve()
+    if root == Path(root.anchor) or root == home or \
+            root in home.parents:
+        return "not a txguard journal"
+    if not root.is_dir():
+        return "not a txguard journal"
+    known = {"journal.jsonl", "blobs", "pending", ".journal.lock"}
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return "not a txguard journal"
+    unknown = sorted(
+        p.name for p in entries
+        if p.name not in known
+        and not (p.name.startswith(".journal.")
+                 and p.name.endswith(".tmp")))
+    if unknown:
+        shown = ", ".join(unknown[:3])
+        if len(unknown) > 3:
+            shown += f", and {len(unknown) - 3} more"
+        return (f"contains entries txguard did not create ({shown}); "
+                "delete it by hand if it really is a journal")
+    for name in ("journal.jsonl", "blobs", "pending"):
+        child = root / name
+        if child.is_symlink():
+            return f"{name} is a symlink; delete it by hand"
+    has_log = (root / "journal.jsonl").is_file()
+    has_tree = (root / "blobs").is_dir() and \
+        (root / "pending").is_dir()
+    if not (has_log or has_tree):
+        return "not a txguard journal"
+    return None
+
+
 def _cmd_uninstall(args: list[str], journal: Journal) -> int:
     settings, purge = None, False
     it = iter(args)
@@ -481,10 +526,9 @@ def _cmd_uninstall(args: list[str], journal: Journal) -> int:
               "it here, with a backup), then uninstall the package")
     if purge:
         root = journal.root.resolve()
-        if root in (Path.home().resolve(), Path("/")) or \
-                not (journal.log_path.exists()
-                     or journal.blobs.exists()):
-            print(f"refusing to purge {root}: not a txguard journal",
+        refusal = _purge_refusal(root)
+        if refusal is not None:
+            print(f"refusing to purge {root}: {refusal}",
                   file=sys.stderr)
             return 2
         shutil.rmtree(root)

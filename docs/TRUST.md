@@ -87,7 +87,11 @@ name the rules that fired and never echo secret values.
 `txguard uninstall --settings PATH` removes the txguard hook entries
 from that settings file, leaving a `.txguard-backup` copy beside it.
 The journal is kept unless you pass `--purge-journal`, which deletes
-it after checking the root really looks like a txguard journal.
+it only after checking the root really is a txguard journal: real
+journal structure, and no top-level entry txguard did not create.
+A `TXGUARD_HOME` typo aimed at a directory that merely contains a
+`journal.jsonl` or a `blobs/` folder is refused, with the stranger
+entries named, instead of being recursively deleted.
 
 ## Support ceiling
 
