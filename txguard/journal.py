@@ -305,12 +305,22 @@ class Journal:
             if fcntl is not None:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             elif msvcrt is not None:
-                fh.seek(0)
-                if not fh.read(1):
-                    fh.write(b"\0")
-                    fh.flush()
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                # Never read or write the locked byte: Windows byte
+                # locks are mandatory, so touching it while another
+                # process holds the lock raises PermissionError.
+                # LK_LOCK also gives up after ~10s of contention, so
+                # retry non-blocking locks against a longer deadline.
+                deadline = time.monotonic() + 120
+                while True:
+                    fh.seek(0)
+                    try:
+                        msvcrt.locking(fh.fileno(),
+                                       msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.05)
             yield
         finally:
             try:
