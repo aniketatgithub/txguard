@@ -59,6 +59,13 @@ pip install git+https://github.com/aniketatgithub/txguard
 python -m txguard demo   # the replay above, plus the bench
 ```
 
+As an agent skill (setup, log/undo workflow, freeze and MCP proxy
+guidance for your coding agent):
+
+```bash
+npx skills add aniketatgithub/txguard
+```
+
 ## Quickstart
 
 ```python
@@ -369,3 +376,5 @@ is a dealbreaker for your stack, do not deploy around it and hope.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<!-- mcp-name: io.github.aniketatgithub/txguard -->

@@ -22,24 +22,24 @@ run instead:
 
 Options:
 
-- `--pins PATH` — where tool pins live. Default:
+- `--pins PATH`: where tool pins live. Default:
   `~/.local/share/txguard/mcp-pins-<hash-of-command>.json`
   (`TXGUARD_HOME` overrides the directory), outside the workspace so
   the agent cannot rewrite its own pins.
-- `--config PATH` — per-tool flag overrides (below).
-- `--freeze` — block every mutating tool call (enforced code freeze).
-- `--allow-irreversible` — permit tools flagged irreversible.
-- `--accept-new-tools` — pin tools that appeared after the first
+- `--config PATH`: per-tool flag overrides (below).
+- `--freeze`: block every mutating tool call (enforced code freeze).
+- `--allow-irreversible`: permit tools flagged irreversible.
+- `--accept-new-tools`: pin tools that appeared after the first
   connect instead of blocking them.
-- `--max-calls N` — per-session tool-call budget (default 10000).
+- `--max-calls N`: per-session tool-call budget (default 10000).
 
 ## What is enforced
 
 **Tool-description pinning.** The first `tools/list` response pins a
 SHA-256 of each tool's name, description, and input schema (trust on
 first use, recorded in the pins file). On later connects, a changed
-description or schema — the MCP rug pull, where a benign tool quietly
-gains instructions — blocks calls to that tool with a
+description or schema: the MCP rug pull, where a benign tool quietly
+gains instructions: blocks calls to that tool with a
 `tool_description_changed` error until a human reviews the change
 and updates or deletes the pin. A tool that appears after pins exist
 is blocked as `unpinned_tool` unless `--accept-new-tools` is passed.
