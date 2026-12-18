@@ -12,6 +12,9 @@
   txguard uninstall [--settings PATH] [--purge-journal]
                             remove hook entries; journal kept unless
                             --purge-journal is explicit
+  txguard audit PATH [--json]
+                            summarize a JSONL audit export: counts by
+                            verdict and rule (corrupt lines counted)
   txguard hooks-config      Claude Code settings fragment (JSON)
   txguard mcp-proxy [opts] -- <server command...>
                             MCP stdio proxy: pin tool descriptions,
@@ -34,6 +37,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__, demo
+from .audit import summarize_audit
 from .journal import Journal, hooks_config
 from .mcp_proxy import main as mcp_proxy_main
 
@@ -313,6 +317,33 @@ def _cmd_uninstall(args: list[str], journal: Journal) -> int:
     return 0
 
 
+def _cmd_audit(args: list[str]) -> int:
+    as_json = "--json" in args
+    refs = [a for a in args if a != "--json"]
+    if len(refs) != 1:
+        print("usage: txguard audit PATH [--json]", file=sys.stderr)
+        return 2
+    try:
+        summary = summarize_audit(refs[0])
+    except FileNotFoundError:
+        print(f"no audit export at {refs[0]}", file=sys.stderr)
+        return 2
+    if as_json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0
+    print(f"{summary['total']} entries"
+          + (f", {summary['corrupt']} corrupt" if summary["corrupt"] else ""))
+    if summary["first"]:
+        print(f"range: {summary['first']} .. {summary['last']}")
+    for verdict, count in summary["verdicts"].items():
+        print(f"  {verdict}: {count}")
+    if summary["rules"]:
+        print("rules:")
+        for rule, count in summary["rules"].items():
+            print(f"  {rule}: {count}")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("demo", "bench"):
@@ -325,6 +356,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(json.dumps(hooks_config(rest[0] if rest else "txguard"),
                          indent=2))
         return 0
+    if cmd == "audit":
+        return _cmd_audit(rest)
     if cmd == "mcp-proxy":
         return mcp_proxy_main(rest)
     journal = Journal()

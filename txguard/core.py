@@ -35,11 +35,13 @@ import copy
 import difflib
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
@@ -738,6 +740,22 @@ class AuditEntry:
     rules: list[str]
     detail: str
     at: float = field(default_factory=time.time)
+    # Budget counters at verdict time (calls/tokens/cost_usd plus the
+    # limits they were charged against), captured by Guard._record.
+    budget: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        """JSONL export shape. Detail is scrubbed by the Guard before
+        recording, so no secret value reaches this dict."""
+        return {
+            "timestamp": datetime.fromtimestamp(
+                self.at, tz=timezone.utc).isoformat(),
+            "tool": self.tool,
+            "verdict": self.verdict,
+            "rules": list(self.rules),
+            "detail": self.detail,
+            "budget": dict(self.budget),
+        }
 
 
 @dataclass
@@ -815,6 +833,7 @@ class Guard:
         db: Any = None,  # MockDB or SQLiteAdapter (same protocol)
         policy: Optional[Policy] = None,
         budget: Optional[Budget] = None,
+        audit_path: str | Path | None = None,
     ):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -836,6 +855,80 @@ class Guard:
         self._known_secrets: set[str] = set()
         self._active_tx: Optional["Transaction"] = None
         self._last_tx: Optional["Transaction"] = None
+        # Append-as-you-go audit export. Refused inside the workspace:
+        # the agent being recorded must not be able to rewrite its own
+        # record (same rule as the flight-recorder journal).
+        self.audit_path: Optional[Path] = None
+        if audit_path is not None:
+            resolved = Path(audit_path).expanduser().resolve()
+            if resolved == self.root or self.root in resolved.parents:
+                raise ValueError(
+                    "audit_path must be outside the workspace root")
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+            if not resolved.exists():
+                fd = os.open(resolved, os.O_WRONLY | os.O_CREAT, 0o600)
+                os.close(fd)
+            self.audit_path = resolved
+
+    # ------------------------------------------------ audit export
+
+    def _scrub(self, text: str) -> str:
+        """Remove concrete secret values (and common encodings) from a
+        string headed for the audit record. Verdict details are built
+        from rule names and counts, so this is defense in depth: a
+        future detail string must not be able to leak a value the
+        guard has learned."""
+        for secret in self._known_secrets:
+            if len(secret) < 8:
+                continue
+            variants = {
+                secret,
+                base64.b64encode(secret.encode()).decode(),
+                secret.encode().hex(),
+                secret[::-1],
+                quote(secret, safe=""),
+            }
+            for variant in variants:
+                if variant and variant in text:
+                    text = text.replace(variant, "[redacted]")
+        return text
+
+    def _record(self, entry: AuditEntry) -> None:
+        entry.detail = self._scrub(entry.detail)
+        entry.budget = {
+            "calls": self.budget.calls,
+            "tokens": self.budget.tokens,
+            "cost_usd": self.budget.cost_usd,
+            "max_calls": self.budget.max_calls,
+            "max_tokens": self.budget.max_tokens,
+            "max_cost_usd": self.budget.max_cost_usd,
+        }
+        self.audit.append(entry)
+        if self.audit_path is not None:
+            line = json.dumps(entry.to_dict(), sort_keys=True)
+            with self.audit_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+
+    def export_audit(self, path: str | Path) -> int:
+        """Write the in-memory audit log as JSONL; return entry count.
+
+        One object per line: timestamp (UTC ISO), tool, verdict, rules,
+        detail, budget counters. Secret values never appear: details
+        were scrubbed at record time and are scrubbed again here in
+        case a secret was learned after the entry was recorded.
+        """
+        target = Path(path).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for entry in self.audit:
+            record = entry.to_dict()
+            record["detail"] = self._scrub(record["detail"])
+            lines.append(json.dumps(record, sort_keys=True))
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for line in lines:
+                fh.write(line + "\n")
+        return len(lines)
 
     # ------------------------------------------------ registration
 
@@ -1055,6 +1148,8 @@ class Guard:
         anything. Pair with note_result() when the result comes back."""
         args = args or {}
         if name not in self.tools:
+            self._record(AuditEntry(
+                name, "blocked", ["unknown_tool"], "tool is not registered"))
             raise Blocked(name, ["unknown_tool"], "tool is not registered")
         tool = self.tools[name]
 
@@ -1062,7 +1157,7 @@ class Guard:
         exceeded = self.budget.charge(tokens, tool.cost_usd)
         if exceeded:
             detail = f"per-task budget exceeded: {exceeded} (hard stop)"
-            self.audit.append(AuditEntry(name, "blocked", ["budget"], detail))
+            self._record(AuditEntry(name, "blocked", ["budget"], detail))
             raise BudgetExceeded(name, ["budget"], detail)
 
         violations = self._violations(tool, args, presented_description)
@@ -1075,7 +1170,7 @@ class Guard:
                     diff = self.preview(name, **args)
                 except Exception:
                     diff = ""
-            self.audit.append(AuditEntry(name, "blocked", rules, detail))
+            self._record(AuditEntry(name, "blocked", rules, detail))
             raise Blocked(name, rules, detail, diff=diff)
         return tool
 
@@ -1088,7 +1183,7 @@ class Guard:
             found = self._scan_payload(result)
             if found:
                 detail = f"egress result matches secret pattern(s): {', '.join(found)}"
-                self.audit.append(AuditEntry(name, "blocked", ["secret_egress"], detail))
+                self._record(AuditEntry(name, "blocked", ["secret_egress"], detail))
                 raise Blocked(name, ["secret_egress"], detail)
         self._known_secrets |= _extract_secret_values(
             "\n".join(_payload_strings(result))
@@ -1101,7 +1196,7 @@ class Guard:
             self.seen_untrusted = True
         if self._scan_payload(result):
             self.seen_private = True
-        self.audit.append(AuditEntry(name, "allowed", [], "ok"))
+        self._record(AuditEntry(name, "allowed", [], "ok"))
 
     def call(
         self,

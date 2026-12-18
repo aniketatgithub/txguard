@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.0 - 2026-12-17
+
+Audit log export for incident replay (issue #5). The verdict trail
+was in memory only; now it lands on disk.
+
+- `guard.export_audit(path)` writes JSONL, one object per verdict:
+  UTC timestamp, tool, verdict, rules, detail, budget counters at
+  verdict time. File is created 0600 on POSIX.
+- `Guard(audit_path=...)` appends each verdict as it happens. The
+  path is refused inside the workspace root, same rule as the
+  journal: the recorded agent must not rewrite its own record.
+- Secret values never appear: details are scrubbed at record time
+  and again at export (raw, base64, hex, reversed, URL-encoded forms
+  of every learned secret), with a planted-secret test grepping the
+  export. Unknown-tool blocks are now audited too, so replay has no
+  silent gap.
+- `txguard audit PATH [--json]` summarizes an export: counts by
+  verdict and rule, time range, corrupt lines counted rather than
+  skipped. `summarize_audit` exported for library use.
+- 109 unit tests (7 new).
+
 ## 0.7.0 - 2026-12-17
 
 Trust pack: what txguard does with its position in the tool path,

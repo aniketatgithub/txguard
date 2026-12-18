@@ -47,7 +47,8 @@ The enforcement code path is the real one. Reproduce with
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
-| Unit tests | 102, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
+| Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
+| Unit tests | 109, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
 
 ## Install
 
