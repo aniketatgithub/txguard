@@ -572,5 +572,53 @@ class TestGitControlSurface(JournalCase):
                          "#!/bin/sh\nchanged\n")
 
 
+class TestPendingMatching(JournalCase):
+    """Parallel calls of one tool must not consume each other's
+    pending snapshots: session+tool alone cannot tell them apart,
+    and the crossed match left the second call's edit unrecorded."""
+
+    def write_payload(self, name, **extra):
+        payload = self.payload(
+            "Write", {"file_path": str(self.ws / name)})
+        payload.update(extra)
+        return payload
+
+    def test_parallel_writes_match_by_target(self):
+        (self.ws / "a.txt").write_text("A0")
+        (self.ws / "b.txt").write_text("B0")
+        self.journal.record_pre(self.write_payload("a.txt"))
+        self.journal.record_pre(self.write_payload("b.txt"))
+        (self.ws / "a.txt").write_text("A1")
+        first = self.journal.record_post(self.write_payload("a.txt"))
+        (self.ws / "b.txt").write_text("B1")
+        second = self.journal.record_post(self.write_payload("b.txt"))
+        self.assertEqual([Path(c["path"]).name
+                          for c in first["changes"]], ["a.txt"])
+        self.assertEqual([Path(c["path"]).name
+                          for c in second["changes"]], ["b.txt"])
+        self.assertTrue(self.journal.undo(second["id"]).clean)
+        self.assertEqual((self.ws / "b.txt").read_text(), "B0")
+
+    def test_post_with_other_tool_use_id_does_not_steal(self):
+        (self.ws / "a.txt").write_text("A0")
+        self.journal.record_pre(
+            self.write_payload("a.txt", tool_use_id="call-1"))
+        (self.ws / "a.txt").write_text("A1")
+        stray = self.journal.record_post(
+            self.write_payload("a.txt", tool_use_id="call-2"))
+        self.assertEqual(stray["changes"], [])
+        entry = self.journal.record_post(
+            self.write_payload("a.txt", tool_use_id="call-1"))
+        self.assertEqual([Path(c["path"]).name
+                          for c in entry["changes"]], ["a.txt"])
+
+    def test_duplicate_post_does_not_double_record(self):
+        entry = self.edit("a.txt", "A0", "A1")
+        duplicate = self.journal.record_post(self.write_payload("a.txt"))
+        self.assertEqual(duplicate["changes"], [])
+        recorded = [e for e in self.journal.entries() if e["changes"]]
+        self.assertEqual([e["id"] for e in recorded], [entry["id"]])
+
+
 if __name__ == "__main__":
     unittest.main()

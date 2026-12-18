@@ -879,7 +879,8 @@ class Journal:
         self._chmod(pending_path, 0o600)
         return pending_id
 
-    def _find_pending(self, payload: dict) -> Optional[dict]:
+    def _find_pending(self, payload: dict,
+                      workspace: Path) -> Optional[dict]:
         if not self.pending_dir.exists():
             return None
         session = str(payload.get("session_id") or "")
@@ -900,14 +901,51 @@ class Journal:
             for rec in candidates:
                 if rec.get("tool_use_id") == tool_use_id:
                     return rec
+            # A post hook naming its call must never consume another
+            # call's snapshot: only a pre hook that sent no id is a
+            # legitimate fallback.
+            candidates = [r for r in candidates
+                          if not r.get("tool_use_id")]
         matches = [r for r in candidates
                    if r.get("session") == session and r.get("tool") == tool]
-        return matches[-1] if matches else None
+        if not matches:
+            return None
+        targets = {str(p) for p in self._targets(payload, workspace)
+                   if not self._is_own_state(p)}
+        if targets:
+            # Parallel calls of one tool finish in any order, and
+            # session+tool alone cannot tell them apart: taking the
+            # newest pending let one call's post hook consume the
+            # other's snapshot, so the second call's edit was never
+            # recorded at all (reproduced with two parallel Writes).
+            # The post payload names its targets; match on those,
+            # and refuse to steal a snapshot that names other paths.
+            exact = [r for r in matches
+                     if targets <= set(r.get("before") or {})]
+            if exact:
+                return exact[0]
+            overlap = [r for r in matches
+                       if targets & set(r.get("before") or {})]
+            if overlap:
+                return max(overlap, key=lambda r: len(
+                    targets & set(r.get("before") or {})))
+            return None
+        return matches[-1]
 
     def record_post(self, payload: dict) -> Optional[dict]:
         workspace = Path(payload.get("cwd") or os.getcwd()).expanduser()
         self._check_outside(workspace)
-        pending = self._find_pending(payload)
+        # Claim the pending snapshot under the journal lock: two
+        # post hooks racing for one call (a duplicate delivery, a
+        # retried hook) would otherwise both find it and append
+        # duplicate entries for one tool call.
+        with self._locked():
+            pending = self._find_pending(payload, workspace)
+            if pending is not None:
+                try:
+                    Path(pending["_file"]).unlink()
+                except OSError:
+                    pass
         if pending is None:
             entry = {
                 "type": "entry", "id": uuid.uuid4().hex[:12],

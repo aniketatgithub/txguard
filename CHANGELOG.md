@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.12 - 2026-12-18
+
+Parallel calls of one tool no longer consume each other's pending
+snapshots. Post-hook matching fell back to the newest pending
+snapshot with the same session and tool when no tool-use id was
+sent, so two parallel Writes crossed: the first call's post hook
+consumed the second call's snapshot, recorded no change, and the
+second call's edit was never recorded at all (reproduced). Matching
+now uses the tool-use id when sent (a post hook naming its call
+never steals another call's snapshot; only an id-less pre hook is a
+fallback), else the target paths the post payload names, refusing
+a snapshot that names other paths. The pending snapshot is claimed
+under the journal lock, so a duplicate or racing post hook cannot
+double-record one call.
+
+- 254 tests (3 new: parallel Writes match by target and undo,
+  mismatched tool-use id does not steal, duplicate post does not
+  double-record); bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.11 - 2026-12-18
 
 A symlink planted inside the journal tree is never followed.

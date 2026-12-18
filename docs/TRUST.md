@@ -97,7 +97,12 @@ not. Blob references are likewise only the content hashes
 txguard minted: a path-shaped or symlinked blob reference is
 refused at undo instead of copying bytes from outside the
 journal into the workspace.
-Appends and
+Parallel calls of one tool match their pending snapshots by
+tool-use id or by the target paths the post payload names, never
+by session and tool alone: crossed matching let one call's post
+hook consume another's snapshot, leaving the second call's edit
+unrecorded, and the claim itself is made under the journal lock
+so a duplicate post hook cannot double-record one call. Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook
 processes: without it, two hooks chaining to the same last line would
