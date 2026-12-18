@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1 - 2026-12-17
+
+Property-test fix: tree-state keys are now POSIX-normalized, so the
+concurrent-human-edit property passes on Windows (path separators
+made the initial-tree comparison fail there; product code was not
+involved). CI matrix green including Windows 3.10/3.13.
+
 ## 0.12.0 - 2026-12-17
 
 Rollback property tests, the last pre-launch due-diligence item.

@@ -38,7 +38,7 @@ PATHS = [
 
 def tree_state(ws: Path) -> dict:
     return {
-        str(p.relative_to(ws)): p.read_bytes()
+        p.relative_to(ws).as_posix(): p.read_bytes()
         for p in sorted(ws.rglob("*"))
         if p.is_file()
     }
