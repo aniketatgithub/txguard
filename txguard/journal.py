@@ -646,6 +646,63 @@ class Journal:
             snap["blob"] = self._store_blob(data)
         return snap
 
+    @staticmethod
+    def _git_control_paths(gitdir: Path) -> list[Path]:
+        """The executable/config surface of a .git directory.
+
+        The manifest never descends into .git (objects and refs
+        churn on every ordinary git command), but config and hooks
+        are where persistence lives: a planted hooks/pre-commit or
+        a core.hooksPath / credential-helper / fsmonitor line in
+        config runs later under the user's own git. Those paths
+        (plus info/attributes, which names filter drivers config
+        defines, and the same surface of submodule gitdirs under
+        modules/) are journaled like any workspace file. A symlinked
+        hooks/info/modules directory is recorded as a link only:
+        following it would journal bytes outside the workspace.
+        """
+        paths: list[Path] = []
+
+        def add(path: Path) -> None:
+            if path not in paths:
+                paths.append(path)
+
+        def control(root: Path) -> None:
+            add(root)
+            add(root / "config")
+            add(root / "config.worktree")
+            hooks = root / "hooks"
+            add(hooks)
+            if hooks.is_dir() and not hooks.is_symlink():
+                try:
+                    entries = sorted(os.scandir(hooks),
+                                       key=lambda e: e.name)
+                except OSError:
+                    entries = []
+                for entry in entries:
+                    add(Path(entry.path))
+            info = root / "info"
+            add(info)
+            if not info.is_symlink():
+                add(info / "attributes")
+
+        control(gitdir)
+        modules = gitdir / "modules"
+        if modules.is_dir() and not modules.is_symlink():
+            for dirpath, dirnames, filenames in os.walk(modules):
+                # A submodule gitdir is a directory holding config
+                # or hooks; path segments above it hold neither.
+                # Checking both keeps a config-only deletion from
+                # making the surviving hooks look deleted too.
+                if "config" in filenames or "hooks" in dirnames:
+                    control(Path(dirpath))
+                dirnames[:] = [
+                    d for d in dirnames
+                    if d not in {"objects", "refs", "logs", "hooks",
+                                 "info", "branches"}
+                    and not (Path(dirpath) / d).is_symlink()]
+        return paths
+
     def _manifest(self, workspace: Path,
                   store_blobs: bool = True) -> tuple[dict[str, dict], bool]:
         """Bounded before-state of a whole workspace (shell tools)."""
@@ -653,6 +710,15 @@ class Journal:
         total = 0
         truncated = False
         for dirpath, dirnames, filenames in os.walk(workspace):
+            # Git control surface first, so a truncated manifest
+            # still covers the persistence paths of the root repo.
+            git_paths: list[Path] = []
+            if ".git" in dirnames:
+                gitdir = Path(dirpath) / ".git"
+                if gitdir.is_symlink():
+                    git_paths = [gitdir]
+                elif gitdir.is_dir():
+                    git_paths = self._git_control_paths(gitdir)
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
             # Symlinked dirs are recorded as links, never descended.
             linked_dirs = [d for d in dirnames
@@ -661,13 +727,17 @@ class Journal:
             # Real subdirectories are entries too, so an empty-dir
             # create/remove/chmod is not invisible. The workspace
             # root itself is not an entry.
-            for name in sorted(filenames + linked_dirs + dirnames):
+            candidates = git_paths + [
+                Path(dirpath) / name
+                for name in sorted(filenames + linked_dirs + dirnames)]
+            for path in candidates:
+                if str(path) in state:
+                    continue
                 if len(state) >= MAX_MANIFEST_FILES or total > MAX_MANIFEST_BYTES:
                     truncated = True
                     if store_blobs:
                         self._store_manifest_blobs(state)
                     return state, truncated
-                path = Path(dirpath) / name
                 snap = self._snapshot_file(path, store_blob=False)
                 if snap["hash"] is not None and not path.is_symlink():
                     total += min(path.stat().st_size, MAX_FILE_BYTES) \

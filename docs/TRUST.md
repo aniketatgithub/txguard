@@ -75,6 +75,15 @@ file matching the after-state) would otherwise aim the restore or
 delete at the link target, outside the workspace, and `--force`
 does not override that refusal. A parent symlink that was already
 there at record time resolves the same and undoes normally.
+The shell manifest skips `.git` objects and refs but journals
+the git control surface (`.git/config`, `hooks/`,
+`info/attributes`, submodule gitdirs under `.git/modules/`):
+a planted hook or a `core.hooksPath` rewrite is persistence
+under your own git, so it is recorded and undoable, and the
+config before-image is a journal blob like any other (a
+credential embedded in a remote URL is in there, owner-only).
+A symlinked `.git` or `hooks/` directory is recorded as a link
+only, never followed outside the workspace.
 Appends and
 prune rewrites hold a cross-process lock file (`.journal.lock` in the
 journal root), because parallel tool calls run parallel hook

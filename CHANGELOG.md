@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.10 - 2026-12-18
+
+The shell manifest no longer skips the git control surface. It
+never descends into `.git` objects or refs (they churn on every
+ordinary git command), but that also made persistence invisible
+(reproduced: a shell call planting `.git/hooks/pre-commit` and
+rewriting `.git/config` with `core.hooksPath` recorded zero
+changes). The manifest now journals `.git/config`,
+`config.worktree`, `hooks/` entries, and `info/attributes` for
+every repo in the workspace, plus the same surface of submodule
+gitdirs under `.git/modules/`, so planting a hook or redirecting
+hooksPath is recorded and undoable. A symlinked `.git` or
+`hooks/` directory is recorded as a link only, never followed
+outside the workspace. Ordinary git churn (objects, refs, index)
+still records nothing. Note the config before-image joins the
+journal blobs, plaintext and owner-only like every other blob;
+a credential embedded in a remote URL is in there too.
+
+- 248 tests (4 new: planted hook + hooksPath recorded and
+  undone, ordinary git churn unrecorded, submodule gitdir
+  surface, symlinked hooks dir not followed); bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.9 - 2026-12-18
 
 Undo no longer acts through a swapped parent directory. The

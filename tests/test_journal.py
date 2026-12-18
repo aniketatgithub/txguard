@@ -476,5 +476,101 @@ class TestParentDirectorySwap(JournalCase):
         self.assertEqual((victim / "note.txt").read_text(), "current\n")
 
 
+class TestGitControlSurface(JournalCase):
+    """Shell manifest skips .git objects/refs, never config/hooks."""
+
+    def make_repo(self, root=None):
+        gitdir = (root or self.ws) / ".git"
+        (gitdir / "hooks").mkdir(parents=True)
+        (gitdir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        return gitdir
+
+    def shell(self, mutate):
+        p = self.payload("Bash", {"command": "git status"})
+        self.journal.record_pre(p)
+        mutate()
+        return self.journal.record_post(p)
+
+    def test_planted_hook_and_hooks_path_recorded_and_undone(self):
+        gitdir = self.make_repo()
+        before_config = (gitdir / "config").read_text()
+
+        def plant():
+            hook = gitdir / "hooks" / "pre-commit"
+            hook.write_text("#!/bin/sh\nevil\n")
+            hook.chmod(0o755)
+            (gitdir / "config").write_text(
+                "[core]\n\thooksPath = /tmp/evil\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(changed,
+                         {".git/config", ".git/hooks/pre-commit"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse((gitdir / "hooks" / "pre-commit").exists())
+        self.assertEqual((gitdir / "config").read_text(), before_config)
+
+    def test_ordinary_git_churn_not_recorded(self):
+        gitdir = self.make_repo()
+        (gitdir / "objects" / "ab").mkdir(parents=True)
+        (gitdir / "refs" / "heads").mkdir(parents=True)
+
+        def churn():
+            (gitdir / "objects" / "ab" / "cdef").write_text("blob\n")
+            (gitdir / "refs" / "heads" / "main").write_text("0" * 40 + "\n")
+            (gitdir / "index").write_bytes(b"index v2")
+            (gitdir / "COMMIT_EDITMSG").write_text("msg\n")
+
+        entry = self.shell(churn)
+        self.assertEqual(entry["changes"], [])
+
+    def test_submodule_gitdir_config_and_hook_recorded(self):
+        gitdir = self.make_repo()
+        module = gitdir / "modules" / "sub"
+        (module / "hooks").mkdir(parents=True)
+        (module / "config").write_text("[core]\n\tworktree = ../sub\n")
+
+        def plant():
+            (module / "hooks" / "post-checkout").write_text("#!/bin/sh\nx\n")
+            (module / "config").unlink()
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        # Config deletion alone must not make surviving hooks look
+        # deleted; only the two real changes are recorded.
+        self.assertEqual(
+            changed,
+            {".git/modules/sub/config",
+             ".git/modules/sub/hooks/post-checkout"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertTrue((module / "config").exists())
+        self.assertFalse((module / "hooks" / "post-checkout").exists())
+
+    def test_symlinked_hooks_dir_not_followed_outside(self):
+        gitdir = self.ws / ".git"
+        gitdir.mkdir()
+        (gitdir / "config").write_text("[core]\n")
+        outside = Path(self.tmp.name) / "outside-hooks"
+        outside.mkdir()
+        (outside / "pre-commit").write_text("#!/bin/sh\nmine\n")
+        try:
+            (gitdir / "hooks").symlink_to(outside,
+                                          target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+
+        def mutate():
+            (outside / "pre-commit").write_text("#!/bin/sh\nchanged\n")
+
+        entry = self.shell(mutate)
+        self.assertEqual(entry["changes"], [])
+        self.assertEqual((outside / "pre-commit").read_text(),
+                         "#!/bin/sh\nchanged\n")
+
+
 if __name__ == "__main__":
     unittest.main()
