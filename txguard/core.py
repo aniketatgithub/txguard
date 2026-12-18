@@ -384,7 +384,8 @@ _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
              "stdbuf", "xargs", "timeout", "busybox", "doas", "pkexec",
              "setsid", "ionice", "taskset", "flock", "watch",
-             "systemd-run", "unshare", "nsenter", "chroot", "runuser"}
+             "systemd-run", "unshare", "nsenter", "chroot", "runuser",
+             "builtin", "coproc", "parallel"}
 # Wrapper flags that take a separate value argument, per wrapper: the
 # same letter means different things on different wrappers, and
 # guessing wrong eats the real command (`sudo -n rm -rf /` slipped
@@ -419,7 +420,18 @@ _WRAPPER_VALUE_FLAGS = {
     "chroot": {"--userspec", "--groups"},
     "runuser": {"-u", "-g", "-G", "--user", "--group",
                 "--supp-group"},
+    "parallel": {"-j", "--jobs", "-n", "--max-args", "-P",
+                 "--max-procs", "-S", "--sshlogin", "--delay",
+                 "--timeout", "-I", "--replace"},
 }
+_SYSTEM_FILE_DIRS = ("/etc/", "/boot/", "/bin/", "/sbin/")
+_SQL_DROP_RE = re.compile(
+    r"(?i)\bdrop(?:\s|/\*.*?\*/)+(table|database|schema)\b")
+
+
+def _is_system_path(path: str) -> bool:
+    return path in ("/etc", "/boot", "/bin", "/sbin") or \
+        path.startswith(_SYSTEM_FILE_DIRS)
 # Wrappers whose first positional argument is not the command:
 # `flock /tmp/lock cmd`, `chroot /newroot cmd`.
 _WRAPPER_POSITIONAL_SKIP = {"flock", "chroot"}
@@ -535,6 +547,25 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
     timeout 5, busybox...) so rules see the real command."""
     toks = list(tokens)
     while toks:
+        # Command position also follows shell grouping and control
+        # keywords: `{ rm ...; }`, `(rm ...)`, `then rm ...`,
+        # `do rm ...`, `! rm ...` all run rm.
+        if toks[0] in ("!", "{", "then", "do", "else"):
+            toks.pop(0)
+            continue
+        if toks[0].startswith("("):
+            stripped = toks[0].lstrip("(")
+            if not stripped:
+                toks.pop(0)
+                continue
+            toks[0] = stripped
+            if toks[-1].endswith(")"):
+                toks[-1] = toks[-1][:-1]
+        # `coproc NAME { cmd; }`: the name and brace are not the
+        # command.
+        if toks[0] == "coproc" and len(toks) > 2 and toks[2] == "{":
+            toks = toks[3:]
+            continue
         head = toks[0].rsplit("/", 1)[-1]
         if re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
             toks.pop(0)
@@ -655,13 +686,63 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             for t in _targets(args)):
         hits.append("truncate_system_file")
     if cmd == "git" and args and args[0] == "push":
+        # A `+` refspec forces without --force, with or without a
+        # colon (`+main`, `+HEAD:main`); a `:branch` refspec and
+        # --delete remove the remote branch.
         if "--force" in args or "f" in short or any(
-                a.startswith("+") and ":" in a for a in args):
+                a.startswith("+") and len(a) > 1 for a in args):
             hits.append("git_force_push")
-    if cmd in _SQL_CLIENTS and re.search(
-            r"(?i)\bdrop\s+(table|database|schema)\b", stage):
+        if "--delete" in args or "d" in short or any(
+                a.startswith(":") and len(a) > 1 for a in args):
+            hits.append("git_remote_branch_delete")
+    if cmd in _SQL_CLIENTS and _SQL_DROP_RE.search(stage):
         hits.append("sql_drop")
+    # Overwriting a system file without a redirect: cp/mv/install/
+    # ln onto it, tee into it, dd of= it, sed -i on it. The last
+    # non-flag argument is the destination for the copy family
+    # (install's -m/-o/-g values are not); -t names it directly.
+    if cmd in ("cp", "mv", "install", "ln", "tee"):
+        dests: list[str] = []
+        if cmd == "tee":
+            dests = _targets(args)
+        else:
+            rest = list(args)
+            value_flags = {"-t", "--target-directory", "-S",
+                           "--suffix", "-m", "--mode", "-o",
+                           "--owner", "-g", "--group"}
+            positional: list[str] = []
+            while rest:
+                arg = rest.pop(0)
+                if arg in ("-t", "--target-directory") and rest:
+                    dests.append(rest.pop(0))
+                elif arg.startswith("--target-directory="):
+                    dests.append(arg.split("=", 1)[1])
+                elif arg in value_flags and rest:
+                    rest.pop(0)
+                elif not arg.startswith("-"):
+                    positional.append(arg)
+            # `ln -s /etc/passwd` alone links into the cwd; the
+            # destination exists only with a second positional.
+            if not dests and len(positional) >= 2:
+                dests = [positional[-1]]
+        if any(_is_system_path(d) for d in dests):
+            hits.append("overwrite_system_file")
+    if cmd == "dd":
+        for arg in args:
+            if arg.startswith("of=") and _is_system_path(arg[3:]):
+                hits.append("overwrite_system_file")
+    if cmd == "sed" and ("i" in short or
+                         any(a.startswith("in-place") for a in longs)) \
+            and any(_is_system_path(t) for t in _targets(args)):
+        hits.append("overwrite_system_file")
 
+    # Here-string into a shell or scheduler runs the literal:
+    # bash <<< 'rm -rf /', at now <<< 'rm -rf /'.
+    if depth < 3 and (cmd in _SHELLS or cmd in ("at", "batch")) \
+            and "<<<" in args:
+        inner = " ".join(args[args.index("<<<") + 1:])
+        if inner:
+            hits.extend(shell_denylist_hits(inner, depth + 1))
     # Nested command strings: bash -c '...', eval ..., sh -c "..."
     if depth < 3 and cmd in _SHELLS and "-c" in args:
         inner = " ".join(args[args.index("-c") + 1:])
@@ -699,13 +780,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             if remote:
                 hits.extend(shell_denylist_hits(
                     " ".join(remote), depth + 1))
-    # Interpreter one-liners that delete trees by API name.
-    if cmd in _INTERPRETERS and any(
-            f in args for f in ("-c", "-e")):
+    # Interpreter one-liners that delete trees by API name, or a
+    # single system file by path literal. php's code flag is -r.
+    if cmd in _INTERPRETERS and (
+            any(f in args for f in ("-c", "-e")) or
+            (cmd == "php" and "-r" in args)):
         code = " ".join(args)
         if re.search(r"rmtree|rm_rf|rmSync|removedirs|"
                      r"FileUtils\.rm|shutil\.rmtree", code):
             hits.append("interpreter_recursive_delete")
+        if re.search(
+                r"(?:os\.remove|os\.unlink|\.unlink|unlink|remove)"
+                r"\s*\(?\s*(?:glob\s*)?['\"]"
+                r"(?:/(?:etc|boot|bin|sbin|usr)/|/\*?['\"])", stage):
+            hits.append("interpreter_system_delete")
     # Interpreter one-liners that hand a literal command string to a
     # shell: os.system('rm -rf /'), subprocess.run(['rm', '-rf', '/']),
     # perl/ruby/awk system("..."). The literal is analyzed as a
@@ -713,7 +801,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if depth < 3 and (cmd in _INTERPRETERS or
                       cmd in ("awk", "gawk", "mawk")) and (
             cmd in ("awk", "gawk", "mawk") or
-            any(f in args for f in ("-c", "-e"))):
+            any(f in args for f in ("-c", "-e")) or
+            (cmd == "php" and "-r" in args)):
         for m in re.finditer(
                 r"(?<![A-Za-z_])(?:os\.system|system|Popen|check_call|"
                 r"check_output|call|run|exec[lvpe]*|spawn\w*)"
@@ -750,8 +839,28 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
     # Redirect straight onto a block device or a system file.
     if re.search(r">\s*/dev/(sd|nvme|hd|vd|mmcblk|disk)", cmd):
         add("disk_wipe")
-    if re.search(r"(?<![\d>])>\s*/(etc|boot|bin|sbin)/", cmd):
+    if re.search(r"(?<![\d>])>>?\s*/(etc|boot|bin|sbin)/", cmd):
         add("redirect_system_file")
+
+    # Alias and function bodies run when the name is later invoked
+    # in command position; a definition alone runs nothing.
+    definitions = []
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:function\s+([A-Za-z_][\w-]*)"
+            r"(?:\s*\(\s*\))?|([A-Za-z_][\w-]*)\s*\(\s*\))"
+            r"\s*\{\s*([^}]*)\}", cmd):
+        definitions.append((m.group(1) or m.group(2), m.group(3),
+                            m.end()))
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)alias\s+([A-Za-z_][\w-]*)\s*=\s*"
+            r"(?:'([^']*)'|\"([^\"]*)\"|([^\s;&|]+))", cmd):
+        body = next(g for g in m.groups()[1:] if g is not None)
+        definitions.append((m.group(1), body, m.end()))
+    for name, body, end in definitions:
+        if re.search(r"(?:^|[;&|\n]\s*)" + re.escape(name) +
+                     r"(?:\s|;|&|\||$)", cmd[end:]):
+            for rule in shell_denylist_hits(body, _depth + 1):
+                add(rule)
 
     # Command/process substitution: analyze the inside, and block
     # executing fetched code (eval "$(curl ...)", bash <(curl ...),
@@ -762,7 +871,8 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
             add(rule)
         before = cmd[:m.start()]
         if re.search(r"\b(curl|wget)\b", inner) and re.search(
-                r"\b(eval|source|sh|bash|zsh|fish|dash)\b[^;&|]*$"
+                r"\b(eval|source|sh|bash|zsh|fish|dash|python3?|"
+                r"perl|ruby|node|php)\b[^;&|]*$"
                 r"|(?:^|[;&|]\s*)\.\s*$", before):
             add("pipe_to_shell")
 
@@ -775,9 +885,8 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
                 for c in stage_cmds[1:]):
             add("pipe_to_shell")
         # SQL drop arriving on stdin: echo 'drop table x' | psql
-        if any(c in _SQL_CLIENTS for c in stage_cmds) and re.search(
-                r"(?i)\bdrop\s+(table|database|schema)\b",
-                " ".join(pipeline)):
+        if any(c in _SQL_CLIENTS for c in stage_cmds) and \
+                _SQL_DROP_RE.search(" ".join(pipeline)):
             add("sql_drop")
         for stage in pipeline:
             for rule in _stage_hits(stage, _depth):

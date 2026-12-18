@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.14 - 2026-12-18
+
+Shell denylist command-position and overwrite coverage. Grouping
+and control-flow forms hid the command from the rules (all
+reproduced as allowed before): `{ rm -rf /; }`, `(rm -rf /)`,
+`if true; then rm -rf /; fi`, `while true; do rm -rf /; done`,
+`! rm -rf /`, `builtin exec rm -rf /`, `coproc rm -rf /`, and
+`parallel rm -rf ::: /`. Literal command strings fed to a shell
+or scheduler are now analyzed: `bash <<< 'rm -rf /'`,
+`at now <<< 'rm -rf /'`, and alias/function bodies when the name
+is later invoked (`alias x='rm -rf /'; x`, `f(){ rm -rf /; }; f`;
+a definition alone still runs nothing and stays allowed). Git
+push refspecs force or delete without `--force`: `+main` is a
+force push, `:main` and `--delete` remove the remote branch,
+while `HEAD:main` stays allowed. System files can no longer be
+overwritten around the redirect rule: `cp`/`mv`/`install`/`ln`
+onto `/etc/passwd`, `tee -a /etc/sudoers`, `dd of=/etc/passwd`,
+`sed -i` on a system file, and `>>` appends to system files all
+fire; `ln -s /etc/passwd` into the cwd and installs to
+`/usr/local/bin` stay allowed. Also: php's `-r` code flag gets
+the same literal analysis as `-c`/`-e`, interpreter one-liners
+deleting a system path by literal (`os.remove("/etc/passwd")`)
+fire, `python3 <(curl ...)` counts as pipe-to-shell, and SQL
+`DROP/**/DATABASE` no longer hides from the drop rule.
+
+- Shell corpus 101/101 attacks blocked, 0/69 benign controls (was
+  74/74, 0/47); 254 tests, bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.13 - 2026-12-18
 
 Shell denylist wrapper coverage: `setsid`, `ionice`, `taskset`,
