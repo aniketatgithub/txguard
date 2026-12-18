@@ -23,6 +23,7 @@ This is a recorder, not a firewall; enforcement lives in ``core``.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 MAX_FILE_BYTES = 2_000_000
+MAX_XATTR_BYTES = 65_536  # stored user.* xattr values per path
 MAX_MANIFEST_FILES = 5_000
 MAX_MANIFEST_BYTES = 50_000_000
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox"}
@@ -90,6 +92,81 @@ def inode_id(st: os.stat_result) -> str:
     search needs this: after one link is deleted the survivor's
     count drops to 1, but it is still the same inode."""
     return _sha(f"{st.st_dev}:{st.st_ino}".encode())[:16]
+
+
+def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
+    """user.* extended attributes of a path: (stored, digest, oversize).
+
+    ``stored`` is a sorted tuple of (name, base64 value) pairs when
+    the total value bytes fit MAX_XATTR_BYTES, else None with
+    ``oversize`` True: the change is still detected via ``digest``
+    (SHA-256 over name/value pairs) but the values are not copied
+    into the journal, so undo names it not-undoable instead of
+    claiming success. Only the user.* namespace is recorded:
+    security.* (capabilities, SELinux labels), system.* (POSIX ACLs),
+    and trusted.* need privilege to restore and are documented as
+    not restored. Platforms without os.listxattr (macOS, Windows)
+    return (None, None, False): xattrs are simply not state there.
+    A symlink's own xattrs are never read (user.* on a link is not
+    settable on Linux); callers pass real files/directories only.
+    """
+    if not hasattr(os, "listxattr"):
+        return None, None, False
+    try:
+        names = sorted(n for n in os.listxattr(path)
+                       if n.startswith("user."))
+        pairs = [(n, os.getxattr(path, n)) for n in names]
+    except OSError:
+        return None, None, False
+    h = hashlib.sha256()
+    total = 0
+    for name, value in pairs:
+        h.update(name.encode())
+        h.update(b"\x00")
+        h.update(value)
+        h.update(b"\x00")
+        total += len(value)
+    if total > MAX_XATTR_BYTES:
+        return None, h.hexdigest(), True
+    stored = tuple((n, base64.b64encode(v).decode("ascii"))
+                   for n, v in pairs)
+    return stored, h.hexdigest(), False
+
+
+def apply_xattrs(path: Path, stored: Optional[tuple]) -> None:
+    """Make path's user.* xattrs exactly ``stored`` (None: no-op,
+    meaning not recorded on this platform or oversize)."""
+    if stored is None or not hasattr(os, "listxattr"):
+        return
+    wanted = {n: base64.b64decode(v) for n, v in stored}
+    for name in os.listxattr(path):
+        if name.startswith("user.") and name not in wanted:
+            os.removexattr(path, name)
+    for name, value in wanted.items():
+        os.setxattr(path, name, value)
+
+
+def restore_meta(path: Path, mtime_ns: Optional[int],
+                 stored_xattrs: Optional[tuple],
+                 follow_symlinks: bool = True) -> None:
+    """Restore recorded xattrs then mtime (utime last: writing bytes
+    and setting xattrs must not leave a fresh mtime behind). The
+    current atime is preserved: atime is not journaled state,
+    because reading a file (the recorder included) updates it."""
+    if follow_symlinks:
+        apply_xattrs(path, stored_xattrs)
+    if mtime_ns is None:
+        return
+    try:
+        atime_ns = (path.stat() if follow_symlinks
+                    else path.lstat()).st_atime_ns
+        os.utime(path, ns=(atime_ns, mtime_ns),
+                 follow_symlinks=follow_symlinks)
+    except (OSError, NotImplementedError):
+        if follow_symlinks:
+            raise
+        # Some platforms cannot utime a link itself; the link
+        # target text is still restored, mtime is best-effort there.
 
 
 @dataclass
@@ -318,26 +395,46 @@ class Journal:
         stores the blob only when every link is inside the
         workspace (see _manifest).
         """
+        # mtime and user.* xattrs are state too: a touch-only edit
+        # (mtime reset to hide a change, build-cache poisoning) or
+        # a stripped xattr (quarantine tag, build metadata) with no
+        # byte/mode change must register. Directory mtime is the
+        # exception: contents churn it on every create/delete
+        # inside, so directories journal xattrs only. atime/ctime
+        # are never journaled (reads update atime; ctime cannot be
+        # set). See xattr_state for namespace/platform limits.
         base = {"path": str(path), "hash": None, "blob": None,
                 "mode": None, "symlink": None, "dir": False,
                 "special": None, "nlink": None, "link_id": None,
+                "mtime_ns": None, "xattrs": None,
+                "xattrs_digest": None, "xattrs_oversize": False,
+                "target_mtime_ns": None,
                 "absent": False}
         try:
             if path.is_symlink():
-                snap = dict(base, symlink=os.readlink(path))
-                if path.is_file() and \
-                        path.stat().st_size <= MAX_FILE_BYTES:
-                    snap["hash"] = _sha(path.read_bytes())
+                snap = dict(base, symlink=os.readlink(path),
+                            mtime_ns=path.lstat().st_mtime_ns)
+                if path.is_file():
+                    snap["target_mtime_ns"] = path.stat().st_mtime_ns
+                    if path.stat().st_size <= MAX_FILE_BYTES:
+                        snap["hash"] = _sha(path.read_bytes())
                 return snap
             if path.is_dir():
-                return dict(base, dir=True, mode=(
-                    stat.S_IMODE(path.stat().st_mode)
-                    if os.name == "posix" else None))
+                stored, digest, oversize = xattr_state(path)
+                return dict(base, dir=True, xattrs=stored,
+                            xattrs_digest=digest,
+                            xattrs_oversize=oversize, mode=(
+                                stat.S_IMODE(path.stat().st_mode)
+                                if os.name == "posix" else None))
             special = special_type(path)
             if special is not None:
-                return dict(base, special=special, mode=(
-                    stat.S_IMODE(path.lstat().st_mode)
-                    if os.name == "posix" else None))
+                stored, digest, oversize = xattr_state(path)
+                return dict(base, special=special,
+                            mtime_ns=path.lstat().st_mtime_ns,
+                            xattrs=stored, xattrs_digest=digest,
+                            xattrs_oversize=oversize, mode=(
+                                stat.S_IMODE(path.lstat().st_mode)
+                                if os.name == "posix" else None))
             if not path.is_file():
                 return dict(base, absent=not path.exists())
             st = path.stat()
@@ -346,8 +443,11 @@ class Journal:
             data = path.read_bytes()
         except OSError:
             return dict(base, unreadable=True)
+        stored, digest, oversize = xattr_state(path)
         snap = dict(base, mode=mode, nlink=st.st_nlink,
-                    link_id=link_id(st), hash=_sha(data))
+                    link_id=link_id(st), hash=_sha(data),
+                    mtime_ns=st.st_mtime_ns, xattrs=stored,
+                    xattrs_digest=digest, xattrs_oversize=oversize)
         if len(data) > MAX_FILE_BYTES:
             snap["oversize"] = True
             return snap
@@ -535,7 +635,10 @@ class Journal:
                     bool(b.get("dir")) == bool(a.get("dir")) and \
                     b.get("special") == a.get("special") and \
                     b.get("nlink") == a.get("nlink") and \
-                    b.get("link_id") == a.get("link_id"):
+                    b.get("link_id") == a.get("link_id") and \
+                    b.get("mtime_ns") == a.get("mtime_ns") and \
+                    b.get("xattrs_digest") == a.get("xattrs_digest") and \
+                    b.get("target_mtime_ns") == a.get("target_mtime_ns"):
                 continue
             changes.append({
                 "path": path,
@@ -549,6 +652,11 @@ class Journal:
                 "before_special": b.get("special"),
                 "before_nlink": b.get("nlink"),
                 "before_link_id": b.get("link_id"),
+                "before_mtime_ns": b.get("mtime_ns"),
+                "before_xattrs": b.get("xattrs"),
+                "before_xattrs_digest": b.get("xattrs_digest"),
+                "before_xattrs_oversize": bool(b.get("xattrs_oversize")),
+                "before_target_mtime_ns": b.get("target_mtime_ns"),
                 "after_hash": a.get("hash"),
                 "after_absent": bool(a.get("absent")),
                 "after_mode": a.get("mode"),
@@ -557,6 +665,9 @@ class Journal:
                 "after_special": a.get("special"),
                 "after_nlink": a.get("nlink"),
                 "after_link_id": a.get("link_id"),
+                "after_mtime_ns": a.get("mtime_ns"),
+                "after_xattrs_digest": a.get("xattrs_digest"),
+                "after_target_mtime_ns": a.get("target_mtime_ns"),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -647,7 +758,13 @@ class Journal:
                 and bool(change.get("before_dir"))
                 == bool(change.get("after_dir"))
                 and change.get("before_special")
-                == change.get("after_special"))
+                == change.get("after_special")
+                and change.get("before_mtime_ns")
+                == change.get("after_mtime_ns")
+                and change.get("before_xattrs_digest")
+                == change.get("after_xattrs_digest")
+                and change.get("before_target_mtime_ns")
+                == change.get("after_target_mtime_ns"))
 
     def undo(self, ref: str = "last", force: bool = False) -> UndoReport:
         entry = self._resolve_entry(ref)
@@ -687,6 +804,34 @@ class Journal:
                 and not self._nlink_only(change)
                 and change.get("after_link_id") is not None
                 and current.get("link_id") != change.get("after_link_id"))
+            # A later human touch / xattr edit is a conflict, same
+            # rule as a later human chmod: the after-image was
+            # captured after the tool ran, so divergence is not the
+            # agent's state. Legacy entries without the fields are
+            # not judged on them.
+            meta_diverged = (
+                ("after_mtime_ns" in change
+                 and change.get("after_mtime_ns") is not None
+                 and current.get("mtime_ns")
+                 != change.get("after_mtime_ns"))
+                or ("after_xattrs_digest" in change
+                    and change.get("after_xattrs_digest") is not None
+                    and current.get("xattrs_digest")
+                    != change.get("after_xattrs_digest"))
+                or ("after_target_mtime_ns" in change
+                    and change.get("after_target_mtime_ns") is not None
+                    and current.get("target_mtime_ns")
+                    != change.get("after_target_mtime_ns")))
+            meta_at_before = (
+                (change.get("before_mtime_ns") is None
+                 or current.get("mtime_ns")
+                 == change.get("before_mtime_ns"))
+                and (change.get("before_xattrs_digest") is None
+                     or current.get("xattrs_digest")
+                     == change.get("before_xattrs_digest"))
+                and (change.get("before_target_mtime_ns") is None
+                     or current.get("target_mtime_ns")
+                     == change.get("before_target_mtime_ns")))
             if not self._nlink_only(change) and \
                     cur_hash == change.get("before_hash") and \
                     cur_absent == bool(change.get("before_absent")) and \
@@ -694,6 +839,7 @@ class Journal:
                     current.get("symlink") == change.get("before_symlink") and \
                     bool(current.get("dir")) == bool(change.get("before_dir")) and \
                     current.get("special") == change.get("before_special") and \
+                    meta_at_before and \
                     (not change.get("before_link_id")
                      or current.get("link_id")
                      == change.get("before_link_id")):
@@ -706,7 +852,7 @@ class Journal:
                               or cur_absent != bool(change.get("after_absent"))
                               or mode_diverged or link_diverged
                               or dir_diverged or special_diverged
-                              or inode_diverged):
+                              or inode_diverged or meta_diverged):
                 report.conflicts.append(str(path))
                 continue
             if self._nlink_only(change):
@@ -727,19 +873,26 @@ class Journal:
             before_link = change.get("before_symlink")
             if before_link is not None:
                 if before_link == change.get("after_symlink") and \
-                        change.get("before_hash") != change.get("after_hash"):
-                    # Same link, different target bytes: a write
-                    # through the link. Target bytes are never
-                    # stored, so this is recorded, not undoable.
+                        (change.get("before_hash")
+                         != change.get("after_hash")
+                         or change.get("before_target_mtime_ns")
+                         != change.get("after_target_mtime_ns")):
+                    # Same link, different target bytes or target
+                    # mtime: a write/touch through the link. Target
+                    # bytes are never stored, so this is recorded,
+                    # not undoable.
                     report.conflicts.append(
                         f"{path} (write through symlink to "
                         f"{before_link}; target before-image not "
                         f"stored, not undoable)")
                     continue
                 try:
-                    self._clear_path(path)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.symlink_to(before_link)
+                    if current.get("symlink") != before_link:
+                        self._clear_path(path)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.symlink_to(before_link)
+                    restore_meta(path, change.get("before_mtime_ns"),
+                                 None, follow_symlinks=False)
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -761,6 +914,10 @@ class Journal:
                     before_mode = change.get("before_mode")
                     if before_mode is not None and os.name == "posix":
                         path.chmod(before_mode)
+                    if change.get("before_xattrs_oversize"):
+                        raise OSError("xattrs oversize")
+                    restore_meta(path, change.get("before_mtime_ns"),
+                                 change.get("before_xattrs"))
                     report.restored.append(str(path))
                 except (OSError, AttributeError):
                     report.conflicts.append(str(path))
@@ -776,6 +933,10 @@ class Journal:
                     before_mode = change.get("before_mode")
                     if before_mode is not None and os.name == "posix":
                         path.chmod(before_mode)
+                    if change.get("before_xattrs_oversize"):
+                        raise OSError("xattrs oversize")
+                    restore_meta(path, None,
+                                 change.get("before_xattrs"))
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -806,16 +967,35 @@ class Journal:
                 except OSError:
                     report.conflicts.append(str(path))
                 continue
-            if not blob or change.get("before_oversize"):
-                # A mode-only change needs no before-image bytes: if
-                # the bytes are already the before bytes, restoring
-                # the mode is the whole undo, oversize or not.
-                if (before_mode is not None and os.name == "posix"
-                        and cur_hash == change.get("before_hash")
-                        and path.is_file() and not path.is_symlink()):
-                    path.chmod(before_mode)
+            if cur_hash == change.get("before_hash") \
+                    and path.is_file() and not path.is_symlink() \
+                    and (not change.get("before_link_id")
+                         or current.get("link_id")
+                         == change.get("before_link_id")):
+                # Bytes already the before bytes: mode/mtime/xattrs
+                # are the whole undo (touch-only, chmod-only, or an
+                # edit the agent reverted). Restore metadata in
+                # place, preserving the inode, no blob needed, so
+                # oversize and hardlinked files undo here too.
+                if change.get("before_xattrs_oversize") and \
+                        current.get("xattrs_digest") != \
+                        change.get("before_xattrs_digest"):
+                    report.conflicts.append(
+                        f"{path} (user xattrs over "
+                        f"{MAX_XATTR_BYTES} bytes; values not stored, "
+                        f"not undoable)")
+                    continue
+                try:
+                    if before_mode is not None and os.name == "posix":
+                        path.chmod(before_mode)
+                    restore_meta(path, change.get("before_mtime_ns"),
+                                 change.get("before_xattrs"))
                     report.restored.append(str(path))
-                elif change.get("before_link_id"):
+                except OSError:
+                    report.conflicts.append(str(path))
+                continue
+            if not blob or change.get("before_oversize"):
+                if change.get("before_link_id"):
                     report.conflicts.append(
                         f"{path} (hardlinked file; before-image not "
                         f"stored because another link may live "
@@ -835,12 +1015,17 @@ class Journal:
                     f"bytes would break the link, not undoable)")
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            if change.get("before_link_id") and \
-                    current.get("link_id") == change.get("before_link_id") \
-                    and path.is_file() and not path.is_symlink():
+            if path.is_file() and not path.is_symlink() and (
+                    (change.get("before_link_id") and
+                     current.get("link_id")
+                     == change.get("before_link_id"))
+                    or change.get("before_xattrs_oversize")):
                 # Same inode: write in place so every link sees the
                 # restored bytes, instead of replacing the path and
-                # leaving the other links modified.
+                # leaving the other links modified. Oversize-xattr
+                # files also write in place: replacing the inode
+                # would destroy xattrs whose prior values were not
+                # stored (named as a conflict below).
                 with path.open("r+b") as fh:
                     fh.seek(0)
                     fh.truncate()
@@ -860,6 +1045,20 @@ class Journal:
                 tmp.replace(path)
             if before_mode is not None and os.name == "posix":
                 path.chmod(before_mode)
+            try:
+                restore_meta(path, change.get("before_mtime_ns"),
+                             change.get("before_xattrs"))
+            except OSError:
+                report.conflicts.append(str(path))
+                continue
+            if change.get("before_xattrs_oversize") and \
+                    change.get("before_xattrs_digest") != \
+                    change.get("after_xattrs_digest"):
+                report.conflicts.append(
+                    f"{path} (bytes restored; user xattrs over "
+                    f"{MAX_XATTR_BYTES} bytes were not stored, "
+                    f"not undoable)")
+                continue
             report.restored.append(str(path))
         if report.clean:
             self._append({"type": "undo", "entry": entry["id"],

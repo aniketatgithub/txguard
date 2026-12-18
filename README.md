@@ -195,7 +195,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.17.0. Method: simulated
+Measured on 2026-12-18 against txguard 0.18.0. Method: simulated
 agent, mock DB, and mock egress, so nothing touches the network; the
 enforcement code path is the real one. The Postgres row comes from
 the CI job running against a real postgres:16 service. Counts below
@@ -216,11 +216,12 @@ are from that version and its test suite. Reproduce with
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | Symlink journaling (plant, retarget, file/link swaps, write-through) | hook recorder: recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal. Guard transactions (memory + git backends): the link itself is journaled state in `state_hash`, snapshots, and rollback; a write through a link journals the in-workspace target too, so rollback undoes it; `fs_delete` removes the link, not the target |
 | Directory journaling (empty-dir create/remove/chmod, file/dir swaps, implicit parents) | hook recorder (manifest + target ancestors), Guard transactions, and git backend all journal existence + POSIX mode; undo removes only empty directories, so contents a human added inside are a conflict, never a recursive delete; directories are in `state_hash` and the concurrent-change manifest |
+| Metadata journaling (touch-only edit, identical rewrite, xattr strip, mtime reset hiding an edit) | mtime + `user.*` xattrs are journaled state on every surface (hook recorder, Guard memory + git backends, `state_hash`, concurrent manifest); undo restores them, metadata-only undo preserves the inode, oversize xattrs (over 64 KiB stored) are detected by digest and named not-undoable |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 188 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 201 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -356,16 +357,26 @@ hashes, and the before-image blobs undo needs.
   timestamp tick can go unreported (it is still never overwritten).
   Row identity for merge conflicts uses the `id` field when present.
   Opaque compensating actions registered by custom tools cannot be
-  conflict-checked. File and directory bytes/existence and POSIX permission mode are
-  restored (mode is part of the state hash, so a leftover agent
-  `chmod` fails verification instead of passing silently);
-  timestamps and extended attributes are not. One asymmetry: in a
-  `Guard` transaction a mode-only divergence never counts as a
-  conflict, because an agent `chmod` after its last write is not in
-  the after-image and undoing it is the point, so a human chmod-only
-  change in that same window is overwritten while human bytes are
-  always preserved. The hook journal captures its after-image after
-  the tool runs, so there a later human `chmod` is a conflict.
+  conflict-checked. File and directory bytes/existence, POSIX
+  permission mode, mtime, and `user.*` extended attributes are
+  restored (all are part of the state hash, so a leftover agent
+  `chmod`, touch, or xattr strip fails verification instead of
+  passing silently). Directory mtime is the exception: contents
+  churn it on every create/delete inside, so directories journal
+  xattrs only. atime is not journaled (reading a file, the
+  recorder included, updates it), ctime cannot be set, and
+  `security.*`/`system.*`/`trusted.*` xattrs (capabilities, ACLs,
+  labels) need privilege to restore and are not recorded; xattrs
+  are Linux-only (`os.listxattr`), and values over 64 KiB per path
+  are detected by digest but not stored, so undo names them
+  not-undoable. One asymmetry: in a `Guard` transaction a
+  metadata-only divergence never counts as a conflict, because an
+  agent `chmod`/touch after its last write is not in the
+  after-image and undoing it is the point, so a human
+  metadata-only change in that same window is overwritten while
+  human bytes are always preserved. The hook journal captures its
+  after-image after the tool runs, so there a later human
+  `chmod`/touch/xattr edit is a conflict.
 - **Hardlinks and special files have explicit edges.** A FIFO is
   journaled state (kind + mode) on every surface and undo recreates
   or removes it; sockets and device nodes are recorded but cannot

@@ -77,11 +77,17 @@ entries stay in the journal, marked undone; the journal is append-only.
   undoable. Undo removes only empty directories; contents a human
   added inside a directory the agent created are a conflict, never
   a recursive delete. The workspace root itself is not an entry.
-- File bytes and POSIX permission mode are restored; a mode-only
-  change (`chmod` with no byte change) is recorded and undoable,
-  and a human `chmod` after the agent's tool ran is a conflict, not
-  something undo overwrites. Timestamps and extended attributes are
-  not restored. Symlinks are journaled as links: planting,
+- File bytes, POSIX permission mode, mtime, and `user.*` extended
+  attributes are restored; a metadata-only change (`chmod`, touch,
+  identical-byte rewrite, or xattr strip with no byte change) is
+  recorded and undoable, and a human `chmod`/touch/xattr edit after
+  the agent's tool ran is a conflict, not something undo
+  overwrites. Directory mtime is not journaled (contents churn
+  it); directories journal xattrs only. atime/ctime and
+  `security.*`/`system.*`/`trusted.*` xattrs are not recorded, and
+  xattr values over 64 KiB per path are detected by digest but
+  not stored, so undo names them not-undoable. Symlinks are
+  journaled as links: planting,
   retargeting, deleting, or swapping a file and a link is recorded
   and undo restores the prior link or file; a human retarget after
   the agent ran is a conflict. A write through a link to its target

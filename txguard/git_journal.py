@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .journal import link_id, special_type
+from .journal import link_id, restore_meta, special_type, xattr_state
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,10 @@ class GitSnapshot:
     special: Optional[str] = None  # fifo/socket/device kind; oid None
     nlink: Optional[int] = None  # hardlink count of a regular file
     link_id: Optional[str] = None  # opaque inode identity if nlink > 1
+    mtime_ns: Optional[int] = None  # file/link/special mtime (not dir)
+    xattrs: Optional[tuple] = None  # stored user.* (name, b64) pairs
+    xattrs_digest: Optional[str] = None  # detects oversize changes
+    xattrs_oversize: bool = False  # values over cap: detected only
 
 
 class GitJournal:
@@ -123,17 +127,23 @@ class GitJournal:
         A symlink records its target text instead, never followed:
         the target's bytes are not copied into the object store."""
         if path.is_symlink():
-            return GitSnapshot(oid=None, symlink=os.readlink(path))
+            return GitSnapshot(oid=None, symlink=os.readlink(path),
+                               mtime_ns=path.lstat().st_mtime_ns)
         if path.is_dir():
+            stored, digest, oversize = xattr_state(path)
             return GitSnapshot(
-                oid=None, directory=True,
+                oid=None, directory=True, xattrs=stored,
+                xattrs_digest=digest, xattrs_oversize=oversize,
                 mode=(stat.S_IMODE(path.stat().st_mode)
                       if os.name == "posix" else None))
         special = special_type(path)
         if special is not None:
             # Never hash-object a FIFO: reading it blocks.
+            stored, digest, oversize = xattr_state(path)
             return GitSnapshot(
                 oid=None, special=special,
+                mtime_ns=path.lstat().st_mtime_ns, xattrs=stored,
+                xattrs_digest=digest, xattrs_oversize=oversize,
                 mode=(stat.S_IMODE(path.lstat().st_mode)
                       if os.name == "posix" else None))
         if not path.is_file():
@@ -142,8 +152,12 @@ class GitJournal:
         st = path.stat()
         executable = bool(st.st_mode & stat.S_IXUSR)
         mode = stat.S_IMODE(st.st_mode) if os.name == "posix" else None
+        stored, digest, oversize = xattr_state(path)
         return GitSnapshot(oid=oid, executable=executable, mode=mode,
-                           nlink=st.st_nlink, link_id=link_id(st))
+                           nlink=st.st_nlink, link_id=link_id(st),
+                           mtime_ns=st.st_mtime_ns, xattrs=stored,
+                           xattrs_digest=digest,
+                           xattrs_oversize=oversize)
 
     def oid_of(self, path: Path) -> Optional[str]:
         """Blob id the file's current bytes would have, writing nothing."""
@@ -163,22 +177,38 @@ class GitJournal:
         bytes only: core rollback uses that for the after-image, so
         an agent chmod after its last write is undone rather than
         misread as a concurrent human edit (bytes still conflict)."""
+        # include_mode=False is bytes-only: mode/mtime/xattr-only
+        # divergence never conflicts in a Guard transaction (an
+        # agent touch after its last write is undone, same rule
+        # as chmod); exact matches judge all recorded meta.
         if snapshot.symlink is not None:
-            return path.is_symlink() and os.readlink(path) == snapshot.symlink
+            if not path.is_symlink() \
+                    or os.readlink(path) != snapshot.symlink:
+                return False
+            return not include_mode or snapshot.mtime_ns is None \
+                or path.lstat().st_mtime_ns == snapshot.mtime_ns
         if snapshot.directory:
             if path.is_symlink() or not path.is_dir():
                 return False
             if include_mode and snapshot.mode is not None \
-                    and os.name == "posix":
-                return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
-            return True
+                    and os.name == "posix" \
+                    and stat.S_IMODE(path.stat().st_mode) != snapshot.mode:
+                return False
+            return not include_mode \
+                or snapshot.xattrs_digest is None \
+                or xattr_state(path)[1] == snapshot.xattrs_digest
         if snapshot.special is not None:
             if special_type(path) != snapshot.special:
                 return False
             if include_mode and snapshot.mode is not None \
-                    and os.name == "posix":
-                return stat.S_IMODE(path.lstat().st_mode) == snapshot.mode
-            return True
+                    and os.name == "posix" \
+                    and stat.S_IMODE(path.lstat().st_mode) != snapshot.mode:
+                return False
+            return not include_mode or (
+                (snapshot.mtime_ns is None
+                 or path.lstat().st_mtime_ns == snapshot.mtime_ns)
+                and (snapshot.xattrs_digest is None
+                     or xattr_state(path)[1] == snapshot.xattrs_digest))
         if snapshot.oid is None:
             return not os.path.lexists(path)
         if path.is_symlink() or not path.is_file() \
@@ -189,9 +219,15 @@ class GitJournal:
             # Same bytes, different inode: the hardlink identity
             # the snapshot recorded is gone.
             return False
-        if include_mode and snapshot.mode is not None and os.name == "posix":
-            return stat.S_IMODE(path.stat().st_mode) == snapshot.mode
-        return True
+        if include_mode and snapshot.mode is not None \
+                and os.name == "posix" \
+                and stat.S_IMODE(path.stat().st_mode) != snapshot.mode:
+            return False
+        return not include_mode or (
+            (snapshot.mtime_ns is None
+             or path.stat().st_mtime_ns == snapshot.mtime_ns)
+            and (snapshot.xattrs_digest is None
+                 or xattr_state(path)[1] == snapshot.xattrs_digest))
 
     @staticmethod
     def _clear(path: Path) -> None:
@@ -212,11 +248,14 @@ class GitJournal:
                 path.mkdir()
             if snapshot.mode is not None and os.name == "posix":
                 path.chmod(snapshot.mode)
+            restore_meta(path, None, snapshot.xattrs)
             return
         if snapshot.symlink is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             self._clear(path)
             path.symlink_to(snapshot.symlink)
+            restore_meta(path, snapshot.mtime_ns, None,
+                         follow_symlinks=False)
             return
         if snapshot.special is not None:
             if snapshot.special != "fifo":
@@ -229,6 +268,7 @@ class GitJournal:
                 os.mkfifo(path)
             if snapshot.mode is not None and os.name == "posix":
                 path.chmod(snapshot.mode)
+            restore_meta(path, snapshot.mtime_ns, snapshot.xattrs)
             return
         if snapshot.oid is None:
             self._clear(path)
@@ -250,6 +290,7 @@ class GitJournal:
                     path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
                 else:
                     path.chmod(mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
+        restore_meta(path, snapshot.mtime_ns, snapshot.xattrs)
 
     def diff(self, rel: str, prior: GitSnapshot, current: Path) -> str:
         """Unified diff from the snapshot to the file's current state."""

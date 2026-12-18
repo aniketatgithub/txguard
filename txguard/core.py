@@ -48,7 +48,8 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
 from .git_journal import GitJournal, GitSnapshot
-from .journal import inode_id, link_id, special_type
+from .journal import (inode_id, link_id, restore_meta, special_type,
+                      xattr_state)
 
 __all__ = [
     "ApprovalRequest",
@@ -1067,6 +1068,9 @@ class Guard:
                 h.update(b"\x00link\x00")
                 h.update(os.readlink(path).encode())
                 h.update(b"\x00")
+                # Link mtime is state: touching a link is a change.
+                h.update(str(path.lstat().st_mtime_ns).encode())
+                h.update(b"\x00")
                 continue
             if path.is_dir():
                 h.update(rel.encode())
@@ -1074,16 +1078,25 @@ class Guard:
                 if os.name == "posix":
                     h.update(oct(stat.S_IMODE(path.stat().st_mode)).encode())
                 h.update(b"\x00")
+                # Directory xattrs are state; directory mtime is
+                # not (contents churn it on every create/delete).
+                h.update((xattr_state(path)[1] or "").encode())
+                h.update(b"\x00")
                 continue
             special = special_type(path)
             if special is not None:
-                # Kind + mode only: reading a FIFO would block.
+                # Kind + mode + mtime + xattr digest: reading a
+                # FIFO would block, stat/xattr reads do not.
                 h.update(rel.encode())
                 h.update(b"\x00special\x00")
                 h.update(special.encode())
                 if os.name == "posix":
                     h.update(oct(stat.S_IMODE(
                         path.lstat().st_mode)).encode())
+                h.update(b"\x00")
+                h.update(str(path.lstat().st_mtime_ns).encode())
+                h.update(b"\x00")
+                h.update((xattr_state(path)[1] or "").encode())
                 h.update(b"\x00")
                 continue
             if path.resolve() in excluded:
@@ -1099,6 +1112,13 @@ class Guard:
                 # leaves an agent chmod behind is not hash-identical.
                 h.update(oct(stat.S_IMODE(path.stat().st_mode)).encode())
                 h.update(b"\x00")
+            # mtime + user.* xattrs are state: a touch-only edit or
+            # a stripped xattr must not hash-identical. atime is
+            # not (reads update it, the recorder included).
+            h.update(str(path.stat().st_mtime_ns).encode())
+            h.update(b"\x00")
+            h.update((xattr_state(path)[1] or "").encode())
+            h.update(b"\x00")
             h.update(path.read_bytes())
             h.update(b"\x00")
         h.update(b"DB\x00")
@@ -1137,7 +1157,24 @@ class Guard:
         path = self._lexical(rel)
         if self.file_journal is not None:
             tx._file_snapshots[rel] = self.file_journal.snapshot(path)
-        elif path.is_symlink():
+            tx._file_meta[rel] = None  # GitSnapshot carries meta
+            return
+        # (mtime_ns, stored xattrs, xattr digest, xattrs oversize);
+        # directory mtime excluded, contents churn it.
+        if path.is_symlink():
+            tx._file_meta[rel] = (path.lstat().st_mtime_ns,
+                                  None, None, False)
+        elif path.is_dir():
+            tx._file_meta[rel] = (None, *xattr_state(path))
+        elif special_type(path) is not None:
+            tx._file_meta[rel] = (path.lstat().st_mtime_ns,
+                                  *xattr_state(path))
+        elif path.is_file():
+            tx._file_meta[rel] = (path.stat().st_mtime_ns,
+                                  *xattr_state(path))
+        else:
+            tx._file_meta[rel] = (None, None, None, False)
+        if path.is_symlink():
             tx._file_snapshots[rel] = ("symlink", os.readlink(path))
             tx._file_modes[rel] = None
         elif path.is_dir():
@@ -1221,13 +1258,15 @@ class Guard:
         for path in self._workspace_files():
             if path.is_symlink():
                 files[path.relative_to(self.root).as_posix()] = (
-                    "link", os.readlink(path))
+                    "link", os.readlink(path),
+                    path.lstat().st_mtime_ns)
                 continue
             if path.is_dir():
                 files[path.relative_to(self.root).as_posix()] = (
                     "dir",
                     stat.S_IMODE(path.stat().st_mode)
                     if os.name == "posix" else None,
+                    xattr_state(path)[1],
                 )
                 continue
             special = special_type(path)
@@ -1236,6 +1275,8 @@ class Guard:
                     "special", special,
                     stat.S_IMODE(path.lstat().st_mode)
                     if os.name == "posix" else None,
+                    path.lstat().st_mtime_ns,
+                    xattr_state(path)[1],
                 )
                 continue
             st = path.stat()
@@ -1245,6 +1286,7 @@ class Guard:
                 st.st_mtime_ns,
                 stat.S_IMODE(st.st_mode) if os.name == "posix" else None,
                 st.st_nlink,
+                xattr_state(path)[1],
             )
         tables = {
             name: json.dumps(self.db.get_table(name), sort_keys=True, default=str)
@@ -1607,6 +1649,7 @@ class Transaction:
         self._file_snapshots: dict[str, Optional[bytes]] = {}
         self._file_modes: dict[str, Optional[int]] = {}
         self._file_link_ids: dict[str, Optional[str]] = {}
+        self._file_meta: dict[str, Optional[tuple]] = {}
         self._table_snapshots: dict[str, Optional[list]] = {}
         self._file_after: dict[str, Any] = {}
         self._table_after: dict[str, Optional[list]] = {}
@@ -1745,6 +1788,7 @@ class Transaction:
         self._file_snapshots.clear()
         self._file_modes.clear()
         self._file_link_ids.clear()
+        self._file_meta.clear()
         self._table_snapshots.clear()
         self._file_after.clear()
         self._table_after.clear()
@@ -1789,7 +1833,62 @@ class Transaction:
         after = self._file_after.get(rel, current)
         prior_mode = self._file_modes.get(rel)
         current_mode = _posix_mode(path)
-        if current == prior and current_mode == prior_mode:
+        prior_meta = self._file_meta.get(rel)
+        if prior_meta is None or prior is None:
+            meta_at_prior = True
+        elif isinstance(prior, tuple) and prior[0] == "symlink":
+            meta_at_prior = (path.is_symlink() and prior_meta[0]
+                             == path.lstat().st_mtime_ns)
+        elif isinstance(prior, tuple) and prior[0] == "dir":
+            meta_at_prior = (path.is_dir() and not path.is_symlink()
+                             and prior_meta[2] == xattr_state(path)[1])
+        elif isinstance(prior, tuple):  # special
+            meta_at_prior = (
+                special_type(path) == prior[1]
+                and prior_meta[0] == path.lstat().st_mtime_ns
+                and prior_meta[2] == xattr_state(path)[1])
+        else:
+            meta_at_prior = (
+                path.is_file() and not path.is_symlink()
+                and prior_meta[0] == path.stat().st_mtime_ns
+                and prior_meta[2] == xattr_state(path)[1])
+        if current == prior and current_mode == prior_mode \
+                and meta_at_prior:
+            restored.append(f"file {rel} (already at prior state)")
+            return
+        if current == prior and prior is not None:
+            # Bytes/kind already back at prior state (a human
+            # restored them, or the agent rewrote identical
+            # bytes): only mode/mtime/xattrs remain, and
+            # metadata-only divergence never conflicts in a
+            # Guard transaction. Restore meta, claim prior state.
+            try:
+                if isinstance(prior, tuple) and prior[0] == "symlink":
+                    if prior_meta is not None:
+                        restore_meta(path, prior_meta[0], None,
+                                     follow_symlinks=False)
+                else:
+                    if prior_mode is not None and os.name == "posix" \
+                            and not path.is_symlink():
+                        path.chmod(prior_mode)
+                    if prior_meta is not None:
+                        restore_meta(
+                            path,
+                            None if isinstance(prior, tuple)
+                            and prior[0] == "dir" else prior_meta[0],
+                            prior_meta[1])
+            except OSError:
+                conflicts.append(
+                    f"file {rel} (metadata restore failed; "
+                    "left untouched)")
+                return
+            if prior_meta is not None and prior_meta[3] \
+                    and not path.is_symlink() \
+                    and xattr_state(path)[1] != prior_meta[2]:
+                conflicts.append(
+                    f"file {rel} (user xattrs over the stored cap "
+                    "were not restored; values not journaled)")
+                return
             restored.append(f"file {rel} (already at prior state)")
             return
         if isinstance(current, tuple) and current[0] == "special" \
@@ -1874,6 +1973,8 @@ class Transaction:
                     path.mkdir()
                 if prior[1] is not None and os.name == "posix":
                     path.chmod(prior[1])
+                if prior_meta is not None:
+                    restore_meta(path, None, prior_meta[1])
                 restored.append(f"file {rel} (prior directory restored)")
             elif isinstance(prior, tuple) and prior[0] == "special":
                 if prior[1] != "fifo":
@@ -1892,6 +1993,8 @@ class Transaction:
                     os.mkfifo(path)
                 if prior[2] is not None and os.name == "posix":
                     path.chmod(prior[2])
+                if prior_meta is not None:
+                    restore_meta(path, prior_meta[0], prior_meta[1])
                 restored.append(f"file {rel} (prior FIFO restored)")
             elif isinstance(prior, tuple):  # ("symlink", target)
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -1901,6 +2004,9 @@ class Transaction:
                 elif path.is_dir():
                     path.rmdir()
                 path.symlink_to(prior[1])
+                if prior_meta is not None:
+                    restore_meta(path, prior_meta[0], None,
+                                 follow_symlinks=False)
                 restored.append(f"file {rel} (prior symlink restored)")
             else:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -1913,11 +2019,25 @@ class Transaction:
                 path.write_bytes(prior)
                 if prior_mode is not None and os.name == "posix":
                     path.chmod(prior_mode)
+                if prior_meta is not None:
+                    restore_meta(path, prior_meta[0], prior_meta[1])
                 restored.append(f"file {rel} (prior bytes restored)")
         except OSError:
             conflicts.append(
                 f"file {rel} (directory not empty or not removable; "
                 "left untouched)")
+            return
+        if prior_meta is not None and prior_meta[3] \
+                and prior is not None and os.path.lexists(path) \
+                and not path.is_symlink() \
+                and xattr_state(path)[1] != prior_meta[2]:
+            # Bytes/mode/mtime restored, but oversize user xattrs
+            # were detected, not stored: name it, never clean.
+            if restored and restored[-1].startswith(f"file {rel} ("):
+                restored.pop()
+            conflicts.append(
+                f"file {rel} (user xattrs over the stored cap were "
+                "not restored; values not journaled)")
 
     def _hardlink_sibling(self, rel: str, prior_link: str,
                           prior_bytes: Optional[bytes]) -> Optional[Path]:
@@ -1951,6 +2071,28 @@ class Transaction:
             )
             return
         if journal.matches(path, prior):
+            restored.append(f"file {rel} (already at prior state)")
+            return
+        if journal.matches(path, prior, include_mode=False) \
+                and prior.oid is not None or (
+                    journal.matches(path, prior, include_mode=False)
+                    and (prior.directory or prior.special is not None
+                         or prior.symlink is not None)):
+            # Bytes/kind at prior, meta diverged: metadata-only
+            # divergence never conflicts in Guard; restore meta.
+            try:
+                journal.restore(path, prior)
+            except OSError:
+                conflicts.append(
+                    f"file {rel} (metadata restore failed; "
+                    "left untouched)")
+                return
+            if prior.xattrs_oversize and not path.is_symlink() \
+                    and xattr_state(path)[1] != prior.xattrs_digest:
+                conflicts.append(
+                    f"file {rel} (user xattrs over the stored cap "
+                    "were not restored; values not journaled)")
+                return
             restored.append(f"file {rel} (already at prior state)")
             return
         after = self._file_after.get(rel)
@@ -2016,6 +2158,13 @@ class Transaction:
             conflicts.append(
                 f"file {rel} (directory not empty or not removable; "
                 "left untouched)")
+            return
+        if prior.xattrs_oversize and os.path.lexists(path) \
+                and not path.is_symlink() \
+                and xattr_state(path)[1] != prior.xattrs_digest:
+            conflicts.append(
+                f"file {rel} (user xattrs over the stored cap were "
+                "not restored; values not journaled)")
             return
         if prior.directory:
             restored.append(f"file {rel} (prior directory restored)")

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.18.0 - 2026-12-18
+
+mtime and `user.*` extended attributes are journaled state on
+every surface, closing a false-clean hole: stripping an xattr and
+touching mtime with no byte/mode change recorded zero changes,
+and an edit with mtime reset to hide it undid bytes while leaving
+the stripped xattr and forged timestamp behind.
+
+- Hook recorder: snapshots carry mtime (files, links, special
+  files; a symlink also records its target's mtime, so a touch
+  through a link is recorded and named not undoable like a
+  write-through) and `user.*` xattrs (directories journal xattrs
+  only: contents churn directory mtime on every create/delete).
+  Metadata-only undo restores in place, preserving the inode, so
+  oversize and hardlinked files undo there too. A later human
+  touch/xattr edit is a conflict, same rule as a later human
+  chmod. Xattr values over 64 KiB per path are detected by digest
+  but not stored; undo names them not-undoable. Legacy entries
+  without the meta fields still undo. An identical-byte rewrite
+  is now a recorded mtime change.
+- Guard transactions: mtime + xattr digest are in `state_hash`
+  and the concurrent-change manifest, snapshots carry prior meta,
+  and rollback restores it. Metadata-only divergence never
+  conflicts (the existing chmod asymmetry, extended): a human
+  restoring prior bytes or touching after the transaction gets
+  prior meta restored, not a conflict; an untouched file's
+  xattr strip is a concurrent conflict, preserved and reported.
+  Git backend: `GitSnapshot` gains `mtime_ns`, `xattrs`,
+  `xattrs_digest`, and `xattrs_oversize` with the same rules;
+  `matches(include_mode=False)` stays bytes-only.
+- Not journaled, documented: atime (reads update it), ctime
+  (cannot be set), directory mtime, and
+  `security.*`/`system.*`/`trusted.*` xattrs (capabilities, ACLs,
+  labels need privilege to restore). Xattrs are Linux-only
+  (`os.listxattr`); elsewhere mtime still journals.
+- 201 tests (13 new); bench unchanged 24/24, 0/60 benign.
+
 ## 0.17.0 - 2026-12-18
 
 Hardlinks and special files are journaled state on every surface,

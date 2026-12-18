@@ -1,0 +1,292 @@
+"""mtime + user.* xattrs are journaled state on every surface.
+
+A touch-only edit (mtime reset to hide a change, build-cache
+poisoning) or a stripped xattr with no byte/mode change used to
+record zero changes and undo clean. Directory mtime is excluded
+(contents churn it); atime/ctime are never journaled.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from txguard import GitJournal, Guard, Journal, register_builtins
+
+HAS_XATTR = hasattr(os, "listxattr")
+OLD_NS = 1_000_000_000_000_000_000
+NEW_NS = 1_700_000_000_000_000_000
+
+
+def set_meta(path: Path, tag: bytes = b"original", ns: int = OLD_NS):
+    if HAS_XATTR:
+        os.setxattr(path, "user.tag", tag)
+    os.utime(path, ns=(ns, ns))
+
+
+class HookMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.ws = base / "workspace"
+        self.ws.mkdir()
+        self.journal = Journal(base / "journal-home")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, mutate, tool="Bash", target=None):
+        tool_input = {"file_path": str(target)} if target else {}
+        payload = {"cwd": str(self.ws), "session_id": "s1",
+                   "tool_name": tool, "tool_input": tool_input}
+        self.journal.record_pre(payload)
+        mutate()
+        return self.journal.record_post(payload)
+
+    def test_touch_and_xattr_strip_recorded_and_undone(self):
+        f = self.ws / "a.txt"
+        f.write_text("hello\n")
+        set_meta(f)
+
+        def mutate():
+            if HAS_XATTR:
+                os.removexattr(f, "user.tag")
+            os.utime(f, ns=(NEW_NS, NEW_NS))
+
+        entry = self.run_tool(mutate)
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(f.stat().st_mtime_ns, OLD_NS)
+        if HAS_XATTR:
+            self.assertEqual(os.getxattr(f, "user.tag"), b"original")
+
+    def test_identical_rewrite_is_mtime_change_inode_preserved(self):
+        f = self.ws / "a.txt"
+        f.write_text("same\n")
+        set_meta(f)
+        inode = f.stat().st_ino
+        entry = self.run_tool(lambda: f.write_text("same\n"),
+                              tool="Write", target=f)
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(f.stat().st_mtime_ns, OLD_NS)
+        self.assertEqual(f.stat().st_ino, inode)
+
+    def test_edit_with_mtime_reset_and_xattr_strip_undone(self):
+        f = self.ws / "a.txt"
+        f.write_text("v1\n")
+        set_meta(f)
+
+        def mutate():
+            f.write_text("agent\n")
+            if HAS_XATTR:
+                os.removexattr(f, "user.tag")
+            os.utime(f, ns=(OLD_NS, OLD_NS))  # hide the edit
+
+        entry = self.run_tool(mutate, tool="Write", target=f)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(f.read_text(), "v1\n")
+        self.assertEqual(f.stat().st_mtime_ns, OLD_NS)
+        if HAS_XATTR:
+            self.assertEqual(os.getxattr(f, "user.tag"), b"original")
+
+    def test_human_touch_after_agent_is_conflict(self):
+        f = self.ws / "a.txt"
+        f.write_text("v1\n")
+        set_meta(f)
+        entry = self.run_tool(lambda: f.write_text("agent\n"),
+                              tool="Write", target=f)
+        os.utime(f, ns=(NEW_NS, NEW_NS))  # human touch after
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(f.read_text(), "agent\n")  # not clobbered
+        forced = self.journal.undo(entry["id"], force=True)
+        self.assertTrue(forced.clean, forced.conflicts)
+        self.assertEqual(f.read_text(), "v1\n")
+        self.assertEqual(f.stat().st_mtime_ns, OLD_NS)
+
+    @unittest.skipUnless(HAS_XATTR, "no os.listxattr")
+    def test_dir_xattr_strip_undone_dir_mtime_churn_not_recorded(self):
+        d = self.ws / "sub"
+        d.mkdir()
+        os.setxattr(d, "user.tag", b"dirtag")
+        entry = self.run_tool(lambda: (d / "new.txt").write_text("x\n"))
+        paths = {Path(c["path"]).name for c in entry["changes"]}
+        self.assertEqual(paths, {"new.txt"})  # no dir mtime noise
+        self.journal.undo(entry["id"])
+        entry = self.run_tool(lambda: os.removexattr(d, "user.tag"))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(os.getxattr(d, "user.tag"), b"dirtag")
+
+    def test_symlink_touch_undone_target_touch_not_undoable(self):
+        target = self.ws / "real.txt"
+        target.write_text("real\n")
+        link = self.ws / "link.txt"
+        link.symlink_to("real.txt")
+        os.utime(link, ns=(OLD_NS, OLD_NS), follow_symlinks=False)
+        entry = self.run_tool(
+            lambda: os.utime(link, ns=(NEW_NS, NEW_NS),
+                             follow_symlinks=False))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(link.lstat().st_mtime_ns, OLD_NS)
+        # Touch through the link in target mode (manifest mode
+        # journals the target as its own entry and undoes it):
+        # recorded, named not undoable.
+        entry = self.run_tool(
+            lambda: os.utime(target, ns=(NEW_NS, NEW_NS)),
+            tool="Write", target=link)
+        self.assertTrue(entry["changes"])
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertTrue(any("symlink" in c for c in report.conflicts))
+
+    @unittest.skipUnless(HAS_XATTR, "no os.listxattr")
+    def test_oversize_xattrs_detected_not_undoable(self):
+        f = self.ws / "a.txt"
+        f.write_text("hello\n")
+        try:
+            os.setxattr(f, "user.a", b"x" * 40_000)
+            os.setxattr(f, "user.b", b"y" * 40_000)
+        except OSError:
+            self.skipTest("filesystem rejects large xattrs")
+        os.utime(f, ns=(OLD_NS, OLD_NS))
+        entry = self.run_tool(lambda: os.removexattr(f, "user.a"))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertTrue(any("xattrs" in c for c in report.conflicts))
+
+
+class GuardMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ws"
+        self.root.mkdir()
+        (self.root / "app.py").write_text("x = 1\n")
+        set_meta(self.root / "app.py")
+        self.guard = Guard(self.root)
+        register_builtins(self.guard)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_write_rollback_restores_mtime_and_xattr(self):
+        before = self.guard.state_hash()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            if HAS_XATTR:
+                os.removexattr(self.root / "app.py", "user.tag")
+        report = tx.rollback()
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertTrue(report.hash_match)
+        self.assertEqual(self.guard.state_hash(), before)
+        self.assertEqual((self.root / "app.py").stat().st_mtime_ns,
+                         OLD_NS)
+        if HAS_XATTR:
+            self.assertEqual(
+                os.getxattr(self.root / "app.py", "user.tag"),
+                b"original")
+
+    def test_shell_touch_on_journaled_file_rolled_back(self):
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            tx.call("shell", command="touch -d @1700000000 app.py")
+        report = tx.rollback()
+        # Shell stays non-rollbackable as a tool; the journaled
+        # file's meta still rolls back and the hash verifies.
+        self.assertEqual(report.conflicts, [])
+        self.assertTrue(report.hash_match)
+        self.assertEqual((self.root / "app.py").stat().st_mtime_ns,
+                         OLD_NS)
+
+    def test_untouched_xattr_strip_is_concurrent_conflict(self):
+        if not HAS_XATTR:
+            self.skipTest("no os.listxattr")
+        (self.root / "other.txt").write_text("other\n")
+        os.setxattr(self.root / "other.txt", "user.tag", b"keep")
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            os.removexattr(self.root / "other.txt", "user.tag")
+        report = tx.rollback()
+        self.assertFalse(report.clean)
+        self.assertTrue(any("other.txt" in c
+                            for c in report.conflicts))
+        # Preserved, not silently restored: it was never journaled.
+        with self.assertRaises(OSError):
+            os.getxattr(self.root / "other.txt", "user.tag")
+
+    def test_human_touch_after_tx_meta_restored_no_conflict(self):
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+        os.utime(self.root / "app.py", ns=(NEW_NS, NEW_NS))
+        report = tx.rollback()
+        self.assertEqual(report.conflicts, [])
+        self.assertTrue(report.hash_match)
+        self.assertEqual((self.root / "app.py").stat().st_mtime_ns,
+                         OLD_NS)
+
+
+@unittest.skipUnless(shutil.which("git"), "git not installed")
+class GitMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "ws"
+        self.root.mkdir()
+        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1",
+                   HOME=str(self.root))
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"],
+                       check=True, env=env, capture_output=True)
+        (self.root / "tracked.txt").write_text("original\n")
+        set_meta(self.root / "tracked.txt")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_snapshot_matches_and_restore_meta(self):
+        journal = GitJournal(self.root)
+        f = self.root / "tracked.txt"
+        snap = journal.snapshot(f)
+        self.assertTrue(journal.matches(f, snap))
+        os.utime(f, ns=(NEW_NS, NEW_NS))
+        if HAS_XATTR:
+            os.removexattr(f, "user.tag")
+        # Bytes-only match still holds; exact match does not.
+        self.assertTrue(journal.matches(f, snap, include_mode=False))
+        self.assertFalse(journal.matches(f, snap))
+        journal.restore(f, snap)
+        self.assertTrue(journal.matches(f, snap))
+        self.assertEqual(f.stat().st_mtime_ns, OLD_NS)
+        if HAS_XATTR:
+            self.assertEqual(os.getxattr(f, "user.tag"), b"original")
+
+    def test_guard_git_rollback_restores_meta_hash_match(self):
+        guard = Guard(self.root, file_journal="git")
+        register_builtins(guard)
+        before = guard.state_hash()
+        with guard.transaction() as tx:
+            tx.call("fs_write", path="tracked.txt",
+                    content="agent edit\n")
+            if HAS_XATTR:
+                os.removexattr(self.root / "tracked.txt", "user.tag")
+        report = tx.rollback()
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertTrue(report.hash_match)
+        self.assertEqual(guard.state_hash(), before)
+        self.assertEqual(
+            (self.root / "tracked.txt").stat().st_mtime_ns, OLD_NS)
+
+
+if __name__ == "__main__":
+    unittest.main()

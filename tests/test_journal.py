@@ -79,7 +79,11 @@ class TestJournal(JournalCase):
 
     def test_no_change_records_empty_entry_and_last_skips_it(self):
         real = self.edit("a.py", "1\n", "2\n")
-        noop = self.edit("a.py", "2\n", "2\n")
+        # A true no-op: pre/post with no write between. (Rewriting
+        # identical bytes is a change now: mtime moves.)
+        p = self.payload("Write", {"file_path": str(self.ws / "a.py")})
+        self.journal.record_pre(p)
+        noop = self.journal.record_post(p)
         self.assertEqual(noop["changes"], [])
         report = self.journal.undo("last")
         self.assertEqual(report.entry_id, real["id"])
