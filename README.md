@@ -44,12 +44,13 @@ The enforcement code path is the real one. Reproduce with
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored |
+| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 123, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
+| Unit tests | 133, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Install
 
@@ -95,9 +96,9 @@ except Blocked as exc:
     print(exc.rules, exc.diff)  # ['code_freeze'] + the dry-run diff
 ```
 
-For a real database, swap the mock for the SQLite adapter. The tool
-names, firewall rules, diffs, and rollback semantics are identical;
-only the storage is real:
+For a real database, swap the mock for the SQLite or Postgres
+adapter. The tool names, firewall rules, diffs, and rollback
+semantics are identical; only the storage is real:
 
 ```python
 from txguard import Guard, SQLiteAdapter, register_builtins
@@ -117,6 +118,23 @@ and row-level: only excess rows are deleted and only missing rows are
 inserted, so concurrent human rows survive and untouched rows keep
 their rowids. Inserting into a missing table creates it with inferred
 columns; create your own schema for anything serious.
+
+Postgres is the same shape, bring your own driver (txguard stays
+stdlib-only; the adapter speaks DB-API 2.0):
+
+```python
+import psycopg
+from txguard import Guard, PostgresAdapter, register_builtins
+
+guard = Guard("./workspace", db=PostgresAdapter(psycopg.connect(dsn)))
+# or PostgresAdapter(dsn) with psycopg/psycopg2 installed
+register_builtins(guard)
+```
+
+One schema per adapter (`schema="public"` by default). The adapter
+commits after every mutation so concurrent human writes are visible
+at rollback time, and a failed statement rolls back instead of
+poisoning the connection with an aborted transaction.
 
 Wrap your own tools the same way. Flags carry the semantics:
 
@@ -258,7 +276,9 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   and enforces before forwarding, but it cannot undo that server's
   effects.
   They never touch the network. The DB tools run on a real SQLite file
-  via `SQLiteAdapter` (or the in-memory `MockDB` for demos). Swap in
+  via `SQLiteAdapter`, a real Postgres via `PostgresAdapter` (your
+  DB-API driver; tested in CI against postgres:16), or the in-memory
+  `MockDB` for demos. Swap in
   real egress tools with the same flags (`egress=True`,
   `irreversible=True`, `private=True`, `untrusted=True`) to enforce the
   same policy on a live stack.
@@ -268,6 +288,13 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   like any write. A table dropped concurrently by a human after the
   agent touched it stays dropped and is reported as a conflict;
   `rollback(force=True)` is the explicit override.
+- **Postgres drop-undo is row recovery, not schema recovery.** A
+  dropped table is recreated from captured column name/type/length,
+  NOT NULL, defaults, and primary key. Indexes, foreign keys, check
+  constraints, triggers, row security, and grants are not restored,
+  and a `nextval(...)` default whose sequence died with the table
+  will fail to recreate. Sequences are not rewound, and re-inserting
+  a deleted row with an explicit id does not advance its sequence.
 - **Secret detection has hard limits.** Known encodings of known
   shapes and of secret values seen in tool results are blocked, but
   encryption, a secret chunked across separate calls, nesting deeper
@@ -299,8 +326,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   with real credentials is still a shell. Prefer narrow tools, or
   freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
-  measured demo. The remaining adapter (Postgres) is
-  the roadmap below.
+  measured demo.
 
 ## Why not a sandbox, observability, or approval prompts?
 
@@ -313,11 +339,12 @@ in seconds for the irreversible few, and undo for everything else.
 
 ## Roadmap
 
-- Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
-- Git-backed file journal shipped in 0.10.0; approval callback in 0.9.0; audit log export in 0.8.0
+- Postgres adapter shipped in 0.11.0 (SQLite in 0.3.0); git-backed
+  file journal in 0.10.0; approval callback in 0.9.0; audit log
+  export in 0.8.0
 
-Starter issues are open for each of these. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to propose the next
+adapter; adapters land only when they can be tested end to end.
 
 ## Maintenance and support
 

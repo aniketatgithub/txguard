@@ -26,9 +26,10 @@ from .audit import summarize_audit
 from .git_journal import GitJournal, GitSnapshot
 from .journal import Journal, UndoReport, hooks_config
 from .mcp_proxy import McpProxy
+from .postgres_adapter import PostgresAdapter, PostgresDB
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 __all__ = [
     "ApprovalRequest",
@@ -43,6 +44,8 @@ __all__ = [
     "McpProxy",
     "MockDB",
     "Policy",
+    "PostgresAdapter",
+    "PostgresDB",
     "SQLiteAdapter",
     "SQLiteDB",
     "RollbackReport",

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.11.0 - 2026-12-17
+
+Postgres adapter, the last roadmap item. Same snapshot + compensating
+row-level restore semantics as SQLite, on a real Postgres, without
+giving up stdlib-only: the adapter speaks DB-API 2.0 and takes your
+driver's connection (psycopg 3 or psycopg2), or a DSN string resolved
+lazily through whichever driver is installed.
+
+- `PostgresAdapter(conn_or_dsn, schema="public")`: identifiers must
+  match `[A-Za-z_][A-Za-z0-9_]*`, values always bound `%s` parameters.
+  Commits after every mutation so concurrent human writes are visible
+  at rollback; a failed statement rolls back instead of leaving an
+  aborted transaction poisoning later calls.
+- Drop-undo recreates the table from captured column name/type/
+  length/precision, NOT NULL, defaults, and primary key, then
+  restores rows. Honest limits in README/module doc: indexes, FKs,
+  check constraints, triggers, RLS, and grants are not restored;
+  sequences are not rewound.
+- Tested two ways: 8 shim tests (sqlite-backed DB-API double answering
+  information_schema from PRAGMA data) run everywhere, and 2 live
+  tests run in CI against a postgres:16 service container
+  (`TXGUARD_TEST_PG_DSN`), covering insert + delete + drop rollback
+  hash-identical and concurrent-human-row preservation on a real
+  server.
+- 133 unit tests (10 new; 2 live Postgres tests skip without a DSN).
+
 ## 0.10.0 - 2026-12-17
 
 Git-backed file journal for large workspaces (issue #3). In-memory
