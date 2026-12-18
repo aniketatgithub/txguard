@@ -9,10 +9,11 @@ tools/call it receives to a marker file, and tests assert on it.
 import base64
 import json
 import os
-import select
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -79,6 +80,13 @@ class ProxySession:
             stderr=subprocess.PIPE, text=True, bufsize=1, env=env,
             cwd=str(self.tmp))
         self.next_id = 0
+        # Reader thread + queue instead of select(): select only works
+        # on sockets on Windows, not pipes.
+        self._lines = queue.Queue()
+        def _reader():
+            for line in self.proc.stdout:
+                self._lines.put(line)
+        threading.Thread(target=_reader, daemon=True).start()
 
     def rpc(self, method, params=None):
         self.next_id += 1
@@ -87,10 +95,11 @@ class ProxySession:
             msg["params"] = params
         self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
-        ready, _, _ = select.select([self.proc.stdout], [], [], 10)
-        if not ready:
+        try:
+            line = self._lines.get(timeout=10)
+        except queue.Empty:
             raise AssertionError(f"no response to {method}")
-        return json.loads(self.proc.stdout.readline())
+        return json.loads(line)
 
     def call(self, name, arguments=None):
         return self.rpc("tools/call",

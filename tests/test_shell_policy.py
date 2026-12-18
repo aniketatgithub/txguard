@@ -142,7 +142,8 @@ class TestShellPolicyCorpus(unittest.TestCase):
                           ctx.exception.rules)
             # A mention is not a command: allowed, and it runs.
             out = guard.call("shell", command="echo 'rm -rf / is dangerous'")
-            self.assertEqual(out, "rm -rf / is dangerous")
+            # cmd.exe echo keeps the quotes; POSIX sh strips them.
+            self.assertIn("rm -rf / is dangerous", out)
 
 
 if __name__ == "__main__":
