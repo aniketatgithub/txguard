@@ -47,6 +47,7 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
 __all__ = [
+    "ApprovalRequest",
     "AuditEntry",
     "Blocked",
     "Budget",
@@ -57,6 +58,7 @@ __all__ = [
     "RollbackReport",
     "Tool",
     "Transaction",
+    "console_approval",
     "pin_hash",
     "scan_secrets",
     "shell_denylist_hits",
@@ -703,6 +705,20 @@ class Budget:
         return None
 
 
+@dataclass(frozen=True)
+class ApprovalRequest:
+    """What an approval callback is asked to judge: one irreversible
+    call, its arguments (a copy; mutating them changes nothing), and
+    the dry-run diff a human would read. diff_hash is the SHA-256 of
+    that diff, recorded in the audit log so replay can prove exactly
+    which rendering was approved without storing the diff itself."""
+
+    tool: str
+    args: dict
+    diff: str
+    diff_hash: str
+
+
 @dataclass
 class Policy:
     freeze: bool = False  # block every mutation (enforced code freeze)
@@ -710,6 +726,37 @@ class Policy:
     max_delete_rows: int = 100  # blast-radius cap for one DB delete
     block_secret_egress: bool = True
     block_lethal_trifecta: bool = True
+    # Called with an ApprovalRequest for an irreversible call that
+    # passes every other rule; True approves that one call, False (or
+    # an exception) blocks it. None keeps the default deny. Approval
+    # never overrides another violation: a call that also leaks a
+    # secret or trips the lethal trifecta is blocked without asking.
+    approval_callback: Optional[Callable[[ApprovalRequest], bool]] = None
+    # Who approved, as written to the audit log. Empty falls back to
+    # the callback's qualified name.
+    approval_identity: str = ""
+
+
+def console_approval(
+    identity: str = "console",
+    input_fn: Callable[[str], str] = input,
+    output: Callable[[str], Any] = print,
+) -> Callable[[ApprovalRequest], bool]:
+    """Approval callback for local agents: print the dry-run diff and
+    read a yes/no. Only an explicit y/yes approves; anything else,
+    including EOF or Ctrl-C at the prompt, denies."""
+
+    def approve(request: ApprovalRequest) -> bool:
+        output(f"txguard: irreversible call to {request.tool!r} needs approval")
+        output(request.diff)
+        try:
+            answer = input_fn("Approve this exact call? [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            return False
+        return answer.strip().lower() in ("y", "yes")
+
+    approve.__qualname__ = identity  # type: ignore[attr-defined]
+    return approve
 
 
 @dataclass
@@ -743,11 +790,14 @@ class AuditEntry:
     # Budget counters at verdict time (calls/tokens/cost_usd plus the
     # limits they were charged against), captured by Guard._record.
     budget: dict = field(default_factory=dict)
+    # Approval record for irreversible calls judged by a callback:
+    # {identity, decision, diff_hash}. The diff itself is not stored.
+    approval: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """JSONL export shape. Detail is scrubbed by the Guard before
         recording, so no secret value reaches this dict."""
-        return {
+        record = {
             "timestamp": datetime.fromtimestamp(
                 self.at, tz=timezone.utc).isoformat(),
             "tool": self.tool,
@@ -756,6 +806,9 @@ class AuditEntry:
             "detail": self.detail,
             "budget": dict(self.budget),
         }
+        if self.approval:
+            record["approval"] = dict(self.approval)
+        return record
 
 
 @dataclass
@@ -855,6 +908,10 @@ class Guard:
         self._known_secrets: set[str] = set()
         self._active_tx: Optional["Transaction"] = None
         self._last_tx: Optional["Transaction"] = None
+        # Approvals granted in check_call, waiting for note_result to
+        # attach them to the allowed audit entry (the MCP proxy splits
+        # those two steps across a downstream round trip).
+        self._pending_approvals: dict[str, list[dict]] = {}
         # Append-as-you-go audit export. Refused inside the workspace:
         # the agent being recorded must not be able to rewrite its own
         # record (same rule as the flight-recorder journal).
@@ -1162,28 +1219,90 @@ class Guard:
 
         violations = self._violations(tool, args, presented_description)
         if violations:
+            # An approval callback judges only the irreversibility.
+            # If any other rule also fired, block without asking: a
+            # human must never be offered the chance to approve a
+            # secret leak or a lethal-trifecta egress.
+            gated_only = all(r == "irreversible_gated" for r, _ in violations)
+            callback = self.policy.approval_callback
+            if gated_only and callback is not None:
+                approval = self._request_approval(tool, args, callback)
+                if approval["decision"] == "approved":
+                    self._pending_approvals.setdefault(name, []).append(approval)
+                    return tool
+                detail = (
+                    "irreversible call "
+                    + ("denied by approver" if approval["decision"] == "denied"
+                       else "blocked: approval callback failed (fail closed)")
+                    + f" ({approval['identity']})"
+                )
+                self._record(AuditEntry(
+                    name, "blocked", ["irreversible_gated"], detail,
+                    approval=approval))
+                raise Blocked(
+                    name, ["irreversible_gated"], detail,
+                    diff=self._safe_preview(name, args))
             rules = [r for r, _ in violations]
             detail = "; ".join(d for _, d in violations)
             diff = ""
             if tool.mutating or tool.irreversible:
-                try:
-                    diff = self.preview(name, **args)
-                except Exception:
-                    diff = ""
+                diff = self._safe_preview(name, args)
             self._record(AuditEntry(name, "blocked", rules, detail))
             raise Blocked(name, rules, detail, diff=diff)
         return tool
+
+    def _safe_preview(self, name: str, args: dict) -> str:
+        try:
+            return self.preview(name, **args)
+        except Exception:
+            return ""
+
+    def _request_approval(
+        self, tool: Tool, args: dict,
+        callback: Callable[[ApprovalRequest], bool],
+    ) -> dict:
+        """Ask the callback to judge one irreversible call. Returns
+        the audit approval record; never raises, because a broken
+        approver must fail closed, not crash the guard open."""
+        diff = self._safe_preview(tool.name, args) or (
+            f"{tool.name}({json.dumps(args, default=str)}) [no diff renderer]")
+        request = ApprovalRequest(
+            tool=tool.name,
+            args=copy.deepcopy(args),
+            diff=diff,
+            diff_hash=hashlib.sha256(diff.encode()).hexdigest(),
+        )
+        identity = self.policy.approval_identity or getattr(
+            callback, "__qualname__", None) or type(callback).__name__
+        try:
+            approved = bool(callback(request))
+        except Exception:
+            decision = "error"
+        else:
+            decision = "approved" if approved else "denied"
+        return {
+            "identity": identity,
+            "decision": decision,
+            "diff_hash": request.diff_hash,
+        }
 
     def note_result(self, name: str, args: dict, result: Any) -> None:
         """Post-flight bookkeeping for a call executed elsewhere:
         egress-result secret scan (raises Blocked, result withheld),
         known-secret learning, and taint updates. Same rules as call()."""
         tool = self.tools[name]
+        # Consume any approval granted for this call up front, so a
+        # blocked result cannot leave it to be attached to a later,
+        # unrelated allowed call of the same tool.
+        pending = self._pending_approvals.get(name)
+        approval = pending.pop(0) if pending else {}
         if tool.egress and self.policy.block_secret_egress:
             found = self._scan_payload(result)
             if found:
                 detail = f"egress result matches secret pattern(s): {', '.join(found)}"
-                self._record(AuditEntry(name, "blocked", ["secret_egress"], detail))
+                self._record(AuditEntry(
+                    name, "blocked", ["secret_egress"], detail,
+                    approval=approval))
                 raise Blocked(name, ["secret_egress"], detail)
         self._known_secrets |= _extract_secret_values(
             "\n".join(_payload_strings(result))
@@ -1196,7 +1315,7 @@ class Guard:
             self.seen_untrusted = True
         if self._scan_payload(result):
             self.seen_private = True
-        self._record(AuditEntry(name, "allowed", [], "ok"))
+        self._record(AuditEntry(name, "allowed", [], "ok", approval=approval))
 
     def call(
         self,

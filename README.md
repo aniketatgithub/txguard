@@ -48,7 +48,7 @@ The enforcement code path is the real one. Reproduce with
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
-| Unit tests | 109, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
+| Unit tests | 116, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
 
 ## Install
 
@@ -213,6 +213,15 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
    deletes and drops render row counts; email renders recipient and
    subject. Blocked verdicts carry the diff, so a human sees exactly
    what was stopped.
+   Irreversible tools can be judged per call instead of by a blanket
+   boolean: `Policy(approval_callback=...)` receives the tool, a copy
+   of the arguments, and that diff, and returns yes or no for that one
+   call (`console_approval()` prints the diff and reads a yes/no for
+   local agents). The audit log records who approved and the SHA-256
+   of the exact diff shown, never the diff itself. Deny, an exception,
+   or EOF at the prompt all fail closed, and the callback is never
+   asked when another rule already blocked the call: nobody gets
+   offered the chance to approve a secret leak.
 3. **Snapshot + compensating rollback.** Inside a transaction, the
    prior state of every touched file and DB table is journaled on first
    touch, and the after-image of each call is captured. `rollback()`
@@ -298,8 +307,7 @@ in seconds for the irreversible few, and undo for everything else.
 
 - Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
 - Git-backed file journal for large workspaces (hook journal shipped in 0.4.0)
-- Approval callback for irreversible tools (diff in, yes/no out)
-- Audit log export (JSONL) for incident replay (journal is JSONL since 0.4.0; export tooling still open)
+- Approval callback shipped in 0.9.0; audit log export shipped in 0.8.0
 
 Starter issues are open for each of these. See
 [CONTRIBUTING.md](CONTRIBUTING.md).

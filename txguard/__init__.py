@@ -5,6 +5,7 @@ per-task budget kill-switch. Stdlib only.
 """
 
 from .core import (
+    ApprovalRequest,
     AuditEntry,
     Blocked,
     Budget,
@@ -15,6 +16,7 @@ from .core import (
     RollbackReport,
     Tool,
     Transaction,
+    console_approval,
     pin_hash,
     register_builtins,
     scan_secrets,
@@ -25,9 +27,10 @@ from .journal import Journal, UndoReport, hooks_config
 from .mcp_proxy import McpProxy
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 __all__ = [
+    "ApprovalRequest",
     "AuditEntry",
     "Blocked",
     "Budget",
@@ -46,6 +49,7 @@ __all__ = [
     "__version__",
     "pin_hash",
     "register_builtins",
+    "console_approval",
     "hooks_config",
     "scan_secrets",
     "shell_denylist_hits",

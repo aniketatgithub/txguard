@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.0 - 2026-12-17
+
+Approval callback for irreversible tools (issue #4). A boolean was
+the wrong shape for "send this email": the decision needs the diff.
+
+- `Policy(approval_callback=...)` is called with an
+  `ApprovalRequest` (tool, a copy of the arguments, the dry-run diff,
+  and the diff's SHA-256) for an irreversible call that passes every
+  other rule. True approves that one call; False blocks it with rule
+  `irreversible_gated`. Default stays deny.
+- Approval never overrides another violation. If secret egress, the
+  lethal trifecta, a freeze, or any other rule also fired, the call
+  blocks without asking, so a human is never offered the chance to
+  approve a leak. Callback exceptions fail closed.
+- Audit entries record the approval: identity
+  (`Policy(approval_identity=...)`, else the callback's name),
+  decision (approved/denied/error), and diff hash. The diff itself
+  is not stored. Exported JSONL carries the same record.
+- `console_approval()` helper for local agents: prints the diff,
+  reads a yes/no, only an explicit y/yes approves; EOF denies.
+- 116 unit tests (7 new).
+
 ## 0.8.0 - 2026-12-17
 
 Audit log export for incident replay (issue #5). The verdict trail
