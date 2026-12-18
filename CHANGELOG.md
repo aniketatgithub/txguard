@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.15 - 2026-12-18
+
+Secret-egress scan encoding coverage. Reproduced as allowed before:
+a secret with zero-width characters inserted between its characters,
+written in fullwidth Unicode lookalikes, ROT13'd, base32-encoded,
+written as `\uXXXX` escapes, or as HTML entities passed the egress
+scan in both shape and known-value form. The decoder now also yields
+NFKC-folded text with format characters dropped, ROT13 (only when a
+ROT13'd secret prefix is present, so benign `fx-` ids, whose ROT13 is
+an `sk-` shape, stay allowed), base32 token decodings, `\u`/`\U`
+escape decodings, and HTML-entity decodings; known values are also
+matched under ROT13 directly. Benign controls verified clean:
+ordinary base32 text, HTML entities in prose, accented text, `fx-`
+ids.
+
+- 255 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.14 - 2026-12-18
 
 Shell denylist command-position and overwrite coverage. Grouping

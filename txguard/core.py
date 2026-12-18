@@ -18,8 +18,10 @@ Model:
     agent's after-image: a concurrent human edit is preserved and
     reported as a conflict instead of being silently clobbered.
   - Egress payloads are scanned for secret shapes and for concrete
-    secret values seen in earlier tool results, under base64, hex,
-    URL-encoding, reversal, separator splitting, and case folding.
+    secret values seen in earlier tool results, under base64, base32,
+    hex, URL-encoding, reversal, separator splitting, case folding,
+    ROT13, HTML entities, \\u escapes, and Unicode lookalikes
+    (fullwidth forms, zero-width insertions).
   - preview() renders a dry-run diff of a mutation without applying it.
   - A per-task Budget is a hard kill-switch: calls, estimated tokens,
     and cost. Exceeding any limit blocks the call before it runs.
@@ -34,6 +36,7 @@ import binascii
 import copy
 import difflib
 import hashlib
+import html
 import json
 import os
 import re
@@ -41,6 +44,7 @@ import shlex
 import stat
 import subprocess
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,6 +140,22 @@ _B64_CANDIDATE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}|[A-Za-z0-9_-]{16,}={0,2}"
 _HEX_CANDIDATE = re.compile(r"[0-9a-fA-F]{32,}")
 _HEX_BYTE_RUN = re.compile(r"(?:\b[0-9a-fA-F]{2}[\s:,\-]){15,}[0-9a-fA-F]{2}\b")
 _HEX_ESCAPE_RUN = re.compile(r"(?:\\x[0-9a-fA-F]{2}){8,}")
+_B32_CANDIDATE = re.compile(r"[A-Za-z2-7]{16,}={0,6}")
+_UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})")
+# ROT13 is only decoded when a ROT13'd secret prefix is present
+# (fx- = sk-, nxvn = akia, tuc_ = ghp_, ornere = bearer, ortva = begin,
+# kbk = xox, rlw = eyj): decoding every payload would flag benign
+# fx- prefixed ids, whose ROT13 is exactly an sk- shape, so the fx-
+# hint also requires a key-length mixed-case body (the
+# whitespace-stripped form of a benign fx- id otherwise matches).
+_ROT13_HINT = re.compile(
+    r"\bfx-(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[a-z])[A-Za-z0-9_-]{24,}\b|(?i:\bnxvn[0-9a-z]{16}\b|\btu[cbhfe]_|"
+    r"\bornere\s|-----ortva|\bkbk[oncfe]-|\brlw[a-z0-9_-]{10,}\.)"
+)
+_ROT13 = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "NOPQRSTUVWXYZABCDEFGHIJKLMnopqrstuvwxyzabcdefghijklm",
+)
 _TOKEN = re.compile(r"[^\s\"'`,;()\[\]{}<>]+")
 _SEPARATORS = re.compile(r"[\s\-_./\\|:;,'\"]+")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")
@@ -192,6 +212,8 @@ def _known_secret_hits(
             continue
         if secret.lower() in lowered:
             found.setdefault("known_secret:case_variant", None)
+        if secret.translate(_ROT13) in text:
+            found.setdefault("known_secret:rot13", None)
         if secret[::-1] in text:
             found.setdefault("known_secret:reversed", None)
         b64 = base64.b64encode(raw).decode("ascii")
@@ -230,6 +252,25 @@ def _decoded_candidates(text: str) -> list[str]:
 
     if "%" in text or "+" in text:
         add(unquote_plus(text))
+    # Unicode lookalikes: NFKC folds fullwidth and compatibility forms
+    # back to ASCII, and dropping format characters (zero-width space /
+    # joiner, soft hyphen, bidi controls) undoes invisible insertions
+    # between a secret's characters.
+    folded = "".join(
+        ch for ch in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(ch) != "Cf"
+    )
+    if folded != text:
+        add(folded)
+    if _ROT13_HINT.search(text):
+        add(text.translate(_ROT13))
+    if "&" in text:
+        add(html.unescape(text))
+    if "\\u" in text or "\\U" in text:
+        def _unescape(match: re.Match) -> str:
+            code = int(match.group(1) or match.group(2), 16)
+            return chr(code) if code <= 0x10FFFF and not 0xD800 <= code <= 0xDFFF else match.group(0)
+        add(_UNICODE_ESCAPE.sub(_unescape, text))
     no_space = re.sub(r"\s+", "", text)
     if no_space != text:
         add(no_space)
@@ -262,6 +303,19 @@ def _decoded_candidates(text: str) -> list[str]:
                 continue
             if len(out) >= _MAX_CANDIDATES:
                 break
+    for match in _B32_CANDIDATE.finditer(no_space):
+        token = match.group(0).rstrip("=")
+        # Valid unpadded base32 lengths mod 8; anything else is an
+        # ordinary word that happens to use the alphabet.
+        if len(token) % 8 not in (0, 2, 4, 5, 7) or len(token) > 100_000:
+            continue
+        padded = token.upper() + "=" * (-len(token) % 8)
+        try:
+            add(base64.b32decode(padded).decode("utf-8"))
+        except (binascii.Error, ValueError, UnicodeDecodeError):
+            continue
+        if len(out) >= _MAX_CANDIDATES:
+            break
     for match in _HEX_BYTE_RUN.finditer(text):
         try:
             add(bytes.fromhex(_NON_ALNUM.sub("", match.group(0))).decode("utf-8"))
@@ -312,9 +366,11 @@ def scan_secrets(
 
     Beyond plain pattern matches, payloads are checked under the common
     encodings an agent might use to slip a secret past a shape scan:
-    base64 (standard and URL-safe, padded or not), hex (plain, byte
-    separated, and \\x escapes), URL-encoding, reversal, separator
-    splitting, and case folding. Decoding is recursive up to two layers.
+    base64 (standard and URL-safe, padded or not), base32, hex (plain,
+    byte separated, and \\x escapes), URL-encoding, reversal, separator
+    splitting, case folding, ROT13, HTML entities, \\u escapes, and
+    Unicode lookalikes (fullwidth forms, zero-width insertions).
+    Decoding is recursive up to two layers.
     When known_secrets carries concrete values seen earlier (for example
     read from a private file), those exact values are also matched under
     every encoding above, which catches secrets with no recognisable

