@@ -24,7 +24,13 @@ lazily through whichever driver is installed.
   (`TXGUARD_TEST_PG_DSN`), covering insert + delete + drop rollback
   hash-identical and concurrent-human-row preservation on a real
   server.
-- 133 unit tests (10 new; 2 live Postgres tests skip without a DSN).
+- Fix: git journal snapshots now hash with `--no-filters`. Without
+  it, `core.autocrlf=true` (Windows Git default) made hash-object
+  snapshot a CRLF file as its LF normalization, so rollback restored
+  different bytes and the Windows CI jobs failed. Exact bytes are
+  now journaled on every platform; dedupe against a committed blob
+  applies when the committed bytes match the working tree exactly.
+- 134 unit tests (11 new; 2 live Postgres tests skip without a DSN).
 
 ## 0.10.0 - 2026-12-17
 

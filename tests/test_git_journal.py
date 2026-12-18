@@ -121,6 +121,22 @@ class GitJournalTests(unittest.TestCase):
         self.assertTrue(report.hash_match, report.conflicts)
         self.assertEqual((fresh / "a.txt").read_text(), "one\n")
 
+    def test_snapshot_exact_bytes_under_autocrlf(self):
+        # Regression: hash-object without --no-filters applies the
+        # clean filter, so under core.autocrlf=true (Windows Git
+        # default) a CRLF file snapshotted as LF and rollback
+        # restored different bytes than the original.
+        git(self.root, "config", "core.autocrlf", "true")
+        crlf = self.root / "crlf.txt"
+        crlf.write_bytes(b"line one\r\nline two\r\n")
+        journal = GitJournal(self.root)
+        snap = journal.snapshot(crlf)
+        self.assertEqual(journal.read(snap), b"line one\r\nline two\r\n")
+        self.assertTrue(journal.matches(crlf, snap))
+        crlf.write_bytes(b"agent\r\n")
+        journal.restore(crlf, snap)
+        self.assertEqual(crlf.read_bytes(), b"line one\r\nline two\r\n")
+
     def test_non_repo_and_unknown_backend_rejected(self):
         plain = Path(self.tmp.name) / "plain"
         plain.mkdir()

@@ -6,10 +6,17 @@ the same bytes may already live in the repository's object store.
 
 This backend stores snapshots as git blob objects instead:
 
-- ``snapshot(path)`` runs ``git hash-object -w`` on the file. Git
-  deduplicates by content, so snapshotting a 50 MB file that is
-  already committed costs one hash, not 50 MB of RAM. Untracked
-  files work the same way; a missing file snapshots as ``None``.
+- ``snapshot(path)`` runs ``git hash-object -w --no-filters`` on the
+  file. ``--no-filters`` is load-bearing: without it, hash-object
+  applies the repo's clean filter, so under ``core.autocrlf=true``
+  (the Windows Git default) a CRLF file would snapshot as its LF
+  normalization and rollback would restore different bytes than the
+  agent started from. Git deduplicates by content, so snapshotting
+  a 50 MB file whose exact bytes are already committed costs one
+  hash, not 50 MB of RAM; in an autocrlf repo the committed LF blob
+  and the CRLF working-tree bytes are different blobs, so that
+  dedupe does not apply there. Untracked files work the same way;
+  a missing file snapshots as ``None``.
 - Nothing user-visible moves. No stash entry, no index write, no
   HEAD or reflog change: blob objects are unreachable until rollback
   reads them back with ``git cat-file``. History is never rewritten
@@ -100,7 +107,7 @@ class GitJournal:
         """Store the file's current bytes as a blob; None if absent."""
         if not path.is_file():
             return GitSnapshot(oid=None)
-        oid = self._git("hash-object", "-w", "--", str(path)).stdout.decode().strip()
+        oid = self._git("hash-object", "-w", "--no-filters", "--", str(path)).stdout.decode().strip()
         executable = bool(path.stat().st_mode & stat.S_IXUSR)
         return GitSnapshot(oid=oid, executable=executable)
 
@@ -108,7 +115,7 @@ class GitJournal:
         """Blob id the file's current bytes would have, writing nothing."""
         if not path.is_file():
             return None
-        return self._git("hash-object", "--", str(path)).stdout.decode().strip()
+        return self._git("hash-object", "--no-filters", "--", str(path)).stdout.decode().strip()
 
     def read(self, snapshot: GitSnapshot) -> Optional[bytes]:
         if snapshot.oid is None:
