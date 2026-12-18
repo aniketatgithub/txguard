@@ -48,7 +48,8 @@ The enforcement code path is the real one. Reproduce with
 | MCP proxy (rug pull, new tool, encoded secret egress, trifecta, freeze) | blocked before forwarding, downstream never sees the call |
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line; journal tree 0700/0600 on POSIX |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
-| Unit tests | 116, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
+| Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
+| Unit tests | 123, CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13) |
 
 ## Install
 
@@ -234,6 +235,13 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
    at row level, undoing the agent's row changes while preserving
    concurrent rows. Custom tools register a compensating action; tools
    without one are reported as non-rollbackable, never silently skipped.
+   For large workspaces, `Guard(root, file_journal="git")` stores file
+   snapshots as git blob objects instead of in-memory bytes: committed
+   content deduplicates to zero extra storage, untracked files work the
+   same, and HEAD, the index, and history are never touched (snapshot
+   blobs stay unreachable until `git gc`). Conflict semantics and hash
+   verification are identical; the executable bit is restored, other
+   permission bits are not journaled.
 4. **Per-task budget kill-switch.** Tool calls, estimated tokens, and
    cost, each a hard stop checked before the call runs. Blocked
    attempts count against the budget, so a looping agent burns out
@@ -291,7 +299,7 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
   with real credentials is still a shell. Prefer narrow tools, or
   freeze.
 - This is a spike: one enforcement core, built-in tools, tests, and a
-  measured demo. Remaining adapters (Postgres, git journal) are
+  measured demo. The remaining adapter (Postgres) is
   the roadmap below.
 
 ## Why not a sandbox, observability, or approval prompts?
@@ -306,8 +314,7 @@ in seconds for the irreversible few, and undo for everything else.
 ## Roadmap
 
 - Postgres adapter (row snapshot + compensating restore; SQLite shipped in 0.3.0)
-- Git-backed file journal for large workspaces (hook journal shipped in 0.4.0)
-- Approval callback shipped in 0.9.0; audit log export shipped in 0.8.0
+- Git-backed file journal shipped in 0.10.0; approval callback in 0.9.0; audit log export in 0.8.0
 
 Starter issues are open for each of these. See
 [CONTRIBUTING.md](CONTRIBUTING.md).

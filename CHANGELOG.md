@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 - 2026-12-17
+
+Git-backed file journal for large workspaces (issue #3). In-memory
+snapshots hold prior and after bytes for every touched file; in a
+repo, those bytes often already exist in the object store.
+
+- `Guard(root, file_journal="git")` (or a `GitJournal` instance)
+  stores file snapshots as git blob objects via `git hash-object -w`
+  and restores with `git cat-file`. Committed content deduplicates;
+  untracked files snapshot the same way; a missing file snapshots as
+  absent, so created files are removed on rollback.
+- Nothing user-visible moves: no stash entry, no index write, no
+  HEAD or history change. Tests assert HEAD, staged index entries,
+  and `git status` are identical after snapshot + rollback, including
+  on an unborn branch. Snapshot blobs remain unreachable objects
+  until `git gc` prunes them.
+- Rollback conflict semantics are identical to the memory backend:
+  state is compared by blob id against the agent's after-image, a
+  concurrent human edit is preserved and reported, `force=True` is
+  the explicit override, and the result is verified by state hash.
+  The executable bit is journaled and restored; other permission
+  bits are not.
+- `GitJournal.diff()` renders a unified diff from a snapshot to the
+  current file (binary reported as binary). `.git` internals are now
+  excluded from `state_hash()` and concurrent-change manifests, so a
+  repo workspace hashes its files, not git's bookkeeping.
+- 123 unit tests (7 new).
+
 ## 0.9.0 - 2026-12-17
 
 Approval callback for irreversible tools (issue #4). A boolean was

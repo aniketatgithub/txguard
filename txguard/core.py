@@ -46,6 +46,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
+from .git_journal import GitJournal, GitSnapshot
+
 __all__ = [
     "ApprovalRequest",
     "AuditEntry",
@@ -887,9 +889,25 @@ class Guard:
         policy: Optional[Policy] = None,
         budget: Optional[Budget] = None,
         audit_path: str | Path | None = None,
+        file_journal: str | GitJournal = "memory",
     ):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        # File snapshot backend. "memory" keeps prior/after bytes in
+        # RAM; "git" (or a GitJournal instance) stores them as blob
+        # objects in the workspace repo, deduplicated by content,
+        # without touching HEAD, the index, or the working tree.
+        # Rollback conflict semantics are identical either way.
+        if isinstance(file_journal, GitJournal):
+            self.file_journal: Optional[GitJournal] = file_journal
+        elif file_journal == "git":
+            self.file_journal = GitJournal(self.root)
+        elif file_journal == "memory":
+            self.file_journal = None
+        else:
+            raise ValueError(
+                f"unknown file_journal {file_journal!r}; use 'memory' or 'git'"
+            )
         self.db = db if db is not None else MockDB()
         self.policy = policy or Policy()
         self.budget = budget or Budget()
@@ -1014,6 +1032,16 @@ class Guard:
 
     # ------------------------------------------------ state hashing
 
+    def _workspace_files(self) -> list[Path]:
+        """Regular files under root, excluding any .git directory.
+        Git internals are not workspace state: the git journal writes
+        blob objects there, and hashing them would make a perfect
+        rollback report a hash mismatch."""
+        return [
+            p for p in self.root.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(self.root).parts
+        ]
+
     def state_hash(self) -> str:
         h = hashlib.sha256()
         db_path = getattr(self.db, "path", None)
@@ -1022,7 +1050,7 @@ class Guard:
             base = Path(db_path).resolve()
             excluded = {base, Path(str(base) + "-wal"),
                         Path(str(base) + "-journal"), Path(str(base) + "-shm")}
-        for path in sorted(p for p in self.root.rglob("*") if p.is_file()):
+        for path in sorted(self._workspace_files()):
             if path.resolve() in excluded:
                 continue
             rel = path.relative_to(self.root).as_posix()
@@ -1055,7 +1083,14 @@ class Guard:
         if rel in tx._file_snapshots:
             return
         path = self._resolve(rel)
-        tx._file_snapshots[rel] = path.read_bytes() if path.is_file() else None
+        if self.file_journal is not None:
+            tx._file_snapshots[rel] = (
+                self.file_journal.snapshot(path)
+                if path.is_file() or not path.exists()
+                else _NON_FILE
+            )
+        else:
+            tx._file_snapshots[rel] = path.read_bytes() if path.is_file() else None
 
     def _snapshot_table(self, table: str) -> None:
         tx = self._active_tx
@@ -1073,13 +1108,12 @@ class Guard:
         never written by rollback, so a stat-level fingerprint is enough
         to report that they changed concurrently."""
         files: dict[str, tuple[int, int]] = {}
-        for path in self.root.rglob("*"):
-            if path.is_file():
-                stat = path.stat()
-                files[path.relative_to(self.root).as_posix()] = (
-                    stat.st_size,
-                    stat.st_mtime_ns,
-                )
+        for path in self._workspace_files():
+            stat = path.stat()
+            files[path.relative_to(self.root).as_posix()] = (
+                stat.st_size,
+                stat.st_mtime_ns,
+            )
         tables = {
             name: json.dumps(self.db.get_table(name), sort_keys=True, default=str)
             for name in self.db.table_names()
@@ -1504,7 +1538,13 @@ class Transaction:
             except Blocked:
                 self._file_after[rel] = _NON_FILE
                 continue
-            if path.is_file():
+            if guard.file_journal is not None:
+                self._file_after[rel] = (
+                    guard.file_journal.snapshot(path)
+                    if path.is_file() or not path.exists()
+                    else _NON_FILE
+                )
+            elif path.is_file():
                 self._file_after[rel] = path.read_bytes()
             elif path.exists():
                 self._file_after[rel] = _NON_FILE
@@ -1576,6 +1616,9 @@ class Transaction:
                 "left untouched)"
             )
             return
+        if isinstance(prior, GitSnapshot) or prior is _NON_FILE:
+            self._rollback_file_git(rel, prior, force, restored, conflicts, path)
+            return
         if path.is_file():
             current: Any = path.read_bytes()
         elif path.exists():
@@ -1609,6 +1652,52 @@ class Transaction:
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(prior)
+            restored.append(f"file {rel} (prior bytes restored)")
+
+    def _rollback_file_git(
+        self,
+        rel: str,
+        prior: Any,
+        force: bool,
+        restored: list[str],
+        conflicts: list[str],
+        path: Path,
+    ) -> None:
+        """Git-backend twin of _rollback_file: same conflict rules,
+        state compared by blob id instead of in-memory bytes."""
+        journal = self.guard.file_journal
+        assert journal is not None
+        if prior is _NON_FILE:
+            conflicts.append(
+                f"file {rel} (was a non-file before the transaction; "
+                "left untouched)"
+            )
+            return
+        if journal.matches(path, prior):
+            restored.append(f"file {rel} (already at prior state)")
+            return
+        if path.exists() and not path.is_file():
+            conflicts.append(
+                f"file {rel} (replaced by a non-file; left untouched)"
+            )
+            return
+        after = self._file_after.get(rel)
+        diverged = after is _NON_FILE or (
+            isinstance(after, GitSnapshot) and not journal.matches(path, after)
+        )
+        if diverged:
+            if not force:
+                conflicts.append(
+                    f"file {rel} (concurrent edit preserved; rollback skipped)"
+                )
+                return
+            conflicts.append(
+                f"file {rel} (concurrent edit overwritten by force=True)"
+            )
+        journal.restore(path, prior)
+        if prior.oid is None:
+            restored.append(f"file {rel} (created file removed)")
+        else:
             restored.append(f"file {rel} (prior bytes restored)")
 
     def _rollback_table(
