@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.52 - 2026-12-19
+
+Postgres drop-undo now restores inheritance and partitioning.
+A dropped partition or inheritance child recreated plain kept
+its rows but left its parent: parent queries stopped seeing
+them and inserts into a partitioned parent stopped routing to
+it, while a human attach or detach of an empty partition
+changed no rows and canonical() called the schema identical.
+Parents with their partition bounds, the table's own partition
+key, and its partition children join the captured schema, so a
+concurrent human attach / detach / inherit change is a hash
+mismatch. A dropped child reattaches after its rows and before
+its indexes; a dropped partitioned table is recreated with its
+partition key and its partitions (captured before the drop,
+subpartitions included) reattach before its rows are restored,
+so they route back where they came from.
+
+- 325 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.51 - 2026-12-19
 
 Postgres drop-undo now restores replica identity. It dies with

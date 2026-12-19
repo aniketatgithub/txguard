@@ -74,7 +74,14 @@ Honest limits, wider than SQLite's:
     autovacuum tuning) are captured and replayed first among the
     dependents, before indexes and triggers are recreated; a
     temporary table cannot be recreated that way and reports a
-    hash mismatch instead.
+    hash mismatch instead. Inheritance and partitioning are
+    captured too: a dropped partition or inheritance child is
+    reattached to its parent (bound included), a dropped
+    partitioned table is recreated with its partition key and
+    its partitions reattached before its rows are restored (so
+    they route), and a concurrent human attach / detach /
+    inherit change reports a hash mismatch instead of being
+    silently reversed.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -573,6 +580,95 @@ class PostgresAdapter:
             ):
                 deduped[key] = seq
         sequences = [deduped[key] for key in sorted(deduped)]
+        # Inheritance and partitioning die with the table too. A
+        # partition or inheritance child recreated plain keeps its
+        # rows but leaves its parent: parent queries stop seeing
+        # them, inserts into a partitioned parent stop routing to
+        # it, and a human attach / detach of an empty partition
+        # changed no rows at all, so canonical() called the schema
+        # identical. Parents (with the partition bound deparsed by
+        # pg_get_expr), the table's own partition key, and its
+        # partition children all join the captured schema, so a
+        # concurrent attach / detach / inherit change is a hash
+        # mismatch, never silently reversed. The reattach
+        # statements replay after the rows and before the indexes:
+        # ATTACH validates the restored rows against the bound,
+        # and attaching first lets it adopt (or create) the
+        # partition indexes matching the parent instead of the
+        # captured CREATE INDEX colliding with them.
+        inheritance_rows = self._fetchall(
+            "SELECT pn.nspname, p.relname, t.relispartition, "
+            "pg_get_expr(t.relpartbound, t.oid), "
+            "pg_get_partkeydef(t.oid), t.relkind "
+            "FROM pg_class t "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "LEFT JOIN pg_inherits i ON i.inhrelid = t.oid "
+            "LEFT JOIN pg_class p ON p.oid = i.inhparent "
+            "LEFT JOIN pg_namespace pn ON pn.oid = p.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "ORDER BY pn.nspname, p.relname",
+            (self.schema, table),
+        )
+        partition_child_rows = self._fetchall(
+            "SELECT c.relname FROM pg_inherits i "
+            "JOIN pg_class t ON t.oid = i.inhparent "
+            "JOIN pg_class c ON c.oid = i.inhrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND c.relispartition ORDER BY c.relname",
+            (self.schema, table),
+        )
+        partition_key = None
+        parents = []
+        for (
+            parent_schema,
+            parent_name,
+            is_partition,
+            bound,
+            partkey,
+            relkind,
+        ) in inheritance_rows:
+            if relkind == "p" and partkey:
+                partition_key = partkey
+            if parent_name is None:
+                continue
+            parents.append(
+                {
+                    "schema": parent_schema,
+                    "name": parent_name,
+                    "is_partition": bool(is_partition),
+                    "bound": bound,
+                }
+            )
+        inheritance = {
+            "partition_key": partition_key,
+            "parents": parents,
+            "partitions": [r[0] for r in partition_child_rows],
+        }
+        inheritance_statements: list[str] = []
+        for parent in parents:
+            qualified_parent = (
+                f"{_quote_ident(parent['schema'])}."
+                f"{_quote_ident(parent['name'])}"
+            )
+            if parent["is_partition"]:
+                # The bound is the catalog's own deparsing, never
+                # agent input; still shape-check it before it is
+                # spelled into DDL. One that does not match is
+                # left unreplayed for canonical() to report.
+                bound = parent["bound"]
+                if bound == "DEFAULT" or (
+                    bound and bound.startswith("FOR VALUES")
+                ):
+                    inheritance_statements.append(
+                        f"ALTER TABLE {qualified_parent} "
+                        f"ATTACH PARTITION {self._q(table)} {bound}"
+                    )
+            else:
+                inheritance_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"INHERIT {qualified_parent}"
+                )
         security: list[str] = []
         for name, permissive, roles, cmd, qual, with_check in policy_rows:
             statement = (
@@ -779,6 +875,13 @@ class PostgresAdapter:
             "owner": owner,
             "physical": physical,
             "comment": table_comment,
+            "inheritance": inheritance,
+            # Replayed separately from dependents: a partitioned
+            # parent's partitions must reattach before its rows
+            # are restored (they route), while a dropped child's
+            # own reattach runs after its rows and before its
+            # indexes. See set_table.
+            "inheritance_statements": inheritance_statements,
             "dependents": dependents,
             "columns": [
                 {
@@ -1214,7 +1317,21 @@ class PostgresAdapter:
         if meta["primary_key"]:
             pk = ", ".join(f'"{c}"' for c in meta["primary_key"])
             defs.append(f"PRIMARY KEY ({pk})")
-        self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(defs)})')
+        statement = f'CREATE TABLE {self._q(table)} ({", ".join(defs)})'
+        # A partitioned table recreated plain accepts the restored
+        # rows but routes nothing and its partitions have nowhere
+        # to reattach. The key is pg_catalog's own deparsing,
+        # shape-checked before it is spelled into DDL; one that
+        # does not match recreates plain and canonical() reports
+        # the mismatch.
+        partition_key = (meta.get("inheritance") or {}).get(
+            "partition_key"
+        )
+        if partition_key and re.fullmatch(
+            r"(RANGE|LIST|HASH) \(.+\)", partition_key
+        ):
+            statement += f" PARTITION BY {partition_key}"
+        self._execute(statement)
 
     @_mutation
     def insert_row(self, table: str, row: dict) -> None:
@@ -1276,6 +1393,58 @@ class PostgresAdapter:
         return removed
 
     @_mutation
+    def _capture_partitions(self, meta: dict) -> None:
+        """Capture partition schemas (recursively, for
+        subpartitioned partitions) before a DROP TABLE takes them
+        with their parent. Each _columns_meta call stores the
+        schema in _dropped_schemas for set_table."""
+        for child in (meta.get("inheritance") or {}).get(
+            "partitions", []
+        ):
+            if _IDENT.match(child):
+                child_meta = self._columns_meta(child)
+                if child_meta is not None:
+                    self._capture_partitions(child_meta)
+
+    def _recreate_partitions(
+        self, table: str, meta: dict, queue: list
+    ) -> None:
+        """Recreate and reattach partitions a DROP TABLE destroyed
+        with ``table``, before its rows are restored so they route
+        into the partitions they came from. A partition that
+        still exists (or whose schema was never captured) is left
+        alone; canonical() reports whatever is missing. Each
+        recreated partition's dependents, sequences, and owner are
+        queued for after the parent's rows, like the parent's own
+        dependents."""
+        for child in (meta.get("inheritance") or {}).get(
+            "partitions", []
+        ):
+            if not _IDENT.match(child):
+                continue
+            if self._columns_meta(child) is not None:
+                continue
+            captured = self._dropped_schemas.pop(child, None)
+            if captured is None:
+                continue
+            sequences = captured.get("sequences", [])
+            self._recreate_sequences(sequences)
+            self._recreate_table(child, captured)
+            self._own_sequences(child, sequences)
+            self._recreate_partitions(child, captured, queue)
+            for statement in captured.get(
+                "inheritance_statements", []
+            ):
+                self._try_execute(statement)
+            queue.append(
+                (
+                    child,
+                    captured.get("dependents", []),
+                    sequences,
+                    captured.get("owner"),
+                )
+            )
+
     def drop_table(self, table: str) -> int:
         """Drop a table, capturing its schema for rollback. Returns the
         row count destroyed (0 if the table did not exist)."""
@@ -1285,6 +1454,12 @@ class PostgresAdapter:
             return 0
         n = len(self.get_table(table) or [])
         self._dropped_schemas[table] = meta
+        # Dropping a partitioned table drops its partitions with
+        # it, and rollback only restores the table the agent
+        # touched. Capture each partition's schema now (the call
+        # stores it in _dropped_schemas) so set_table can recreate
+        # and reattach them before the parent's rows route.
+        self._capture_partitions(meta)
         cascade_before = self._cascade_before(table)
         self._execute(f"DROP TABLE {self._q(table)}")
         self._conn.commit()
@@ -1299,6 +1474,8 @@ class PostgresAdapter:
         that actually change."""
         _check_ident(table)
         dependents: list[str] = []
+        inheritance_statements: list[str] = []
+        partition_queue: list = []
         sequences: list[dict] = []
         owner: Optional[str] = None
         meta = self._columns_meta(table)
@@ -1312,6 +1489,16 @@ class PostgresAdapter:
                 self._recreate_sequences(sequences)
                 self._recreate_table(table, captured)
                 self._own_sequences(table, sequences)
+                # Partitions reattach before the rows below: a
+                # partitioned table with no partitions rejects
+                # every restored row, and with them the rows route
+                # back where they came from.
+                self._recreate_partitions(
+                    table, captured, partition_queue
+                )
+                inheritance_statements = captured.get(
+                    "inheritance_statements", []
+                )
                 dependents = captured.get("dependents", [])
             elif rows:
                 self._create_table(table, rows[0])
@@ -1350,8 +1537,28 @@ class PostgresAdapter:
         # rows violate it, a referenced parent is still missing) is
         # left absent for canonical() to report as a hash mismatch,
         # without rolling back the restored rows.
+        # Reattach to the parent before the indexes: ATTACH
+        # validates the restored rows against the bound and adopts
+        # or creates the partition indexes matching the parent, so
+        # the captured CREATE INDEX statements then match instead
+        # of colliding. Only on a recreated table: a table that
+        # was never dropped keeps whatever a human did to its
+        # attachment, and canonical() reports the difference.
+        for statement in inheritance_statements:
+            self._try_execute(statement)
         for statement in dependents:
             self._try_execute(statement)
+        for child, child_dependents, child_sequences, child_owner in (
+            partition_queue
+        ):
+            for statement in child_dependents:
+                self._try_execute(statement)
+            self._advance_sequences(child_sequences, rows)
+            if child_owner:
+                self._try_execute(
+                    f"ALTER TABLE {self._q(child)} "
+                    f"OWNER TO {_quote_ident(child_owner)}"
+                )
         self._advance_sequences(sequences, rows)
         if owner:
             # Hand ownership back last: the dependents above need

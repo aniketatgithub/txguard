@@ -342,6 +342,83 @@ def _parse_table_settings(conn, sql):
     return False
 
 
+def _inheritance_state(conn, table):
+    return conn._inheritance.setdefault(
+        table, {"partition_key": None, "parents": []}
+    )
+
+
+def _parse_inheritance(conn, sql):
+    """Intercept ATTACH / DETACH / INHERIT / NO INHERIT, which
+    sqlite cannot run, keeping parents and bounds in Python state
+    the catalog queries answer from. Returns True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ATTACH PARTITION (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(.+)$",
+        text,
+    )
+    if m:
+        parent, child, bound = m.groups()
+        state = _inheritance_state(conn, child)
+        state["parents"] = [
+            p for p in state["parents"] if p["name"] != parent
+        ] + [
+            {
+                "schema": "public",
+                "name": parent,
+                "is_partition": True,
+                "bound": bound,
+            }
+        ]
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'DETACH PARTITION (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        parent, child = m.groups()
+        state = _inheritance_state(conn, child)
+        state["parents"] = [
+            p for p in state["parents"] if p["name"] != parent
+        ]
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'INHERIT (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        child, parent = m.groups()
+        state = _inheritance_state(conn, child)
+        state["parents"] = [
+            p for p in state["parents"] if p["name"] != parent
+        ] + [
+            {
+                "schema": "public",
+                "name": parent,
+                "is_partition": False,
+                "bound": None,
+            }
+        ]
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'NO INHERIT (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        child, parent = m.groups()
+        state = _inheritance_state(conn, child)
+        state["parents"] = [
+            p for p in state["parents"] if p["name"] != parent
+        ]
+        return True
+    return False
+
+
 def _sequence_state(conn, name):
     return conn._sequences.setdefault(
         name,
@@ -571,6 +648,43 @@ class _ShimCursor:
                     physical["replica_index"],
                 )
             ]
+        elif "pg_get_partkeydef" in sql:
+            state = _inheritance_state(self._conn, params[1])
+            parents = sorted(
+                state["parents"], key=lambda p: (p["schema"], p["name"])
+            )
+            if not parents:
+                self._rows = [
+                    (
+                        None,
+                        None,
+                        False,
+                        None,
+                        state["partition_key"],
+                        "p" if state["partition_key"] else "r",
+                    )
+                ]
+            else:
+                self._rows = [
+                    (
+                        p["schema"],
+                        p["name"],
+                        p["is_partition"],
+                        p["bound"],
+                        state["partition_key"],
+                        "p" if state["partition_key"] else "r",
+                    )
+                    for p in parents
+                ]
+        elif "c.relispartition" in sql:
+            self._rows = [
+                (child,)
+                for child, state in sorted(
+                    self._conn._inheritance.items()
+                )
+                for p in state["parents"]
+                if p["name"] == params[1] and p["is_partition"]
+            ]
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
@@ -617,6 +731,7 @@ class _ShimCursor:
             or _parse_comment(self._conn, sql)
             or _parse_column_settings(self._conn, sql)
             or _parse_table_settings(self._conn, sql)
+            or _parse_inheritance(self._conn, sql)
         ):
             self._rows = []
         else:
@@ -641,7 +756,24 @@ class _ShimCursor:
                 }
                 # So do physical table settings.
                 self._conn._table_settings.pop(gone, None)
+                # And inheritance / partition attachment.
+                self._conn._inheritance.pop(gone, None)
             if create_m:
+                # sqlite has no PARTITION BY; record the key in
+                # state and strip the clause before translating.
+                part_m = re.search(
+                    r"\s+PARTITION BY ((?:RANGE|LIST|HASH) \(.+\))\s*$",
+                    " ".join(sql.split()),
+                )
+                if part_m:
+                    _inheritance_state(
+                        self._conn, create_m.group(1)
+                    )["partition_key"] = part_m.group(1)
+                    sql = re.sub(
+                        r"\s+PARTITION BY (?:RANGE|LIST|HASH) \(.+\)\s*$",
+                        "",
+                        " ".join(sql.split()),
+                    )
                 # A nextval default links its sequence to the column
                 # with a normal ('n') dependency unless OWNED BY
                 # later upgrades it to 'a'.
@@ -657,6 +789,23 @@ class _ShimCursor:
                         state["table"] = create_m.group(1)
                         state["column"] = col_m.group(1)
             if drop_m:
+                # Dropping a partitioned table drops its partitions
+                # with it, as Postgres does.
+                children = [
+                    child
+                    for child, state in list(
+                        self._conn._inheritance.items()
+                    )
+                    for p in state["parents"]
+                    if p["name"] == drop_m.group(1)
+                    and p["is_partition"]
+                ]
+                for child in children:
+                    self._cur.execute(f'DROP TABLE IF EXISTS "{child}"')
+                    self._conn._inheritance.pop(child, None)
+                    self._conn._security.pop(child, None)
+                    self._conn._comments.pop(child, None)
+                    self._conn._table_settings.pop(child, None)
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 self._conn._sequences = {
@@ -708,6 +857,7 @@ class _ShimConnection:
         self._comments = {}
         self._column_settings = {}
         self._table_settings = {}
+        self._inheritance = {}
         self.commits = 0
 
     def cursor(self):
@@ -1491,6 +1641,102 @@ class PostgresAdapterShimTests(unittest.TestCase):
             "n",
         )
 
+    def _seed_partition(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE events (id BIGINT PRIMARY KEY, body TEXT) "
+            "PARTITION BY RANGE (id)"
+        )
+        cur.execute(
+            "CREATE TABLE events_a (id BIGINT PRIMARY KEY, body TEXT)"
+        )
+        cur.execute(
+            "ALTER TABLE events ATTACH PARTITION events_a "
+            "FOR VALUES FROM (0) TO (10)"
+        )
+        cur.execute("INSERT INTO events_a VALUES (1, 'keep me')")
+        self.conn.commit()
+        return cur
+
+    def test_drop_rollback_reattaches_partition(self):
+        # A dropped partition recreated plain keeps its rows but
+        # leaves its parent: parent queries stop seeing them and
+        # inserts stop routing. The bound is captured and the
+        # partition reattaches after its rows.
+        self._seed_partition()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events_a")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            _inheritance_state(self.conn, "events_a")["parents"],
+            [
+                {
+                    "schema": "public",
+                    "name": "events",
+                    "is_partition": True,
+                    "bound": "FOR VALUES FROM (0) TO (10)",
+                }
+            ],
+        )
+        self.assertEqual(
+            self.db.get_table("events_a"),
+            [{"id": 1, "body": "keep me"}],
+        )
+
+    def test_drop_rollback_recreates_partitioned_table(self):
+        # Dropping a partitioned table drops its partitions with
+        # it. Rollback recreates the parent with its partition
+        # key and reattaches the partitions before its rows, or
+        # the rows have nowhere to route.
+        cur = self._seed_partition()
+        # The shim does not route parent rows into partitions, so
+        # keep the row on the parent; the live test covers routing.
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            _inheritance_state(self.conn, "events")["partition_key"],
+            "RANGE (id)",
+        )
+        self.assertEqual(
+            _inheritance_state(self.conn, "events_a")["parents"][0][
+                "name"
+            ],
+            "events",
+        )
+        self.assertEqual(
+            self.db.get_table("events"),
+            [{"id": 2, "body": "parent row"}],
+        )
+
+    def test_human_detach_partition_is_hash_mismatch(self):
+        # Attachment is part of the captured schema, so a
+        # concurrent human detach surfaces instead of being
+        # silently reversed by rollback.
+        cur = self._seed_partition()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="events_a",
+                row={"id": 2, "body": "tmp"},
+            )
+        cur.execute("ALTER TABLE events DETACH PARTITION events_a")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            _inheritance_state(self.conn, "events_a")["parents"], []
+        )
+        self.assertEqual(
+            self.db.get_table("events_a"),
+            [{"id": 1, "body": "keep me"}],
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -1523,7 +1769,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute(
                 "DROP TABLE IF EXISTS users, notes, scratch, orders, "
-                "profiles, audit, items, priced CASCADE"
+                "profiles, audit, items, priced, events, events_a, "
+                "legacy, legacy_child CASCADE"
             )
             cur.execute("DROP TYPE IF EXISTS mood CASCADE")
             cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
@@ -1542,7 +1789,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute(
                 "DROP TABLE IF EXISTS users, notes, scratch, orders, "
-                "profiles, audit, items, priced CASCADE"
+                "profiles, audit, items, priced, events, events_a, "
+                "legacy, legacy_child CASCADE"
             )
             cur.execute("DROP TYPE IF EXISTS mood CASCADE")
             cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
@@ -2006,6 +2254,67 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "WHERE t.relname = 'notes'"
             )
             self.assertEqual(cur.fetchone(), ("i", "notes_body_key"))
+        self.raw.commit()
+
+    def test_drop_rollback_restores_partitioning_and_inheritance(self):
+        # A dropped partition recreated plain leaves its parent,
+        # and dropping a partitioned table takes its partitions
+        # with it. Both reattach with their bounds; an inheritance
+        # child re-inherits, so parent queries see the rows again.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+                "body TEXT) PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 'keep me')")
+            cur.execute(
+                "CREATE TABLE legacy (id BIGINT PRIMARY KEY, "
+                "body TEXT)"
+            )
+            cur.execute(
+                "CREATE TABLE legacy_child () INHERITS (legacy)"
+            )
+            cur.execute(
+                "INSERT INTO legacy_child VALUES (1, 'child row')"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events_a")
+            tx.call("db_drop_table", table="legacy_child")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("events"),
+            [{"id": 1, "body": "keep me"}],
+        )
+        self.assertEqual(
+            self.db.get_table("legacy"),
+            [{"id": 1, "body": "child row"}],
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("events"),
+            [{"id": 1, "body": "keep me"}],
+        )
+        with self.raw.cursor() as cur:
+            # Routing works again, into the reattached partition.
+            cur.execute(
+                "INSERT INTO events VALUES (2, 'routed') "
+                "RETURNING tableoid::regclass::text"
+            )
+            self.assertEqual(cur.fetchone()[0], "events_a")
+            cur.execute(
+                "SELECT pg_get_partkeydef(oid) FROM pg_class "
+                "WHERE relname = 'events'"
+            )
+            self.assertEqual(cur.fetchone()[0], "RANGE (id)")
         self.raw.commit()
 
 
