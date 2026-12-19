@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.30 - 2026-12-19
+
+Enclosed supplement letters no longer slip the secret scan.
+Reproduced as allowed before: a credential written in
+negative circled, negative squared, or regional indicator
+letters passed the scan, shaped and known-value alike,
+because those Enclosed Alphanumeric Supplement blocks carry
+no NFKD decomposition, unlike circled and squared forms,
+which fold. The systematic A-Z ranges now fold in the
+homoglyph table, plus crossed P and squared small d. Flag
+emoji and ordinary enclosed symbols stay allowed.
+
+- 273 tests (confusable test extended), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.29 - 2026-12-19
 
 Lunate sigma no longer slips the Unicode confusable fold.

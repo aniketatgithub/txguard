@@ -261,6 +261,15 @@ _HOMOGLYPHS = str.maketrans({
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
     "\u2212": "-", "\u2215": "/", "\u2044": "/", "\u2024": ".",
 })
+# Enclosed Alphanumeric Supplement letters carry no NFKD
+# decomposition (unlike circled/squared forms, which fold):
+# negative circled, negative squared, and regional indicator
+# letters render as their Latin letter but match nothing.
+# Ranges are systematic A-Z blocks in the Unicode names.
+_HOMOGLYPHS.update({
+    base + i: chr(65 + i)
+    for base in (0x1F150, 0x1F170, 0x1F1E6) for i in range(26)})
+_HOMOGLYPHS.update({0x1F18A: "P", 0x1F1A5: "d"})
 _TOKEN = re.compile(r"[^\s\"'`,;()\[\]{}<>]+")
 _SEPARATORS = re.compile(r"[\s\-_./\\|:;,'\"]+")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")

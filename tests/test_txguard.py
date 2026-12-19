@@ -692,6 +692,15 @@ class TestEncodedSecrets(GuardCase):
             # Lunate sigma renders as c; NFKD rewrites it to final
             # sigma, so the homoglyph table must run first.
             "lunate_sigma": SECRET.replace("c", "\u03f2"),
+            # Enclosed supplement letters (negative circled,
+            # negative squared, regional indicator) have no NFKD
+            # decomposition, unlike circled/squared forms.
+            **{
+                f"enclosed_{base:x}": "".join(
+                    chr(base + ord(c) - 65) if c.isupper() else c
+                    for c in "AKIAIOSFODNN7EXAMPLE")
+                for base in (0x1F150, 0x1F170, 0x1F1E6)
+            },
         }
         for name, payload in forms.items():
             with self.subTest(encoding=name):
@@ -713,6 +722,12 @@ class TestEncodedSecrets(GuardCase):
         self.assertTrue(scan_secrets(
             mixed.replace("C", "\u03f9").replace("c", "\u03f2"),
             (mixed,)))
+        for base in (0x1F150, 0x1F170, 0x1F1E6):
+            self.assertTrue(scan_secrets(
+                "".join(
+                    chr(base + ord(c) - 65) if c.isupper() else c
+                    for c in mixed),
+                (mixed,)))
         for payload in (
             "\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440, "
             "\u043a\u0430\u043a \u0434\u0435\u043b\u0430 "
@@ -724,6 +739,10 @@ class TestEncodedSecrets(GuardCase):
             "caf\u00e9 \u2014 na\u00efve fa\u00e7ade, "
             "r\u00e9sum\u00e9 attached",
             "deploy finished, all 42 tests passed \u2705\ufe0f",
+            "shipped to \U0001F1FA\U0001F1F8 and "
+            "\U0001F1EE\U0001F1F3 regions, all green",
+            "parking \U0001F17F\ufe0f near the \U0001F170 "
+            "entrance, gate \U0001F1E6 open",
         ):
             self.assertEqual(scan_secrets(payload), [])
 
