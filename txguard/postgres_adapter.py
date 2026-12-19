@@ -42,12 +42,16 @@ Safety rules:
 
 Honest limits, wider than SQLite's:
   - A dropped table is recreated from captured column name/type/
-    length/precision, NOT NULL, column defaults, and the primary key.
-    Indexes, foreign keys, check constraints, triggers, row security,
-    and grants are NOT restored. A ``nextval(...)`` default whose
-    sequence was dropped with the table will fail to recreate; create
-    your schema yourself and treat drop-undo as row recovery, not
-    schema recovery.
+    length/precision, NOT NULL, column defaults, and the primary key,
+    and its indexes, foreign-key / check / unique / exclusion
+    constraints, and triggers are recreated after its rows (so a
+    trigger does not fire on the restore itself). A dependent that
+    cannot be recreated (concurrent rows now violate a unique index,
+    a referenced parent is still missing), or one a human dropped
+    concurrently, is left absent and reported as a hash mismatch,
+    never silently reversed. Row security and grants are NOT
+    restored. A ``nextval(...)`` default whose sequence was dropped
+    with the table will fail to recreate.
   - Sequences are not rewound by rollback: restored rows are
     hash-identical, but future auto-assigned ids may skip values the
     agent consumed (and re-inserting a deleted row with an explicit
@@ -206,7 +210,58 @@ class PostgresAdapter:
             "ORDER BY kcu.ordinal_position",
             (self.schema, table),
         )
+        # Dependent DDL a DROP TABLE destroys with the table: indexes
+        # (excluding the ones backing the primary key and constraints,
+        # which those recreate themselves), foreign-key / check /
+        # unique / exclusion constraints, and triggers. Captured as
+        # ready-to-run statements from pg_catalog's own deparsing,
+        # never from agent input; canonical() includes them, so a
+        # dependent drop-undo cannot recreate (or a human dropped
+        # concurrently) reports a hash mismatch instead of claiming
+        # an exact restore. Triggers last: recreated after the rows,
+        # they do not fire on the restore itself.
+        index_rows = self._fetchall(
+            "SELECT pg_get_indexdef(idx.indexrelid) "
+            "FROM pg_index idx "
+            "JOIN pg_class t ON t.oid = idx.indrelid "
+            "JOIN pg_class ix ON ix.oid = idx.indexrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND NOT idx.indisprimary "
+            "AND NOT EXISTS (SELECT 1 FROM pg_constraint c "
+            "WHERE c.conindid = idx.indexrelid) "
+            "ORDER BY ix.relname",
+            (self.schema, table),
+        )
+        constraint_rows = self._fetchall(
+            "SELECT c.conname, pg_get_constraintdef(c.oid) "
+            "FROM pg_constraint c "
+            "JOIN pg_class t ON t.oid = c.conrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND c.contype IN ('f', 'c', 'u', 'x') "
+            "ORDER BY c.conname",
+            (self.schema, table),
+        )
+        trigger_rows = self._fetchall(
+            "SELECT pg_get_triggerdef(tr.oid) "
+            "FROM pg_trigger tr "
+            "JOIN pg_class t ON t.oid = tr.tgrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND NOT tr.tgisinternal "
+            "ORDER BY tr.tgname",
+            (self.schema, table),
+        )
+        dependents = [r[0] for r in index_rows]
+        dependents += [
+            f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
+            f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
+            for name, definition in constraint_rows
+        ]
+        dependents += [r[0] for r in trigger_rows]
         meta = {
+            "dependents": dependents,
             "columns": [
                 {
                     "name": r[0],
@@ -563,11 +618,13 @@ class PostgresAdapter:
         Untouched rows keep their identity; triggers fire only on rows
         that actually change."""
         _check_ident(table)
+        dependents: list[str] = []
         meta = self._columns_meta(table)
         if meta is None:
             captured = self._dropped_schemas.pop(table, None)
             if captured is not None:
                 self._recreate_table(table, captured)
+                dependents = captured.get("dependents", [])
             elif rows:
                 self._create_table(table, rows[0])
             else:
@@ -595,6 +652,16 @@ class PostgresAdapter:
                 f'VALUES ({", ".join("%s" for _ in cols)})'
             )
             self._execute(sql, [row[c] for c in cols])
+        # Recreate indexes, constraints, and triggers last: a trigger
+        # restored before the rows would fire on the restore itself,
+        # and a unique index or check constraint restored first could
+        # reject rows the merge is about to remove. Each runs under a
+        # savepoint, so one that still cannot be created (concurrent
+        # rows violate it, a referenced parent is still missing) is
+        # left absent for canonical() to report as a hash mismatch,
+        # without rolling back the restored rows.
+        for statement in dependents:
+            self._try_execute(statement)
         # Commit the parent restore before undoing cascades: a child
         # write that fails must not roll the parent rows back with
         # it (savepoints in _try_execute confine each failure).

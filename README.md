@@ -226,7 +226,7 @@ are from that version and its test suite. Reproduce with
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored including indexes and triggers (recreated after the rows, so triggers do not fire on the restore) |
-| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; foreign-key cascaded child rows restored with the parent; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
+| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; foreign-key cascaded child rows restored with the parent; drop-undo recreates columns/PK/defaults plus indexes, FK/check/unique constraints, and triggers after the rows (triggers do not fire on the restore) |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | Symlink journaling (plant, retarget, file/link swaps, write-through) | hook recorder: recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal. Guard transactions (memory + git backends): the link itself is journaled state in `state_hash`, snapshots, and rollback; a write through a link journals the in-workspace target too, so rollback undoes it; `fs_delete` removes the link, not the target |
 | Directory journaling (empty-dir create/remove/chmod, file/dir swaps, implicit parents) | hook recorder (manifest + target ancestors), Guard transactions, and git backend all journal existence + POSIX mode; undo removes only empty directories, so contents a human added inside are a conflict, never a recursive delete; directories are in `state_hash` and the concurrent-change manifest |
@@ -377,12 +377,17 @@ hashes, and the before-image blobs undo needs.
   A table dropped concurrently by a human after the
   agent touched it stays dropped and is reported as a conflict;
   `rollback(force=True)` is the explicit override.
-- **Postgres drop-undo is row recovery, not schema recovery.** A
-  dropped table is recreated from captured column name/type/length,
-  NOT NULL, defaults, and primary key. Indexes, foreign keys, check
-  constraints, triggers, row security, and grants are not restored,
-  and a `nextval(...)` default whose sequence died with the table
-  will fail to recreate. Sequences are not rewound, and re-inserting
+- **Postgres drop-undo has edges.** A dropped table is recreated
+  from captured column name/type/length, NOT NULL, defaults, and
+  primary key, and its indexes, foreign-key / check / unique /
+  exclusion constraints, and triggers are recreated after its rows
+  (so a trigger does not fire on the restore itself). A dependent
+  that cannot be recreated (concurrent rows now violate a unique
+  index, a referenced parent is still missing), or one a human
+  dropped concurrently, is left absent and reported as a hash
+  mismatch, never silently reversed. Row security and grants are
+  not restored, and a `nextval(...)` default whose sequence died
+  with the table will fail to recreate. Sequences are not rewound, and re-inserting
   a deleted row with an explicit id does not advance its sequence.
   Child rows a foreign-key cascade removed or rewrote on delete
   (ON DELETE CASCADE / SET NULL / SET DEFAULT, transitively) are

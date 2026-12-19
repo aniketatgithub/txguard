@@ -62,6 +62,21 @@ class _ShimCursor:
                 self._cur.execute(f'PRAGMA foreign_key_list("{child}")')
                 for fk in self._cur.fetchall():
                     self._rows.append((child, fk[2]))
+        elif "pg_get_indexdef" in sql or "pg_get_triggerdef" in sql:
+            # Dependent DDL from sqlite_master; explicit indexes and
+            # triggers only (autoindexes have NULL sql), matching the
+            # adapter's exclusion of constraint-backed indexes.
+            kind = "index" if "pg_get_indexdef" in sql else "trigger"
+            self._cur.execute(
+                "SELECT sql FROM sqlite_master WHERE tbl_name = ? "
+                "AND type = ? AND sql IS NOT NULL ORDER BY name",
+                (params[1], kind),
+            )
+            self._rows = self._cur.fetchall()
+        elif "pg_get_constraintdef" in sql:
+            # sqlite constraints are inline in CREATE TABLE and cannot
+            # be re-added with ALTER TABLE; the live tests cover them.
+            self._rows = []
         elif "information_schema.table_constraints" in sql:
             table = params[1]
             self._cur.execute(f'PRAGMA table_info("{table}")')
@@ -271,6 +286,59 @@ class PostgresAdapterShimTests(unittest.TestCase):
         )
         self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
 
+    def _seed_dependents(self):
+        cur = self.conn.cursor()
+        cur.execute("CREATE UNIQUE INDEX notes_body_uq ON notes(body)")
+        cur.execute("CREATE TABLE audit (id BIGINT PRIMARY KEY, note_id BIGINT)")
+        cur.execute(
+            "CREATE TRIGGER notes_audit AFTER INSERT ON notes "
+            "BEGIN INSERT INTO audit VALUES (NEW.id, NEW.id); END"
+        )
+        self.conn.commit()
+
+    def _dependents(self, table):
+        cur = self.conn._sqlite.cursor()
+        cur.execute(
+            "SELECT type, name FROM sqlite_master WHERE tbl_name = ? "
+            "AND type IN ('index', 'trigger') AND sql IS NOT NULL "
+            "ORDER BY type, name",
+            (table,),
+        )
+        return cur.fetchall()
+
+    def test_drop_rollback_restores_index_and_trigger(self):
+        self._seed_dependents()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+            self.assertIsNone(self.db.get_table("notes"))
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(
+            self._dependents("notes"),
+            [("index", "notes_body_uq"), ("trigger", "notes_audit")],
+        )
+        # The trigger was recreated after the rows, so the restore
+        # itself did not fire it; enforcement is back on afterwards.
+        self.assertEqual(self.db.get_table("audit"), [])
+        with self.assertRaises(Exception):
+            self.db.insert_row("notes", {"id": 2, "body": "keep me"})
+
+    def test_human_dropped_index_is_hash_mismatch_not_reversed(self):
+        self._seed_dependents()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        cur = self.conn.cursor()
+        cur.execute("DROP INDEX notes_body_uq")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's index drop is not reversed.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(self._dependents("notes"), [("trigger", "notes_audit")])
+
     def test_created_table_rollback_drops_it(self):
         with self.guard.transaction() as tx:
             tx.call("db_insert", table="scratch", row={"id": 1, "note": "tmp"})
@@ -344,7 +412,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "ws"
         self.raw = psycopg.connect(os.environ["TXGUARD_TEST_PG_DSN"])
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles CASCADE")
+            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             _seed(cur.execute)
         self.raw.commit()
         self.db = PostgresAdapter(os.environ["TXGUARD_TEST_PG_DSN"])
@@ -354,7 +423,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles CASCADE")
+            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
         self.raw.commit()
         self.raw.close()
         self.tmp.cleanup()
@@ -422,6 +492,49 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertEqual(
             self.db.get_table("profiles"), [{"id": 20, "user_id": 1}]
         )
+
+    def test_drop_rollback_restores_dependents(self):
+        with self.raw.cursor() as cur:
+            cur.execute("ALTER TABLE notes ADD COLUMN user_id BIGINT")
+            cur.execute("UPDATE notes SET user_id = 1")
+            cur.execute(
+                "ALTER TABLE notes ADD CONSTRAINT notes_user_fk "
+                "FOREIGN KEY (user_id) REFERENCES users(id)"
+            )
+            cur.execute(
+                "ALTER TABLE notes ADD CONSTRAINT notes_body_nonempty "
+                "CHECK (body <> '')"
+            )
+            cur.execute(
+                "ALTER TABLE notes ADD CONSTRAINT notes_body_uq UNIQUE (body)"
+            )
+            cur.execute("CREATE INDEX notes_user_idx ON notes(user_id)")
+            cur.execute("CREATE TABLE audit (id BIGINT PRIMARY KEY, note_id BIGINT)")
+            cur.execute(
+                "CREATE FUNCTION notes_audit_fn() RETURNS trigger AS $$ "
+                "BEGIN INSERT INTO audit VALUES (NEW.id, NEW.id); "
+                "RETURN NEW; END; $$ LANGUAGE plpgsql"
+            )
+            cur.execute(
+                "CREATE TRIGGER notes_audit AFTER INSERT ON notes "
+                "FOR EACH ROW EXECUTE FUNCTION notes_audit_fn()"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("notes"),
+            [{"id": 1, "body": "keep me", "user_id": 1}],
+        )
+        # Trigger recreated after the rows: restore did not fire it.
+        self.assertEqual(self.db.get_table("audit"), [])
+        # Unique constraint and check constraint enforce again.
+        with self.assertRaises(Exception):
+            self.db.insert_row("notes", {"id": 2, "body": "keep me", "user_id": 1})
+        with self.assertRaises(Exception):
+            self.db.insert_row("notes", {"id": 3, "body": "", "user_id": 1})
 
 
 if __name__ == "__main__":

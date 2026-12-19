@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.41 - 2026-12-19
+
+Postgres drop-undo now restores the table's dependents, closing
+the gap SQLite closed in 0.21.38. Dropping a table destroyed its
+indexes, foreign-key / check / unique constraints, and triggers,
+and rollback recreated only columns and the primary key while
+still reporting hash-identical (reproduced). Dependent DDL is now
+captured from pg_catalog whenever a table is seen and recreated
+after its rows, so a trigger does not fire on the restore itself;
+each dependent runs under a savepoint, so one that cannot be
+recreated (concurrent rows violate a unique index, a referenced
+parent is still missing) is left absent and reported as a hash
+mismatch, and a dependent a human dropped concurrently is not
+silently reversed. Row security and grants are still not restored.
+
 ## 0.21.40 - 2026-12-19
 
 Postgres rollback now restores child rows a foreign-key cascade
