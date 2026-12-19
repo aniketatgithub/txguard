@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.67 - 2026-12-19
+
+A captured Postgres sequence's owner is now captured and
+restored. Only a shared sequence can carry an owner apart
+from the table owner (Postgres refuses to change a linked
+sequence's owner; it follows the table), and a shared
+sequence rollback recreates came back adapter-owned while
+rollback claimed hash-identical; a human owner change on a
+surviving sequence changed no rows, so canonical() called
+the schema identical. The owner statement replays only for a
+non-owned sequence rollback recreates, after the sequence
+advance (which needs the adapter's privileges on it),
+partition children included; a shared sequence that survived
+the drop keeps whatever owner a human gave it, reported as a
+hash mismatch, never silently reversed.
+
+- 370 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.66 - 2026-12-19
 
 A captured Postgres sequence's own grants and comment are now

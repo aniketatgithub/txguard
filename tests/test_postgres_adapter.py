@@ -160,6 +160,15 @@ def _parse_security(conn, sql):
     )
     if m:
         _security_state(conn, m.group(1))["owner"] = m.group(2)
+        # Postgres moves owned (serial / identity) sequences with
+        # the table owner; a sequence owner set apart from the
+        # table owner is lost unless replayed after this.
+        for state in conn._sequences.values():
+            if state["table"] == m.group(1) and state["deptype"] in (
+                "a",
+                "i",
+            ):
+                state["owner"] = m.group(2)
         return True
     m = re.match(
         r"(GRANT|REVOKE) (.+?) ON TABLE "
@@ -1242,6 +1251,7 @@ def _sequence_state(conn, name):
             "is_called": False,
             "grants": [],
             "comment": None,
+            "owner": "postgres",
         },
     )
 
@@ -1330,6 +1340,24 @@ def _parse_sequence(conn, sql, params):
         # here and the live test covers it.
         if m.group(1) not in conn._sequences:
             raise Exception(f'relation "{m.group(1)}" does not exist')
+        return []
+    m = re.match(
+        r'ALTER SEQUENCE (?:\"[A-Za-z_][A-Za-z0-9_]*\"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'OWNER TO "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        if m.group(1) not in conn._sequences:
+            raise Exception(f'relation "{m.group(1)}" does not exist')
+        state = _sequence_state(conn, m.group(1))
+        if state["deptype"] in ("a", "i"):
+            # Postgres refuses: a linked sequence's owner follows
+            # the table owner.
+            raise Exception(
+                f'cannot change owner of sequence "{m.group(1)}"'
+            )
+        state["owner"] = m.group(2)
         return []
     m = re.match(
         r"(GRANT|REVOKE) (.+?) ON SEQUENCE "
@@ -1706,6 +1734,7 @@ class _ShimCursor:
                     state["cycle"],
                     state["cache"],
                     state["deptype"],
+                    state.get("owner", "postgres"),
                 )
                 for name, state in sorted(self._conn._sequences.items())
                 if state["table"] == params[1]
@@ -2512,6 +2541,35 @@ class PostgresAdapterShimTests(unittest.TestCase):
         cur.execute(
             "COMMENT ON SEQUENCE scratch_id_seq IS 'human note'"
         )
+        self.conn.commit()
+        self.assertNotEqual(self.db.canonical(), before)
+
+    def test_drop_rollback_restores_sequence_owner(self):
+        # Only a shared sequence can carry an owner apart from
+        # the table owner (a linked sequence's owner follows the
+        # table; Postgres refuses to change it). A shared
+        # sequence rollback recreates came back adapter-owned
+        # while rollback claimed hash-identical.
+        self._seed_shared_sequence(last_value=3)
+        cur = self.conn.cursor()
+        cur.execute("ALTER SEQUENCE shared_seq OWNER TO seq_owner")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            # Not owned: survives the drop, then nothing stops
+            # dropping it too.
+            del self.conn._sequences["shared_seq"]
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.conn._sequences["shared_seq"]["owner"], "seq_owner"
+        )
+
+    def test_human_sequence_owner_change_is_hash_mismatch(self):
+        self._seed_shared_sequence(last_value=3)
+        before = self.db.canonical()
+        cur = self.conn.cursor()
+        cur.execute("ALTER SEQUENCE shared_seq OWNER TO seq_owner")
         self.conn.commit()
         self.assertNotEqual(self.db.canonical(), before)
 
@@ -4128,6 +4186,46 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.assertEqual(
                 cur.fetchone(), (True, True, True, "scratch ids")
             )
+        self.raw.commit()
+
+    def test_drop_rollback_restores_sequence_owner(self):
+        # Only a shared sequence can carry an owner apart from
+        # the table owner (Postgres refuses to change a linked
+        # sequence's owner). A shared sequence rollback recreates
+        # came back adapter-owned while rollback claimed
+        # hash-identical.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_seq_owner NOLOGIN")
+            cur.execute("CREATE SEQUENCE shared_seq")
+            cur.execute(
+                "ALTER SEQUENCE shared_seq "
+                "OWNER TO txguard_seq_owner"
+            )
+            cur.execute(
+                "CREATE TABLE scratch (id BIGINT PRIMARY KEY "
+                "DEFAULT nextval('shared_seq'), body TEXT)"
+            )
+            cur.execute(
+                "INSERT INTO scratch VALUES (1, 'a'), (2, 'b'), "
+                "(3, 'c')"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        # Not owned: survives the drop. Drop it from the second
+        # connection only after the guard transaction commits,
+        # or DROP SEQUENCE waits on the guard connection's lock.
+        with self.raw.cursor() as cur:
+            cur.execute("DROP SEQUENCE shared_seq")
+        self.raw.commit()
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT sequenceowner FROM pg_sequences "
+                "WHERE sequencename = 'shared_seq'"
+            )
+            self.assertEqual(cur.fetchone()[0], "txguard_seq_owner")
         self.raw.commit()
 
     def test_drop_rollback_restores_identity_sequence_options(self):

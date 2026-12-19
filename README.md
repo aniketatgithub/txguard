@@ -428,10 +428,13 @@ hashes, and the before-image blobs undo needs.
   own is recreated only if it is gone by rollback time and never
   claimed as owned, so a later drop cannot destroy it for the
   other tables sharing it. A recreated sequence also gets its
-  own grants and comment back (an owned sequence recreated
-  plain would leave the app role that held USAGE unable to
-  draw ids), and a human grant, revoke, or comment edit on a
-  surviving sequence reports as a hash mismatch. Rollback
+  own grants, comment, and owner back (an owned sequence
+  recreated plain would leave the app role that held USAGE
+  unable to draw ids; only a shared sequence can carry an
+  owner apart from the table owner, and a recreated one came
+  back adapter-owned), and a human grant, revoke, comment
+  edit, or owner change on a surviving sequence reports as a
+  hash mismatch. Rollback
   advances a sequence past the
   largest restored value in its column so the next default insert
   cannot collide with a row restored under an explicit id;

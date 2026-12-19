@@ -117,7 +117,18 @@ Honest limits, wider than SQLite's:
     held USAGE unable to draw ids while rollback claimed
     hash-identical, so both replay for a sequence rollback
     recreates, and a human grant / revoke / comment edit on a
-    surviving sequence is a hash mismatch. Foreign tables
+    surviving sequence is a hash mismatch. A captured
+    sequence's owner is captured the same way. Only a
+    non-owned (shared) sequence can carry an owner apart from
+    the table owner (Postgres refuses to change a linked
+    sequence's owner; it follows the table), and a shared
+    sequence rollback recreates came back adapter-owned while
+    rollback claimed hash-identical. The owner statement
+    replays only for a non-owned sequence rollback recreates,
+    after the advance (which needs the adapter's privileges
+    on it); a human owner change on a surviving sequence is a
+    hash mismatch, never silently reversed.
+    Foreign tables
     are captured too: they used to be invisible to the adapter
     (information_schema reports them as FOREIGN, not BASE
     TABLE), so dropping one destroyed its definition while
@@ -930,7 +941,8 @@ class PostgresAdapter:
         sequence_rows = self._fetchall(
             "SELECT a.attname, sn.nspname, s.relname, ps.data_type, "
             "ps.start_value, ps.min_value, ps.max_value, "
-            "ps.increment_by, ps.cycle, ps.cache_size, d.deptype "
+            "ps.increment_by, ps.cycle, ps.cache_size, d.deptype, "
+            "ps.sequenceowner "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = t.oid "
@@ -966,6 +978,7 @@ class PostgresAdapter:
             cycle,
             cache,
             deptype,
+            owner,
         ) in sequence_rows:
             position = self._fetchall(
                 "SELECT last_value, is_called FROM "
@@ -985,6 +998,7 @@ class PostgresAdapter:
                     "cycle": bool(cycle),
                     "cache": cache,
                     "deptype": deptype,
+                    "owner": owner,
                     "last_value": last_value,
                     "is_called": bool(is_called),
                 }
@@ -2034,6 +2048,38 @@ class PostgresAdapter:
                 )
         return statements
 
+    def _sequence_owner_statements(
+        self,
+        sequences: list[dict],
+        gone: set[tuple[str, str]],
+    ) -> list[str]:
+        """Owner handovers for sequences rollback recreated. Only
+        a non-owned (shared) sequence can carry an owner apart
+        from the table owner: Postgres refuses to change a
+        linked (serial / identity) sequence's owner, which
+        follows the table owner handover instead, and spelling
+        the statement for one would only error. These run after
+        the sequence advance, not with the other sequence
+        dependents: the advance needs the adapter's privileges
+        on the sequence. A sequence that survived the drop is
+        not in ``gone`` and keeps whatever owner a human gave
+        it meanwhile, reported as a mismatch. Without
+        membership in the owner role the handover fails under
+        its savepoint and canonical() reports the mismatch."""
+        statements: list[str] = []
+        for seq in sequences:
+            if (seq["schema"], seq["name"]) not in gone:
+                continue
+            if seq.get("deptype") != "n" or not seq.get("owner"):
+                continue
+            statements.append(
+                "ALTER SEQUENCE "
+                f"{_quote_ident(seq['schema'])}."
+                f"{_quote_ident(seq['name'])} "
+                f"OWNER TO {_quote_ident(seq['owner'])}"
+            )
+        return statements
+
     def _own_sequences(self, table: str, sequences: list[dict]) -> None:
         """Relink recreated serial sequences to their column, so a
         later DROP TABLE takes them with it again and canonical()
@@ -2359,6 +2405,7 @@ class PostgresAdapter:
                     captured.get("owner"),
                     bool(captured.get("foreign")),
                     captured.get("index_attach_statements", []),
+                    self._sequence_owner_statements(sequences, gone),
                 )
             )
 
@@ -2396,6 +2443,7 @@ class PostgresAdapter:
         dependents: list[str] = []
         index_attach_statements: list[str] = []
         sequence_dependent_statements: list[str] = []
+        sequence_owner_statements: list[str] = []
         inheritance_statements: list[str] = []
         partition_queue: list = []
         sequences: list[dict] = []
@@ -2416,6 +2464,9 @@ class PostgresAdapter:
                     self._sequence_dependent_statements(
                         sequences, gone
                     )
+                )
+                sequence_owner_statements = (
+                    self._sequence_owner_statements(sequences, gone)
                 )
                 self._recreate_table(table, captured)
                 self._own_sequences(table, sequences)
@@ -2500,6 +2551,7 @@ class PostgresAdapter:
             _child_owner,
             _child_foreign,
             child_attach,
+            _child_seq_owner,
         ) in partition_queue:
             for statement in child_dependents:
                 self._try_execute(statement)
@@ -2521,6 +2573,7 @@ class PostgresAdapter:
             child_owner,
             child_foreign,
             _child_attach,
+            child_seq_owner,
         ) in partition_queue:
             self._advance_sequences(child_sequences, rows)
             if child_owner:
@@ -2529,6 +2582,11 @@ class PostgresAdapter:
                     f"ALTER {kind} {self._q(child)} "
                     f"OWNER TO {_quote_ident(child_owner)}"
                 )
+            # After the advance, which needs the adapter's
+            # privileges on the sequence (see
+            # _sequence_owner_statements).
+            for statement in child_seq_owner:
+                self._try_execute(statement)
         self._advance_sequences(sequences, rows)
         if owner:
             # Hand ownership back last: the dependents above need
@@ -2543,6 +2601,11 @@ class PostgresAdapter:
                 f"ALTER {kind} {self._q(table)} "
                 f"OWNER TO {_quote_ident(owner)}"
             )
+        # Sequence owners last of all, after the advance that
+        # needs the adapter's privileges on them (see
+        # _sequence_owner_statements).
+        for statement in sequence_owner_statements:
+            self._try_execute(statement)
         # Commit the parent restore before undoing cascades: a child
         # write that fails must not roll the parent rows back with
         # it (savepoints in _try_execute confine each failure).
