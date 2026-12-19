@@ -109,21 +109,40 @@ def _parse_security(conn, sql):
         state["policies"] = [p for p in state["policies"] if p[0] != m.group(1)]
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"(ENABLE|DISABLE|FORCE|NO FORCE) ROW LEVEL SECURITY$",
         text,
     )
     if m:
-        state = _security_state(conn, m.group(1))
-        action = m.group(2)
-        if action == "ENABLE":
-            state["enabled"] = True
-        elif action == "DISABLE":
-            state["enabled"] = False
-        elif action == "FORCE":
-            state["forced"] = True
-        else:
-            state["forced"] = False
+        # Postgres recurses to descendant tables (partitions and
+        # inheritance children) unless ONLY is spelled out; row
+        # security is not one of the non-recursing actions.
+        only, table, action = m.groups()
+        targets = [table]
+        if not only:
+            queue = [table]
+            while queue:
+                current = queue.pop()
+                for child, state in conn._inheritance.items():
+                    if child in targets:
+                        continue
+                    if any(
+                        p["name"] == current
+                        for p in state.get("parents", [])
+                    ):
+                        targets.append(child)
+                        queue.append(child)
+        for target in targets:
+            state = _security_state(conn, target)
+            if action == "ENABLE":
+                state["enabled"] = True
+            elif action == "DISABLE":
+                state["enabled"] = False
+            elif action == "FORCE":
+                state["forced"] = True
+            else:
+                state["forced"] = False
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -2769,6 +2788,74 @@ class PostgresAdapterShimTests(unittest.TestCase):
             [{"id": 1, "body": "keep me"}],
         )
 
+    def test_drop_rollback_parent_only_row_security(self):
+        # Row security enabled / forced on the partitioned parent
+        # alone (ALTER TABLE ONLY), with the partition deliberately
+        # left disabled: replaying the parent's flags without ONLY
+        # recurses into the reattached partition and flips it to
+        # enabled / forced, so rollback reported a mismatch it
+        # could have restored exactly (and direct partition access
+        # silently went default-deny).
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        cur.execute(
+            "CREATE POLICY events_read ON events FOR SELECT "
+            "USING (body <> 'secret')"
+        )
+        cur.execute(
+            "CREATE POLICY events_read ON events_a FOR SELECT "
+            "USING (body <> 'secret')"
+        )
+        cur.execute(
+            "ALTER TABLE ONLY events ENABLE ROW LEVEL SECURITY"
+        )
+        cur.execute(
+            "ALTER TABLE ONLY events FORCE ROW LEVEL SECURITY"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        parent = _security_state(self.conn, "events")
+        child = _security_state(self.conn, "events_a")
+        self.assertTrue(parent["enabled"])
+        self.assertTrue(parent["forced"])
+        self.assertFalse(child["enabled"])
+        self.assertFalse(child["forced"])
+        self.assertEqual(
+            [p[0] for p in parent["policies"]], ["events_read"]
+        )
+        self.assertEqual(
+            [p[0] for p in child["policies"]], ["events_read"]
+        )
+
+    def test_drop_rollback_recursive_row_security(self):
+        # The common shape: plain ALTER TABLE on the parent
+        # recursed, so parent and partition are both enabled /
+        # forced. Replaying each table's flags with ONLY still
+        # restores both, because the partition's own flags are
+        # captured and replayed with its dependents.
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        cur.execute(
+            "CREATE POLICY events_read ON events FOR SELECT "
+            "USING (body <> 'secret')"
+        )
+        cur.execute("ALTER TABLE events ENABLE ROW LEVEL SECURITY")
+        cur.execute("ALTER TABLE events FORCE ROW LEVEL SECURITY")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        for table in ("events", "events_a"):
+            state = _security_state(self.conn, table)
+            self.assertTrue(state["enabled"], table)
+            self.assertTrue(state["forced"], table)
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -3456,6 +3543,74 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "WHERE relname = 'events'"
             )
             self.assertEqual(cur.fetchone()[0], "RANGE (id)")
+        self.raw.commit()
+
+    def test_drop_rollback_parent_only_row_security(self):
+        # Row security enabled / forced on the partitioned parent
+        # alone (ALTER TABLE ONLY), partition deliberately left
+        # disabled. Replaying the parent's flags without ONLY
+        # recurses into the reattached partition and flips it, so
+        # rollback reported a mismatch it could have restored
+        # exactly. Policies of the same name on parent and
+        # partition are per-table and both come back.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+                "body TEXT) PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 'keep me')")
+            cur.execute(
+                "CREATE POLICY events_read ON events FOR SELECT "
+                "USING (body <> 'secret')"
+            )
+            cur.execute(
+                "CREATE POLICY events_read ON events_a FOR SELECT "
+                "USING (body <> 'secret')"
+            )
+            cur.execute(
+                "ALTER TABLE ONLY events "
+                "ENABLE ROW LEVEL SECURITY"
+            )
+            cur.execute(
+                "ALTER TABLE ONLY events "
+                "FORCE ROW LEVEL SECURITY"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("events"),
+            [{"id": 1, "body": "keep me"}],
+        )
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT relname, relrowsecurity, "
+                "relforcerowsecurity FROM pg_class "
+                "WHERE relname IN ('events', 'events_a') "
+                "ORDER BY relname"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [("events", True, True), ("events_a", False, False)],
+            )
+            cur.execute(
+                "SELECT tablename, policyname FROM pg_policies "
+                "WHERE tablename IN ('events', 'events_a') "
+                "ORDER BY tablename"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [
+                    ("events", "events_read"),
+                    ("events_a", "events_read"),
+                ],
+            )
         self.raw.commit()
 
     def test_drop_rollback_restores_publication_membership(self):

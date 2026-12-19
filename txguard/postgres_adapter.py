@@ -57,7 +57,12 @@ Honest limits, wider than SQLite's:
     never silently reversed. Row security (enabled / forced, and
     every policy) and table and column grants are captured and
     recreated the same way, after the rows, so a forced policy
-    cannot filter the restore itself; the grantor of a grant is
+    cannot filter the restore itself; the enabled / forced flags
+    replay with ONLY, because without it they recurse to
+    descendant tables and restoring a partitioned parent enabled
+    on the parent alone flipped its partitions to enabled /
+    forced as well (each partition's own flags replay with its
+    dependents). The grantor of a grant is
     not preserved (recreated grants are granted by the adapter's
     connection). The table's owner is captured too and handed
     back after the dependents, so owner-implicit privileges
@@ -1085,14 +1090,22 @@ class PostgresAdapter:
                 replica_identity,
                 replica_index,
             ) = rls_rows[0]
+            # ONLY, always: without it these actions recurse to
+            # descendant tables, so restoring a partitioned parent
+            # whose row security was enabled on the parent alone
+            # (ALTER TABLE ONLY) flipped its reattached partitions
+            # to enabled / forced too, and rollback reported a
+            # mismatch it could have restored exactly. Each
+            # partition's own flags are captured and replayed with
+            # its dependents, so nothing needs the recursion.
             if enabled:
                 security.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     "ENABLE ROW LEVEL SECURITY"
                 )
             if forced:
                 security.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     "FORCE ROW LEVEL SECURITY"
                 )
             # In canonical() below, so a human retune is a hash

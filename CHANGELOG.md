@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.60 - 2026-12-19
+
+Postgres row-security flags now replay with ONLY. Without it,
+ENABLE / FORCE ROW LEVEL SECURITY recurse to descendant tables,
+so restoring a partitioned parent whose row security was enabled
+on the parent alone (ALTER TABLE ONLY) flipped its reattached
+partitions to enabled / forced too: direct partition access
+silently went default-deny and rollback reported a hash mismatch
+it could have restored exactly. Each partition's own flags are
+captured and replayed with its dependents, so the recursive
+shape (parent and partitions both enabled) still restores
+exactly, and a human flag change on a surviving table remains a
+hash mismatch, never silently reversed.
+
+- 349 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.59 - 2026-12-19
 
 Postgres extended statistics objects are now captured with the

@@ -399,9 +399,11 @@ hashes, and the before-image blobs undo needs.
   can join publications at all), and a surviving shared
   sequence keeps whatever a human did to its membership),
   row security (enabled / forced
-  and every policy), and table and column grants are recreated
-  after its rows (so a trigger does not fire on the restore itself
-  and a forced policy cannot filter it). A dependent that cannot
+  and every policy; the flags replay with ONLY so a partitioned
+  parent enabled on the parent alone does not flip its partitions,
+  whose own flags replay separately), and table and column grants
+  are recreated after its rows (so a trigger does not fire on the
+  restore itself and a forced policy cannot filter it). A dependent that cannot
   be recreated (concurrent rows now violate a unique index, a
   referenced parent is still missing), or one a human dropped
   concurrently, is left absent and reported as a hash mismatch,
