@@ -19,11 +19,12 @@ Model:
     reported as a conflict instead of being silently clobbered.
   - Egress payloads are scanned for secret shapes and for concrete
     secret values seen in earlier tool results, under base64, base32,
-    base85/ascii85, hex, URL-encoding, reversal, separator splitting,
-    case folding, ROT13, HTML entities, \\u and octal escapes,
-    Unicode lookalikes (fullwidth forms, zero-width insertions),
-    UTF-16, and compression (gzip/zlib/deflate/bz2/lzma) under an
-    encoding, nested up to three layers.
+    base58, base85/ascii85, hex, URL-encoding, quoted-printable,
+    byte-value lists (decimal/octal/binary/0x), CSS escapes, reversal,
+    separator splitting, case folding, ROT13, HTML entities, \\u and
+    octal escapes, Unicode lookalikes (fullwidth forms, zero-width
+    insertions), UTF-16, and compression (gzip/zlib/deflate/bz2/lzma)
+    under an encoding, nested up to three layers.
   - preview() renders a dry-run diff of a mutation without applying it.
   - A per-task Budget is a hard kill-switch: calls, estimated tokens,
     and cost. Exceeding any limit blocks the call before it runs.
@@ -43,6 +44,7 @@ import html
 import json
 import lzma
 import os
+import quopri
 import re
 import shlex
 import stat
@@ -146,6 +148,21 @@ _HEX_CANDIDATE = re.compile(r"[0-9a-fA-F]{32,}")
 _HEX_BYTE_RUN = re.compile(r"(?:\b[0-9a-fA-F]{2}[\s:,\-]){15,}[0-9a-fA-F]{2}\b")
 _HEX_ESCAPE_RUN = re.compile(r"(?:\\x[0-9a-fA-F]{2}){8,}")
 _OCTAL_ESCAPE_RUN = re.compile(r"(?:\\[0-7]{3}){8,}")
+_QP_ESCAPE = re.compile(r"=[0-9A-Fa-f]{2}")
+_CSS_ESCAPE_RUN = re.compile(r"(?:\\[0-9a-fA-F]{1,6}[ \t]?){8,}")
+_CSS_ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})")
+# Byte-value lists: decimal codepoints (comma, semicolon, or space
+# separated, as in String.fromCharCode(...) or a JSON byte array),
+# 0x-prefixed hex bytes, and 8-bit binary groups. The same digit run
+# is also read as octal when every token fits, since `163 153 55`
+# is an octal byte list, not a decimal one.
+_DECIMAL_BYTE_RUN = re.compile(
+    r"\b\d{1,3}(?:[ \t]*[,;][ \t]*\d{1,3}|[ \t]+\d{1,3}){7,}\b")
+_HEX_PREFIX_BYTE_RUN = re.compile(r"(?:0[xX][0-9a-fA-F]{1,2}[ \t,;]*){8,}")
+_BINARY_BYTE_RUN = re.compile(r"(?:\b[01]{8}\b[ \t,;]*){8,}")
+_BASE58_CANDIDATE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{20,}")
+_BASE58_ALPHABET = (
+    "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 _B32_CANDIDATE = re.compile(r"[A-Za-z2-7]{16,}={0,6}")
 _UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})")
 # ROT13 is only decoded when a ROT13'd secret prefix is present
@@ -449,6 +466,69 @@ def _decoded_candidates(text: str) -> list[str]:
             add(token[::-1])
         if len(out) >= _MAX_CANDIDATES:
             break
+    # Specific encodings before the generic token decoders: a
+    # binary byte list with spaces removed is also a giant digit
+    # token, and the base64/hex loops would fill the candidate
+    # cap with garbage decodings before the exact reading ran.
+    # Quoted-printable (=73=6B=2D...): mail-style hex escapes carry
+    # the same bytes as %73%6B but with '='. A handful of escapes is
+    # enough to try the decode; benign QP text decodes to benign
+    # text and is only scanned for the same secret shapes.
+    if len(_QP_ESCAPE.findall(text)) >= 4:
+        for candidate in _bytes_to_texts(
+                quopri.decodestring(text.encode("utf-8", "ignore"))):
+            add(candidate)
+    # CSS escapes (\73 \6b \2d ...): hex codepoints after a
+    # backslash, space-terminated. Eight in a row is a payload, not
+    # a content: "\201C" quote.
+    for match in _CSS_ESCAPE_RUN.finditer(text):
+        codepoints = [int(part, 16)
+                      for part in _CSS_ESCAPE.findall(match.group(0))]
+        if all(cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF
+               for cp in codepoints):
+            add("".join(chr(cp) for cp in codepoints))
+    # Byte-value lists. Ordinary number lists (orders, rgb(), dates)
+    # decode to short gibberish with no secret shape, so trying both
+    # the decimal and octal reading costs nothing but a scan.
+    for match in _DECIMAL_BYTE_RUN.finditer(text):
+        tokens = re.findall(r"\d{1,3}", match.group(0))
+        values = [int(token) for token in tokens]
+        if all(value <= 255 for value in values):
+            for candidate in _bytes_to_texts(bytes(values)):
+                add(candidate)
+        if all(len(token) >= 2 and all(c in "01234567" for c in token)
+               for token in tokens):
+            octal = [int(token, 8) for token in tokens]
+            if all(value <= 255 for value in octal):
+                for candidate in _bytes_to_texts(bytes(octal)):
+                    add(candidate)
+    for match in _HEX_PREFIX_BYTE_RUN.finditer(text):
+        values = [int(part, 16) for part in
+                  re.findall(r"0[xX]([0-9a-fA-F]{1,2})", match.group(0))]
+        for candidate in _bytes_to_texts(bytes(values)):
+            add(candidate)
+    for match in _BINARY_BYTE_RUN.finditer(text):
+        values = [int(part, 2)
+                  for part in re.findall(r"[01]{8}", match.group(0))]
+        for candidate in _bytes_to_texts(bytes(values)):
+            add(candidate)
+    # Base58 (the Bitcoin alphabet): a long token in that alphabet
+    # that decodes to printable text is scanned like base32. Plain
+    # words and hashes decode to non-text and are dropped by the
+    # strict decoding in _bytes_to_texts.
+    for match in _BASE58_CANDIDATE.finditer(text):
+        token = match.group(0)
+        if len(token) > 512 or len(out) >= _MAX_CANDIDATES:
+            continue
+        number = 0
+        for char in token:
+            number = number * 58 + _BASE58_ALPHABET.index(char)
+        leading = len(token) - len(token.lstrip("1"))
+        raw = b"\x00" * leading + number.to_bytes(
+            (number.bit_length() + 7) // 8, "big") if number else b""
+        for candidate in _bytes_to_texts(raw):
+            if candidate.isprintable():
+                add(candidate)
     for source in (text, no_space):
         for match in _B64_CANDIDATE.finditer(source):
             token = match.group(0)
@@ -572,10 +652,12 @@ def scan_secrets(
 
     Beyond plain pattern matches, payloads are checked under the common
     encodings an agent might use to slip a secret past a shape scan:
-    base64 (standard and URL-safe, padded or not), base32, hex (plain,
-    byte separated, and \\x escapes), URL-encoding, reversal, separator
-    splitting, case folding, ROT13, HTML entities, \\u escapes, and
-    Unicode lookalikes (fullwidth forms, zero-width insertions).
+    base64 (standard and URL-safe, padded or not), base32, base58,
+    hex (plain, byte separated, and \\x escapes), URL-encoding,
+    quoted-printable, byte-value lists (decimal, octal, binary, and
+    0x-prefixed), CSS escapes, reversal, separator splitting, case
+    folding, ROT13, HTML entities, \\u escapes, and Unicode lookalikes
+    (fullwidth forms, zero-width insertions).
     Decoding is recursive up to three layers.
     When known_secrets carries concrete values seen earlier (for example
     read from a private file), those exact values are also matched under

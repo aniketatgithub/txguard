@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.26 - 2026-12-18
+
+Byte-list and mail encodings of a secret are scanned too.
+Reproduced as allowed before: quoted-printable
+(`=73=6B=2D...`), decimal byte lists (`115,107,45,...`, space
+separated, `String.fromCharCode(...)`, JSON byte arrays), octal
+and binary byte lists, `0x`-prefixed hex byte lists, CSS escapes
+(`\73 \6b \2d ...`), and base58 all slipped past the secret
+shape scan and the known-value check. Now those forms decode to
+candidates scanned for the same shapes and known values, ahead of
+the generic token decoders so a binary list cannot fill the
+candidate cap with garbage first. Ordinary number lists, mail
+text, CSS quotes, and benign base58 tokens stay allowed.
+
+- 271 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.25 - 2026-12-18
 
 Tunnel, remote-backup, and broker/chat publish egress shapes.
