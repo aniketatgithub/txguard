@@ -305,11 +305,63 @@ def _parse_trigger(conn, sql):
 
 
 def _parse_index(conn, sql):
-    """Track partitioned-index attachment (pg_inherits), which
-    sqlite has no notion of: ALTER INDEX ... ATTACH / DETACH
-    PARTITION updates the state the pg_get_indexdef query
-    answers from. Returns True when handled."""
+    """Track index state sqlite has no notion of: partitioned-
+    index attachment (pg_inherits) and validity
+    (indisvalid / indisready). CREATE INDEX CONCURRENTLY models
+    a failed or cancelled concurrent build, which Postgres
+    leaves behind invalid and not ready, enforcing nothing;
+    REINDEX makes it valid and ready again. Returns True when
+    handled."""
     text = " ".join(sql.split())
+    m = re.match(
+        r"CREATE (UNIQUE )?INDEX CONCURRENTLY "
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? ON '
+        r'(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"\((.+)\)$",
+        text,
+    )
+    if m:
+        unique, name, table, columns = m.groups()
+        # The backing sqlite index is never unique: the failed
+        # build enforced nothing, duplicates included. The
+        # deparsed definition keeps UNIQUE, as pg_get_indexdef
+        # spells it.
+        conn._sqlite.execute(
+            f'CREATE INDEX "{name}" ON "{table}" ({columns})'
+        )
+        conn._index_definitions[(table, name)] = (
+            f"CREATE {'UNIQUE ' if unique else ''}INDEX {name} "
+            f"ON public.{table} USING btree ({columns})"
+        )
+        conn._index_validity[(table, name)] = (False, False)
+        return True
+    m = re.match(
+        r"REINDEX (?:INDEX )?(?:CONCURRENTLY )?"
+        r'(?:(?:"public"|public)\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        for key in list(conn._index_validity):
+            if key[1] == m.group(1):
+                conn._index_validity[key] = (True, True)
+        return True
+    m = re.match(
+        r'DROP INDEX (?:IF EXISTS )?(?:(?:"public"|public)\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        name = m.group(1)
+        conn._sqlite.execute(f'DROP INDEX IF EXISTS "{name}"')
+        for state in (
+            conn._index_validity,
+            conn._index_definitions,
+            conn._index_attachments,
+        ):
+            for key in [k for k in state if k[1] == name]:
+                state.pop(key, None)
+        return True
     m = re.match(
         r'ALTER INDEX (?:(?:"public"|public)\.)?'
         r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -1341,13 +1393,26 @@ class _ShimCursor:
                 "AND sql IS NOT NULL ORDER BY name",
                 (params[1],),
             )
+            partitioned = bool(
+                _inheritance_state(self._conn, params[1])[
+                    "partition_key"
+                ]
+            )
             self._rows = [
                 (
                     name,
-                    definition,
+                    self._conn._index_definitions.get(
+                        (params[1], name), definition
+                    ),
                     *self._conn._index_attachments.get(
                         (params[1], name), (None, None)
                     ),
+                    *self._conn._index_validity.get(
+                        (params[1], name), (True, True)
+                    ),
+                    "I" if partitioned else "i",
+                    False,
+                    False,
                 )
                 for name, definition in self._cur.fetchall()
             ]
@@ -1549,6 +1614,20 @@ class _ShimCursor:
                     )
                     if key[0] != gone
                 }
+                self._conn._index_validity = {
+                    key: value
+                    for key, value in (
+                        self._conn._index_validity.items()
+                    )
+                    if key[0] != gone
+                }
+                self._conn._index_definitions = {
+                    key: value
+                    for key, value in (
+                        self._conn._index_definitions.items()
+                    )
+                    if key[0] != gone
+                }
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
@@ -1649,6 +1728,20 @@ class _ShimCursor:
                         )
                         if key[0] != child
                     }
+                    self._conn._index_validity = {
+                        key: value
+                        for key, value in (
+                            self._conn._index_validity.items()
+                        )
+                        if key[0] != child
+                    }
+                    self._conn._index_definitions = {
+                        key: value
+                        for key, value in (
+                            self._conn._index_definitions.items()
+                        )
+                        if key[0] != child
+                    }
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 for name, state in list(self._conn._sequences.items()):
@@ -1717,6 +1810,8 @@ class _ShimConnection:
         self._trigger_enabled = {}
         self._statistics = {}
         self._index_attachments = {}
+        self._index_validity = {}
+        self._index_definitions = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -3077,6 +3172,69 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertFalse(report.hash_match)
         self.assertEqual(self.conn._index_attachments, {})
 
+    def test_drop_rollback_invalid_index_not_claimed_restored(self):
+        # A failed CREATE UNIQUE INDEX CONCURRENTLY leaves an
+        # invalid, not-ready index that enforces nothing, so
+        # duplicate bodies coexist with it. Drop-undo used to
+        # replay its definition, watch the unique build fail on
+        # the restored duplicates (or, with no duplicates left,
+        # silently come back valid and enforcing), and still
+        # claim hash-identical, because canonical() never
+        # captured indisvalid / indisready. There is no
+        # supported way to recreate an index invalid, so it is
+        # left absent and the mismatch is reported.
+        cur = self.conn.cursor()
+        cur.execute("INSERT INTO notes VALUES (2, 'keep me')")
+        cur.execute(
+            "CREATE UNIQUE INDEX CONCURRENTLY notes_body_uq "
+            "ON notes (body)"
+        )
+        self.conn.commit()
+        self.assertEqual(
+            self.conn._index_validity[("notes", "notes_body_uq")],
+            (False, False),
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"),
+            [
+                {"id": 1, "body": "keep me"},
+                {"id": 2, "body": "keep me"},
+            ],
+        )
+        self.assertEqual(self._dependents("notes"), [])
+
+    def test_human_reindex_invalid_index_is_hash_mismatch(self):
+        # Validity is part of the captured schema, so a human
+        # fixing an invalid index on a surviving table surfaces
+        # instead of being invisible to canonical().
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE INDEX CONCURRENTLY notes_body_idx "
+            "ON notes (body)"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="notes",
+                row={"id": 2, "body": "agent note"},
+            )
+        cur.execute("REINDEX INDEX notes_body_idx")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.conn._index_validity[("notes", "notes_body_idx")],
+            (True, True),
+        )
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
     def test_drop_rollback_parent_only_row_security(self):
         # Row security enabled / forced on the partitioned parent
         # alone (ALTER TABLE ONLY), with the partition deliberately
@@ -4006,6 +4164,50 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.assertTrue(rows[0][2])
         self.raw.commit()
 
+    def test_drop_rollback_invalid_index_not_claimed_restored(self):
+        # A failed CREATE UNIQUE INDEX CONCURRENTLY leaves an
+        # invalid, not-ready index enforcing nothing, duplicates
+        # included. Drop-undo used to replay its definition,
+        # watch the unique build fail on the restored rows, and
+        # still claim hash-identical. It is now left absent and
+        # the mismatch is reported.
+        with self.raw.cursor() as cur:
+            cur.execute("INSERT INTO notes VALUES (2, 'keep me')")
+        self.raw.commit()
+        with self.raw.cursor() as cur:
+            with self.assertRaises(Exception):
+                cur.execute(
+                    "CREATE UNIQUE INDEX CONCURRENTLY "
+                    "notes_body_uq ON notes (body)"
+                )
+        self.raw.rollback()
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT idx.indisvalid, idx.indisready "
+                "FROM pg_index idx "
+                "JOIN pg_class ix ON ix.oid = idx.indexrelid "
+                "WHERE ix.relname = 'notes_body_uq'"
+            )
+            self.assertEqual(cur.fetchone(), (False, False))
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"),
+            [
+                {"id": 1, "body": "keep me"},
+                {"id": 2, "body": "keep me"},
+            ],
+        )
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM pg_class "
+                "WHERE relname = 'notes_body_uq'"
+            )
+            self.assertIsNone(cur.fetchone())
+        self.raw.commit()
 
     def test_drop_rollback_parent_only_row_security(self):
         # Row security enabled / forced on the partitioned parent

@@ -156,6 +156,20 @@ Honest limits, wider than SQLite's:
     reversed. Constraint-backed indexes need none of this:
     re-adding the constraint on the parent recreates its
     partition indexes attached.
+    Index validity (indisvalid / indisready) is captured too,
+    for every index including primary-key and constraint-backed
+    ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
+    index the planner ignores and that may enforce nothing, so
+    replaying its definition on drop-undo either failed on the
+    restored duplicates or silently came back valid and
+    enforcing, while rollback claimed hash-identical, and a
+    human REINDEX fixing one on a surviving table was invisible
+    to canonical(). There is no supported way to recreate an
+    index invalid, so an invalid regular index is left absent
+    on drop-undo and reported as a hash mismatch. A partitioned
+    index is the exception: it is invalid until every partition
+    index attaches, so its definition replays and the attach
+    replay settles its validity either way.
     Extended statistics objects (pg_statistic_ext) are captured
     too: they die with the table on DROP, so a drop-undo that
     lost one silently degraded every later plan the planner
@@ -524,9 +538,25 @@ class PostgresAdapter:
         # concurrently) reports a hash mismatch instead of claiming
         # an exact restore. Triggers last: recreated after the rows,
         # they do not fire on the restore itself.
+        # Validity rides along for every index, primary-key and
+        # constraint-backed included, even though only standalone
+        # definitions replay below: a failed CREATE INDEX
+        # CONCURRENTLY leaves an invalid, maybe not-ready index
+        # that enforces nothing, and replaying its definition
+        # either failed on the restored duplicates or silently
+        # came back valid and enforcing while rollback claimed
+        # hash-identical. There is no supported way to recreate
+        # an index invalid, so an invalid regular index is left
+        # absent on drop-undo for canonical() to report. A
+        # partitioned index (relkind 'I') is invalid until every
+        # partition index attaches, so its definition replays
+        # and the attach replay settles validity either way.
         index_rows = self._fetchall(
             "SELECT ix.relname, pg_get_indexdef(idx.indexrelid), "
-            "pn.nspname, pix.relname "
+            "pn.nspname, pix.relname, idx.indisvalid, "
+            "idx.indisready, ix.relkind, idx.indisprimary, "
+            "EXISTS (SELECT 1 FROM pg_constraint c "
+            "WHERE c.conindid = idx.indexrelid) "
             "FROM pg_index idx "
             "JOIN pg_class t ON t.oid = idx.indrelid "
             "JOIN pg_class ix ON ix.oid = idx.indexrelid "
@@ -541,20 +571,59 @@ class PostgresAdapter:
             "LEFT JOIN pg_namespace pn "
             "ON pn.oid = pix.relnamespace "
             "WHERE n.nspname = %s AND t.relname = %s "
-            "AND NOT idx.indisprimary "
-            "AND NOT EXISTS (SELECT 1 FROM pg_constraint c "
-            "WHERE c.conindid = idx.indexrelid) "
             "ORDER BY ix.relname",
             (self.schema, table),
         )
+        indexes = [
+            {
+                "name": name,
+                "definition": definition,
+                "valid": bool(valid),
+                "ready": bool(ready),
+                "partitioned": relkind == "I",
+                "primary": bool(primary),
+                "constraint_backed": bool(constraint_backed),
+            }
+            for (
+                name,
+                definition,
+                _parent_schema,
+                _parent_index,
+                valid,
+                ready,
+                relkind,
+                primary,
+                constraint_backed,
+            ) in index_rows
+        ]
+        index_statements = [
+            entry["definition"]
+            for entry in indexes
+            if not entry["primary"]
+            and not entry["constraint_backed"]
+            and (
+                (entry["valid"] and entry["ready"])
+                or entry["partitioned"]
+            )
+        ]
         index_attach_statements = [
             f"ALTER INDEX {_quote_ident(parent_schema)}."
             f"{_quote_ident(parent_index)} ATTACH PARTITION "
             f"{_quote_ident(self.schema)}.{_quote_ident(name)}"
-            for name, _definition, parent_schema, parent_index in (
-                index_rows
-            )
+            for (
+                name,
+                _definition,
+                parent_schema,
+                parent_index,
+                _valid,
+                _ready,
+                _relkind,
+                primary,
+                constraint_backed,
+            ) in index_rows
             if parent_index is not None
+            and not primary
+            and not constraint_backed
         ]
         constraint_rows = self._fetchall(
             "SELECT c.conname, pg_get_constraintdef(c.oid) "
@@ -1319,7 +1388,7 @@ class PostgresAdapter:
         # ALTER forms are invalid on it); grants, check
         # constraints, triggers, and comments do apply.
         dependents = [] if foreign else physical_statements
-        dependents += [r[1] for r in index_rows]
+        dependents += index_statements
         dependents += [
             f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
@@ -1424,6 +1493,11 @@ class PostgresAdapter:
             # every partition index must exist before any of
             # them can attach to the parent index. See set_table.
             "index_attach_statements": index_attach_statements,
+            # In canonical(), so a human REINDEX fixing an
+            # invalid index (or a drop-undo that had to leave
+            # one absent) is a hash mismatch, never silently
+            # reversed or claimed restored.
+            "indexes": indexes,
             "dependents": dependents,
             "columns": [
                 {

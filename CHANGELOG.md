@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.64 - 2026-12-19
+
+Postgres index validity is now captured. A failed CREATE
+INDEX CONCURRENTLY leaves an invalid, maybe not-ready index
+(indisvalid / indisready) that the planner ignores and that
+may enforce nothing, duplicates included. Drop-undo replayed
+its definition anyway: the unique build failed on the restored
+duplicates, or, with none left, silently came back valid and
+enforcing, while rollback claimed hash-identical, and a human
+REINDEX fixing one on a surviving table was invisible to
+canonical(). Validity now joins the captured schema for every
+index, primary-key and constraint-backed included. There is no
+supported way to recreate an index invalid, so an invalid
+regular index is left absent on drop-undo and reported as a
+hash mismatch. A partitioned index is the exception: invalid
+until every partition index attaches, its definition replays
+and the attach replay settles its validity either way.
+
+- 361 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.63 - 2026-12-19
 
 Postgres partitioned-index attachment is now captured.
