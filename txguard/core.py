@@ -1234,7 +1234,19 @@ _EGRESS_COMMANDS = {
 # secret named in the flags (or the trifecta) must gate it like
 # curl. Install/build/test subcommands of the same tools stay local.
 _EGRESS_SUBCOMMANDS = {
-    "git": {("push",), ("send-email",), ("archive",)},
+    "git": {("push",), ("send-email",), ("send-pack",),
+            ("archive",)},
+    # Tunnels publish a local port to the internet; config/status
+    # forms of the same tools stay local (handled below where a
+    # bare subcommand would over-fire).
+    "ngrok": {("http",), ("tcp",), ("tls",)},
+    "bore": {("local",)},
+    "signal-cli": {("send",)},
+    "keybase": {("chat", "send")},
+    "ipfs": {("add",), ("pin", "add"), ("name", "publish")},
+    "sentry-cli": {("send-event",), ("upload-dif",)},
+    "influx": {("write",)},
+    "telegram-send": {()},
     "hg": {("push",)},
     "svn": {("commit",), ("ci",)},
     "azcopy": {("copy",), ("sync",), ("cp",)},
@@ -1449,6 +1461,66 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # (passwd, group) are local lookups.
     if cmd == "getent" and args[:1] == ["hosts"]:
         return True
+    # Tunnel runners with no publish subcommand: lt/frpc run the
+    # tunnel as their whole job; --help/--version stay local.
+    # cloudflared tunnel run/--url publishes, info/list do not.
+    # tailscale serve/funnel publish unless turning it off.
+    if cmd in ("lt", "frpc"):
+        return bool(args) and not any(
+            a in ("-h", "--help", "-v", "--version") for a in args)
+    if cmd == "cloudflared" and args[:1] == ["tunnel"]:
+        return not any(a in ("info", "list", "login", "create",
+                             "delete", "cleanup")
+                       for a in args[1:2])
+    if cmd == "tailscale" and args[:1] in (["serve"], ["funnel"]):
+        return not any(a in ("status", "off", "reset")
+                       for a in args[1:])
+    if cmd == "gpg" and "--send-keys" in args:
+        return True
+    # Backup to a named remote repository uploads the workspace;
+    # a local-path repository stays local.
+    if cmd == "restic" and "backup" in args:
+        for i, a in enumerate(args):
+            repo = ""
+            if a in ("-r", "--repo") and i + 1 < len(args):
+                repo = args[i + 1]
+            elif a.startswith("--repo="):
+                repo = a.split("=", 1)[1]
+            if re.match(r"(?:s3|gs|azure|b2|sftp|rest|swift|"
+                        r"rclone):", repo):
+                return True
+    if cmd == "borg" and args[:1] == ["create"]:
+        return any(a.startswith("ssh://")
+                   or re.match(r"^[\w.+-]+@[\w.-]+:", a)
+                   for a in args[1:])
+    if cmd == "duplicity":
+        return any("://" in a and not a.startswith("file://")
+                   and _url_host(a) not in _LOCAL_HOSTS
+                   for a in args)
+    # Message-broker publish to a named remote broker; the
+    # default/localhost broker stays local like a local database.
+    if cmd in ("mosquitto_pub", "kafka-console-producer",
+               "nats", "amqp-publish"):
+        if cmd == "nats" and args[:1] != ["pub"]:
+            return False
+        for i, a in enumerate(args):
+            host = ""
+            if a in ("-h", "--host", "--broker-list",
+                     "--bootstrap-server", "--server", "-s",
+                     "--url") and i + 1 < len(args):
+                host = args[i + 1]
+            elif "=" in a and a.split("=", 1)[0] in (
+                    "--host", "--broker-list",
+                    "--bootstrap-server", "--server", "--url"):
+                host = a.split("=", 1)[1]
+            if not host:
+                continue
+            if "://" in host:
+                host = _url_host(host)
+            host = host.split(",")[0].split(":")[0].strip("[]")
+            if host and host.lower() not in _LOCAL_HOSTS:
+                return True
+        return False
     if cmd in _INTERPRETERS and "-m" in args:
         rest = args[args.index("-m") + 1:]
         if rest and rest[0] in _SERVER_MODULES:

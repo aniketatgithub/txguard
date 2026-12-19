@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.25 - 2026-12-18
+
+Tunnel, remote-backup, and broker/chat publish egress shapes.
+Reproduced as allowed before: tunnels (`ngrok http`,
+`cloudflared tunnel --url`, `lt --port`, `tailscale funnel`,
+`bore local`, `frpc`), backup to a remote repository
+(`restic -r s3:... backup`, `borg create ssh://...`,
+`duplicity . s3://...`), broker/chat publish (`mosquitto_pub -h
+<remote>`, `kafka-console-producer`, `nats pub --server`,
+`signal-cli send`, `telegram-send`, `keybase chat send`),
+`ipfs add`, `gpg --send-keys`, `git send-pack`, `sentry-cli
+send-event`, and `influx write` all skipped the secret scan,
+split-secret coverage, and lethal trifecta. Now those publish
+forms count as egress. Config/status/off forms, local-path
+backup repositories, and localhost brokers stay local.
+
+- 270 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.24 - 2026-12-18
 
 Cloud publish, container exec, and static-server egress shapes.
