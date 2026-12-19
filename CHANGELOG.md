@@ -16,7 +16,12 @@ largest restored value like owned ones, and never claimed as
 owned, so a later DROP TABLE cannot destroy a shared sequence
 for the other tables defaulting from it.
 
-- 299 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+Read-only queries outside a mutation now commit their
+transaction: a snapshot read left open held ACCESS SHARE locks
+that blocked another connection's DROP TABLE / DROP SEQUENCE
+indefinitely (the live test for this release hung on it).
+
+- 300 tests (5 new: 4 shim, 1 live Postgres in CI), bench
   unchanged 24/24, 0/60 benign.
 
 ## 0.21.43 - 2026-12-19

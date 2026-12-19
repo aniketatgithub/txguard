@@ -27,7 +27,10 @@ Safety rules:
     is what makes concurrent-edit detection at rollback time
     meaningful. A failed statement rolls the connection back so one
     error does not poison every later call with an aborted
-    transaction.
+    transaction. Read-only queries outside a mutation commit their
+    transaction too: a snapshot read left open holds ACCESS SHARE
+    locks that block another connection's DROP TABLE / DROP
+    SEQUENCE until the adapter happens to write again.
   - Restore writes fire triggers and foreign-key actions on the rows
     they touch, exactly like any other write.
   - Deleting a parent row cascades into child tables (ON DELETE
@@ -85,6 +88,7 @@ the adapter snapshot it.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from typing import Any, Callable, Optional
@@ -143,6 +147,22 @@ def _connect(dsn: str) -> Any:
     )
 
 
+def _mutation(fn):
+    """Mark a public write method: reads it makes internally must
+    not commit early (that would split the write), while reads
+    outside any mutation commit to release their locks."""
+
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        self._write_depth += 1
+        try:
+            return fn(self, *args, **kwargs)
+        finally:
+            self._write_depth -= 1
+
+    return wrapper
+
+
 class PostgresAdapter:
     """Drop-in replacement for MockDB backed by a real Postgres DB.
 
@@ -175,6 +195,7 @@ class PostgresAdapter:
         # children stayed deleted (or their foreign keys stayed
         # nulled).
         self._cascade_undo: dict[str, list[tuple[str, list[dict], list[dict]]]] = {}
+        self._write_depth = 0
 
     # ------------------------------------------------ plumbing
 
@@ -201,6 +222,11 @@ class PostgresAdapter:
             return cur.fetchall()
         finally:
             cur.close()
+            if self._write_depth == 0:
+                # End the read transaction so its ACCESS SHARE locks
+                # do not block another connection's DDL. Inside a
+                # mutation the write's own commit ends it instead.
+                self._conn.commit()
 
     # ------------------------------------------------ introspection
 
@@ -849,6 +875,7 @@ class PostgresAdapter:
             defs.append(f"PRIMARY KEY ({pk})")
         self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(defs)})')
 
+    @_mutation
     def insert_row(self, table: str, row: dict) -> None:
         _check_ident(table)
         if not isinstance(row, dict):
@@ -879,6 +906,7 @@ class PostgresAdapter:
             self._execute(f"INSERT INTO {self._q(table)} DEFAULT VALUES")
         self._conn.commit()
 
+    @_mutation
     def delete_rows(
         self, table: str, where_key: Optional[str] = None, where_value: Any = None
     ) -> int:
@@ -906,6 +934,7 @@ class PostgresAdapter:
         self._cascade_after(table, cascade_before)
         return removed
 
+    @_mutation
     def drop_table(self, table: str) -> int:
         """Drop a table, capturing its schema for rollback. Returns the
         row count destroyed (0 if the table did not exist)."""
@@ -921,6 +950,7 @@ class PostgresAdapter:
         self._cascade_after(table, cascade_before)
         return n
 
+    @_mutation
     def set_table(self, table: str, rows: list[dict]) -> None:
         """Compensating restore: make the table contain exactly ``rows``
         by deleting only excess rows and inserting only missing ones.

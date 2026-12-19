@@ -376,11 +376,13 @@ class _ShimConnection:
         self._sqlite.execute("PRAGMA foreign_keys=ON")
         self._security = {}
         self._sequences = {}
+        self.commits = 0
 
     def cursor(self):
         return _ShimCursor(self)
 
     def commit(self):
+        self.commits += 1
         self._sqlite.commit()
 
     def rollback(self):
@@ -804,6 +806,19 @@ class PostgresAdapterShimTests(unittest.TestCase):
         # Next call still works (rollback cleared the aborted txn).
         self.db.insert_row("users", {"id": 9, "name": "ok", "score": 1.0})
         self.assertEqual(len(self.db.get_table("users")), 4)
+
+    def test_reads_release_locks_mutation_reads_do_not_commit_early(self):
+        # A snapshot read left in an open transaction holds ACCESS
+        # SHARE locks that block another connection's DROP TABLE /
+        # DROP SEQUENCE (the live sequence test hung on exactly
+        # that). Reads outside a mutation commit; reads inside one
+        # must not split the write, so an insert commits once.
+        before = self.conn.commits
+        self.db.get_table("users")
+        self.assertGreater(self.conn.commits, before)
+        before = self.conn.commits
+        self.db.insert_row("users", {"id": 9, "name": "ok", "score": 1.0})
+        self.assertEqual(self.conn.commits, before + 1)
 
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
