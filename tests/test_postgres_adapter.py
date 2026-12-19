@@ -304,6 +304,120 @@ def _parse_trigger(conn, sql):
     return False
 
 
+def _constraint_entry(name, definition, parent=None):
+    validated = not definition.rstrip().endswith("NOT VALID")
+    base = re.sub(r"\s+NOT VALID$", "", definition.rstrip())
+    contype = {
+        "CHECK": "c",
+        "FOREIGN": "f",
+        "UNIQUE": "u",
+        "EXCLUDE": "x",
+    }.get(base.split(" ", 1)[0].upper(), "c")
+    return {
+        "name": name,
+        "definition": base,
+        "contype": contype,
+        "validated": validated,
+        "parent": parent,
+    }
+
+
+def _clone_constraints(conn, parent_table):
+    """Clone a partitioned table's constraints onto its
+    partitions, as Postgres does on ADD CONSTRAINT and ATTACH
+    PARTITION: same name and definition, conparentid pointing
+    at the parent constraint, validation state copied."""
+    for child, state in list(conn._inheritance.items()):
+        if not any(
+            p["name"] == parent_table and p["is_partition"]
+            for p in state["parents"]
+        ):
+            continue
+        entries = conn._constraints.setdefault(child, [])
+        for entry in conn._constraints.get(parent_table, []):
+            existing = next(
+                (e for e in entries if e["name"] == entry["name"]),
+                None,
+            )
+            if existing is None:
+                entries.append(
+                    {
+                        **entry,
+                        "parent": entry["name"],
+                    }
+                )
+            elif existing["definition"] == entry["definition"]:
+                existing["parent"] = entry["name"]
+            else:
+                raise Exception(
+                    f'constraint "{entry["name"]}" for relation '
+                    f'"{child}" already exists'
+                )
+        entries.sort(key=lambda e: e["name"])
+        _clone_constraints(conn, child)
+
+
+def _parse_constraint(conn, sql):
+    """Track constraints added with ALTER TABLE, which sqlite
+    cannot run: name, deparsed definition, convalidated, and
+    conparentid linkage for partition clones. Adding one to a
+    partitioned table clones it onto every partition;
+    VALIDATE CONSTRAINT on a partition validates only that
+    clone, on the parent it recurses. Returns True when
+    handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? ADD CONSTRAINT '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? (.+)$',
+        text,
+    )
+    if m:
+        _only, table, name, definition = m.groups()
+        entries = conn._constraints.setdefault(table, [])
+        if any(e["name"] == name for e in entries):
+            raise Exception(
+                f'constraint "{name}" for relation "{table}" '
+                "already exists"
+            )
+        entries.append(_constraint_entry(name, definition))
+        entries.sort(key=lambda e: e["name"])
+        if _inheritance_state(conn, table)["partition_key"]:
+            _clone_constraints(conn, table)
+        return True
+    m = re.match(
+        r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? VALIDATE CONSTRAINT '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _only, table, name = m.groups()
+        # Validating the partitioned parent recurses into the
+        # clones; validating a partition touches only its own.
+        for target in _alter_targets(conn, table, _only):
+            for entry in conn._constraints.get(target, []):
+                if entry["name"] == name:
+                    entry["validated"] = True
+        return True
+    m = re.match(
+        r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? DROP CONSTRAINT '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _only, table, name = m.groups()
+        for target in _alter_targets(conn, table, _only):
+            conn._constraints[target] = [
+                e
+                for e in conn._constraints.get(target, [])
+                if e["name"] != name
+            ]
+        return True
+    return False
+
+
 def _parse_index(conn, sql):
     """Track index state sqlite has no notion of: partitioned-
     index attachment (pg_inherits) and validity
@@ -714,6 +828,9 @@ def _parse_inheritance(conn, sql):
                 "bound": bound,
             }
         ]
+        # Attaching clones the parent's constraints onto the
+        # new partition, validation state included.
+        _clone_constraints(conn, parent)
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -726,6 +843,9 @@ def _parse_inheritance(conn, sql):
         state["parents"] = [
             p for p in state["parents"] if p["name"] != parent
         ]
+        # Detached clones become local constraints.
+        for entry in conn._constraints.get(child, []):
+            entry["parent"] = None
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -1549,9 +1669,34 @@ class _ShimCursor:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["grants"])
         elif "pg_get_constraintdef" in sql:
-            # sqlite constraints are inline in CREATE TABLE and cannot
-            # be re-added with ALTER TABLE; the live tests cover them.
-            self._rows = []
+            # Constraints added with ALTER TABLE live in Python
+            # state; inline CREATE TABLE constraints stay
+            # unmodeled, as before. pg_get_constraintdef spells
+            # NOT VALID for an unvalidated check / FK.
+            entries = self._conn._constraints.get(params[1], [])
+            def render(entry):
+                suffix = (
+                    " NOT VALID"
+                    if not entry["validated"]
+                    and entry["contype"] in ("c", "f")
+                    else ""
+                )
+                return entry["definition"] + suffix
+            if "conparentid" in sql:
+                self._rows = [
+                    (
+                        e["name"],
+                        render(e),
+                        e["contype"],
+                        e["validated"],
+                        e["parent"],
+                    )
+                    for e in entries
+                ]
+            else:
+                self._rows = [
+                    (e["name"], render(e)) for e in entries
+                ]
         elif "information_schema.table_constraints" in sql:
             table = params[1]
             self._cur.execute(f'PRAGMA table_info("{table}")')
@@ -1562,7 +1707,8 @@ class _ShimCursor:
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
         elif (
-            _parse_index(self._conn, sql)
+            _parse_constraint(self._conn, sql)
+            or _parse_index(self._conn, sql)
             or _parse_rule(self._conn, sql)
             or _parse_trigger(self._conn, sql)
             or _parse_statistics(self._conn, sql)
@@ -1607,6 +1753,7 @@ class _ShimCursor:
                 self._conn._rules.pop(gone, None)
                 self._conn._trigger_enabled.pop(gone, None)
                 self._conn._statistics.pop(gone, None)
+                self._conn._constraints.pop(gone, None)
                 self._conn._index_attachments = {
                     key: value
                     for key, value in (
@@ -1721,6 +1868,7 @@ class _ShimCursor:
                     self._conn._rules.pop(child, None)
                     self._conn._trigger_enabled.pop(child, None)
                     self._conn._statistics.pop(child, None)
+                    self._conn._constraints.pop(child, None)
                     self._conn._index_attachments = {
                         key: value
                         for key, value in (
@@ -1812,6 +1960,7 @@ class _ShimConnection:
         self._index_attachments = {}
         self._index_validity = {}
         self._index_definitions = {}
+        self._constraints = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -3389,6 +3538,70 @@ class PostgresAdapterShimTests(unittest.TestCase):
             self.assertEqual(column["storage"], "e", table)
             self.assertEqual(column["statistics"], 500, table)
 
+    def _seed_validated_clone(self):
+        # Check constraint added NOT VALID on the partitioned
+        # parent, then validated on the partition alone: the
+        # clone is validated, the parent constraint is not.
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        cur.execute(
+            "ALTER TABLE events ADD CONSTRAINT events_body_nonempty "
+            "CHECK (body <> '') NOT VALID"
+        )
+        cur.execute(
+            "ALTER TABLE events_a VALIDATE CONSTRAINT "
+            "events_body_nonempty"
+        )
+        self.conn.commit()
+        return cur
+
+    def test_drop_rollback_restores_validated_partition_clone(self):
+        # Replaying the parent's NOT VALID constraint recreates
+        # the partition clone NOT VALID too, and replaying the
+        # clone's own captured definition then collides with
+        # it, so rollback reported a mismatch it could have
+        # restored exactly: the validated clone came back
+        # unvalidated. Clones are not re-added; a validated
+        # clone replays VALIDATE CONSTRAINT instead.
+        self._seed_validated_clone()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        parent = self.conn._constraints["events"][0]
+        clone = self.conn._constraints["events_a"][0]
+        self.assertFalse(parent["validated"])
+        self.assertTrue(clone["validated"])
+        self.assertEqual(clone["parent"], "events_body_nonempty")
+
+    def test_human_validate_partition_clone_is_hash_mismatch(self):
+        # Validation state is part of the captured schema, so
+        # a human validating a clone on a surviving table
+        # surfaces instead of being silently reversed.
+        cur = self._seed_partition()
+        cur.execute(
+            "ALTER TABLE events ADD CONSTRAINT events_body_nonempty "
+            "CHECK (body <> '') NOT VALID"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="events_a",
+                row={"id": 2, "body": "tmp"},
+            )
+        cur.execute(
+            "ALTER TABLE events_a VALIDATE CONSTRAINT "
+            "events_body_nonempty"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(
+            self.conn._constraints["events_a"][0]["validated"]
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -4360,6 +4573,52 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.raw.commit()
         self.assertEqual(sorted(attnames), ["body", "id"])
         self.assertIn("id > 0", rowfilter)
+
+    def test_drop_rollback_restores_validated_partition_clone(self):
+        # Check constraint NOT VALID on the partitioned parent,
+        # validated on the partition alone. Replaying the
+        # parent constraint recreates the clone NOT VALID, and
+        # the clone's own captured definition then collides
+        # with it, so the validated clone used to come back
+        # unvalidated. Clones replay VALIDATE CONSTRAINT
+        # instead of ADD CONSTRAINT.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+                "body TEXT) PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 'keep me')")
+            cur.execute(
+                "ALTER TABLE events ADD CONSTRAINT "
+                "events_body_nonempty CHECK (body <> '') NOT VALID"
+            )
+            cur.execute(
+                "ALTER TABLE events_a VALIDATE CONSTRAINT "
+                "events_body_nonempty"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT t.relname, c.convalidated, "
+                "c.conparentid <> 0 FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "WHERE c.conname = 'events_body_nonempty' "
+                "ORDER BY t.relname"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [("events", False, False), ("events_a", True, True)],
+            )
+        self.raw.commit()
+
 
     def test_drop_rollback_restores_sequence_publication(self):
         # An owned sequence explicitly added to a publication

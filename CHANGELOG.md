@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.65 - 2026-12-19
+
+Postgres partition constraint clones are now captured with
+their parent linkage (conparentid) and validation state.
+Re-adding a constraint on the partitioned parent recreates
+each partition clone, so replaying a clone's own captured
+definition only collided with it and was swallowed. That
+lost the one way a clone can differ from its parent: a check
+or foreign-key clone validated on its partition alone under
+a NOT VALID parent constraint came back NOT VALID, and
+rollback reported a mismatch it could have restored exactly.
+A clone now replays no ADD CONSTRAINT; a validated one
+replays VALIDATE CONSTRAINT instead, and the linkage joins
+canonical(), so a human validating a clone on a surviving
+table is a hash mismatch, never silently reversed.
+
+- 364 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.64 - 2026-12-19
 
 Postgres index validity is now captured. A failed CREATE

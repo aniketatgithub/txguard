@@ -382,7 +382,9 @@ hashes, and the before-image blobs undo needs.
   enums, domains, and precision, via pg_catalog format_type)
   and non-default collations, NOT NULL, defaults,
   generated-column expressions, and primary key, and its indexes, foreign-key / check / unique /
-  exclusion constraints, triggers, replica identity (FULL /
+  exclusion constraints (a partition clone validated on its
+  partition alone under a NOT VALID parent constraint is
+  revalidated, not re-added), triggers, replica identity (FULL /
   NOTHING / USING INDEX, replayed once its index exists again),
   and inheritance / partitioning (a dropped partition or
   inheritance child reattaches to its parent with its bound; a

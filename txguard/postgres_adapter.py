@@ -155,7 +155,17 @@ Honest limits, wider than SQLite's:
     surviving table is a hash mismatch, never silently
     reversed. Constraint-backed indexes need none of this:
     re-adding the constraint on the parent recreates its
-    partition indexes attached.
+    partition indexes attached. Partition constraint clones
+    (conparentid) are captured the same way: re-adding the
+    parent constraint recreates each clone, so replaying a
+    clone's own definition only collided with it, and a
+    check / foreign-key clone validated on its partition
+    alone under a NOT VALID parent came back NOT VALID while
+    rollback reported a mismatch it could have restored
+    exactly. A clone replays no ADD CONSTRAINT; a validated
+    one replays VALIDATE CONSTRAINT instead, and the parent
+    linkage joins canonical(), so a human validating a clone
+    on a surviving table is a hash mismatch.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -625,16 +635,67 @@ class PostgresAdapter:
             and not primary
             and not constraint_backed
         ]
+        # conparentid marks a partition clone: adding the
+        # constraint on the partitioned parent (or attaching
+        # the partition) recreates the clone, so replaying the
+        # clone's own ADD CONSTRAINT collides with it and is
+        # swallowed. That loses the one way a clone can differ
+        # from its parent: a check / foreign-key clone validated
+        # on the partition alone under a NOT VALID parent came
+        # back NOT VALID, and rollback reported a mismatch it
+        # could have restored exactly. Clones therefore replay
+        # no ADD; a validated check / FK clone replays VALIDATE
+        # CONSTRAINT (a no-op when the parent replay already
+        # validated it), and the linkage itself joins
+        # canonical() below.
         constraint_rows = self._fetchall(
-            "SELECT c.conname, pg_get_constraintdef(c.oid) "
+            "SELECT c.conname, pg_get_constraintdef(c.oid), "
+            "c.contype, c.convalidated, pc.conname "
             "FROM pg_constraint c "
             "JOIN pg_class t ON t.oid = c.conrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "LEFT JOIN pg_constraint pc "
+            "ON pc.oid = c.conparentid "
             "WHERE n.nspname = %s AND t.relname = %s "
             "AND c.contype IN ('f', 'c', 'u', 'x') "
             "ORDER BY c.conname",
             (self.schema, table),
         )
+        constraints = [
+            {
+                "name": name,
+                "definition": definition,
+                "type": contype,
+                "validated": bool(validated),
+                "parent": parent_name,
+            }
+            for (
+                name,
+                definition,
+                contype,
+                validated,
+                parent_name,
+            ) in constraint_rows
+        ]
+        constraint_statements: list[str] = []
+        for entry in constraints:
+            quoted = '"' + entry["name"].replace(
+                chr(34), chr(34) * 2
+            ) + '"'
+            if entry["parent"] is None:
+                constraint_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"ADD CONSTRAINT {quoted} "
+                    f"{entry['definition']}"
+                )
+            elif entry["validated"] and entry["type"] in (
+                "c",
+                "f",
+            ):
+                constraint_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"VALIDATE CONSTRAINT {quoted}"
+                )
         trigger_rows = self._fetchall(
             "SELECT tr.tgname, pg_get_triggerdef(tr.oid), "
             "tr.tgenabled "
@@ -1389,11 +1450,7 @@ class PostgresAdapter:
         # constraints, triggers, and comments do apply.
         dependents = [] if foreign else physical_statements
         dependents += index_statements
-        dependents += [
-            f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
-            f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
-            for name, definition in constraint_rows
-        ]
+        dependents += constraint_statements
         if not foreign:
             dependents += replica_statements
             dependents += security
@@ -1498,6 +1555,10 @@ class PostgresAdapter:
             # one absent) is a hash mismatch, never silently
             # reversed or claimed restored.
             "indexes": indexes,
+            # In canonical(), so a human validating a partition
+            # clone (or a restore that could not) is a hash
+            # mismatch, never silently reversed or claimed.
+            "constraints": constraints,
             "dependents": dependents,
             "columns": [
                 {
