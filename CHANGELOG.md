@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.22 - 2026-12-18
+
+Interpreter and deploy egress shapes. Reproduced as allowed
+before: node `https`/`net` one-liners, `deno eval` and `bun -e`
+(neither runtime was in the interpreter set), php `curl_exec`,
+python `ftplib`/`smtplib`, interpreter code fed by heredoc or pipe
+with no `-c` flag, and deploy CLIs (`wrangler deploy`,
+`firebase deploy`, `terraform apply`, `kubectl apply`,
+`docker build --push`, `azcopy copy`) all skipped the secret scan,
+split-secret coverage, and lethal trifecta. A bare module mention
+(`print('urllib')`) false-flagged egress. Now network APIs are
+matched by call shape across runtimes, stdin-fed interpreter code
+is judged by the same API set (a script-file argument still means
+stdin is data), and the deploy/upload subcommands count as egress
+while plan/preview/dev/build forms stay local.
+
+- 267 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.21 - 2026-12-18
 
 Publish and deploy are egress too. Reproduced as allowed before:

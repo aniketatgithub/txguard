@@ -641,7 +641,8 @@ PRIVATE_PATH = re.compile(
 # tools or freeze; the journal/undo layer is the second line.
 
 _SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "ash", "csh", "tcsh"}
-_INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php"}
+_INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php",
+                 "deno", "bun"}
 _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
                 "clickhouse-client", "duckdb"}
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
@@ -1218,26 +1219,38 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
 # ever looked at shell commands. Classification is command-position
 # like the denylist, so `grep curl docs/` and `echo dig` stay local.
 _EGRESS_COMMANDS = {
-    "curl", "wget", "aria2c", "nc", "ncat", "netcat", "socat",
-    "telnet", "ftp", "sftp", "scp", "rsync", "dig", "nslookup",
-    "host", "ping", "ssh", "sendmail", "http", "https", "xh",
-    "grpcurl", "websocat", "wscat", "surge",
+    "curl", "wget", "aria2c", "axel", "nc", "ncat", "netcat", "socat",
+    "telnet", "ftp", "lftp", "sftp", "scp", "rsync", "dig", "nslookup",
+    "host", "ping", "ssh", "mosh", "sendmail", "http", "https", "xh",
+    "curlie", "grpcurl", "websocat", "wscat", "surge", "gnutls-cli",
+    "iperf3", "hurl", "newman", "hey", "wrk", "vegeta", "ab",
 }
 # Publishing subcommands: the payload is whatever the flags carry,
 # and a package/deploy upload ships the workspace itself, so a
 # secret named in the flags (or the trifecta) must gate it like
 # curl. Install/build/test subcommands of the same tools stay local.
 _EGRESS_SUBCOMMANDS = {
-    "git": {("push",), ("send-email",)},
+    "git": {("push",), ("send-email",), ("archive",)},
     "hg": {("push",)},
     "svn": {("commit",), ("ci",)},
+    "azcopy": {("copy",), ("sync",), ("cp",)},
+    "wrangler": {("deploy",), ("publish",)},
+    "firebase": {("deploy",)},
+    "supabase": {("functions", "deploy"), ("db", "push")},
+    "railway": {("up",), ("deploy",)},
+    "terraform": {("apply",)},
+    "pulumi": {("up",)},
+    "ansible-playbook": {()},
     "gh": {("api",), ("gist", "create"), ("issue", "create"),
            ("issue", "comment"), ("pr", "create"), ("pr", "comment"),
            ("release", "create"), ("release", "upload")},
-    "aws": {("s3", "cp"), ("s3", "sync"), ("s3api", "put-object")},
-    "gsutil": {("cp",), ("rsync",)},
+    "aws": {("s3", "cp"), ("s3", "sync"), ("s3api", "put-object"),
+            ("lambda", "update-function-code"),
+            ("lambda", "create-function")},
+    "gsutil": {("cp",), ("rsync",), ("mv",)},
     "gcloud": {("storage", "cp"), ("storage", "rsync"),
-               ("storage", "mv")},
+               ("storage", "mv"), ("functions", "deploy"),
+               ("run", "deploy"), ("app", "deploy")},
     "az": {("storage", "blob", "upload"),
            ("storage", "blob", "upload-batch")},
     "mc": {("cp",), ("mirror",)},
@@ -1248,8 +1261,9 @@ _EGRESS_SUBCOMMANDS = {
     "buildah": {("push",)},
     "skopeo": {("copy",)},
     "oras": {("push",)},
-    "helm": {("push",)},
-    "kubectl": {("cp",), ("exec",)},
+    "helm": {("push",), ("upgrade",), ("install",)},
+    "kubectl": {("cp",), ("exec",), ("apply",), ("create",),
+                ("replace",)},
     "npm": {("publish",)},
     "pnpm": {("publish",)},
     "yarn": {("publish",), ("npm", "publish")},
@@ -1268,11 +1282,31 @@ _EGRESS_SUBCOMMANDS = {
     "flyctl": {("deploy",)},
     "openssl": {("s_client",)},
 }
+# Network APIs by name, not bare module mentions: print('urllib')
+# is prose, urllib.request.urlopen(...) is a channel. Covers the
+# stdlib clients of each interpreter plus the common HTTP libraries
+# a one-liner reaches for (axios, paramiko, curl_exec, ...).
 _INTERPRETER_EGRESS_RE = re.compile(
-    r"socket\.|create_connection|createServer|\.listen\s*\(|urllib|"
-    r"http\.client|"
-    r"requests\.(?:get|post|put|patch|delete|head|request)\s*\(|"
-    r"\bfetch\s*\(|Net::HTTP|IO::Socket|Net::FTP|LWP::|"
+    r"socket\.(?:socket|create_connection|getaddrinfo|fromfd)|"
+    r"create_connection|createServer|createSecureServer|"
+    r"\.listen\s*\(|urllib\.request|urlopen\s*\(|http\.client|"
+    r"HTTPS?Connection\s*\(|"
+    r"requests\.(?:get|post|put|patch|delete|head|request|Session)\s*\(|"
+    r"httpx\.|aiohttp\.|"
+    r"\b(?:ftplib|smtplib|poplib|imaplib|nntplib|telnetlib)\.|"
+    r"\bparamiko\.|"
+    r"\bfetch\s*\(|https?\.(?:request|get)\s*\(|"
+    r"require\s*\(\s*['\"](?:node:)?(?:https?|net|tls|dgram)['\"]\s*\)|"
+    r"from\s+['\"](?:node:)?(?:https?|net|tls|dgram)['\"]|"
+    r"net\.(?:connect|createConnection|createServer)\s*\(|"
+    r"tls\.connect\s*\(|dgram\.|WebSocket\s*\(|EventSource\s*\(|"
+    r"\baxios\b|\bundici\b|Deno\.(?:connect|serve|listen)|"
+    r"Bun\.(?:connect|serve|listen)|"
+    r"Net::(?:HTTP|FTP|SMTP|POP3?|IMAP)|IO::Socket|"
+    r"(?:TCPSocket|UDPSocket|TCPServer)\.|URI\.open\s*\(|"
+    r"\b(?:Faraday|HTTParty|RestClient)\b|LWP::|"
+    r"curl_(?:exec|init)\s*\(|fsockopen\s*\(|"
+    r"stream_socket_client\s*\(|"
     r"file_get_contents\s*\(\s*['\"]https?://", re.IGNORECASE)
 # Interpreter module servers serve the workspace to whoever asks:
 # python3 -m http.server is egress with no payload in the command.
@@ -1303,7 +1337,14 @@ def _stage_egress(stage: str, depth: int) -> bool:
         return True
     for sub in _EGRESS_SUBCOMMANDS.get(cmd, ()):
         if tuple(args[:len(sub)]) == sub:
+            # git archive is local unless it reads a remote repo.
+            if cmd == "git" and sub == ("archive",) and not any(
+                    a.startswith("--remote") for a in args):
+                continue
             return True
+    # A build that pushes is an upload; a plain build stays local.
+    if cmd in ("docker", "buildah", "podman") and "--push" in args:
+        return True
     if cmd == "find":
         for flag in ("-exec", "-execdir", "-ok", "-okdir"):
             if flag in args:
@@ -1330,9 +1371,13 @@ def _stage_egress(stage: str, depth: int) -> bool:
             return True
     # Interpreter one-liners reach the network by API name; a script
     # file argument is not analyzed (documented limit, like delete).
+    # Code flags differ per runtime: -c/-e, node/bun --eval, deno
+    # eval, php -r, and a herestring feeding stdin.
     if cmd in _INTERPRETERS and (
-            any(f in args for f in ("-c", "-e"))
-            or (cmd == "php" and "-r" in args)):
+            any(f in args for f in ("-c", "-e", "--eval"))
+            or (cmd == "deno" and args[:1] == ["eval"])
+            or (cmd == "php" and "-r" in args)
+            or "<<<" in args):
         return bool(_INTERPRETER_EGRESS_RE.search(stage))
     return False
 
@@ -1363,6 +1408,24 @@ def shell_egress_channels(command: str, _depth: int = 0) -> list[str]:
             if _stage_egress(stage, _depth):
                 name = _command_and_args(_tokens(stage))[0] or "shell"
                 if name not in channels:
+                    channels.append(name)
+    # Interpreter code fed on stdin (heredoc, herestring handled in
+    # the stage check, or a pipe into a bare interpreter) has no -c
+    # flag and its body splits into pseudo-stages, so judge the
+    # whole command by API name. A script-file argument means stdin
+    # is data, not code, and stays unanalyzed.
+    if _INTERPRETER_EGRESS_RE.search(cmd):
+        for pipeline in _split_pipelines(cmd):
+            for i, stage in enumerate(pipeline):
+                name, args = _command_and_args(_tokens(stage))
+                if name not in _INTERPRETERS:
+                    continue
+                script = [a for a in args
+                          if not a.startswith("-") and a != "-"
+                          and "<<" not in a]
+                stdin_code = any("<<" in a for a in args) or \
+                    (i > 0 and not script)
+                if stdin_code and name not in channels:
                     channels.append(name)
     return channels
 
