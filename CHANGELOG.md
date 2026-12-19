@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.34 - 2026-12-19
+
+Global options no longer hide a subcommand from the shell
+rules. Every subcommand check read the first argument, so
+`git -C repo push`, `kubectl -n prod apply`,
+`aws --profile prod s3 cp .env s3://...`,
+`docker --context prod exec box curl ...`, and
+`git -C repo push --force` all read as local or clean and
+skipped the secret scan and the force-push denylist
+(reproduced). Leading global options are now stripped before
+subcommand matching across the publish, deploy, tunnel,
+backup, broker, container-exec, and remote-fetch shapes,
+including attached values (`-nprod`), combined clusters
+(`git -pC repo push`), and the abbreviated long options git,
+pip, and aws accept (`git --git-d .git push`). A subcommand
+word used as a flag value or a pathspec (`git -C push status`,
+`git log push`) stays local, as do the same tools running a
+local subcommand.
+
+- 275 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.33 - 2026-12-19
 
 Punctuation-chunked encodings no longer slip the secret

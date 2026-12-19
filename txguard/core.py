@@ -1501,6 +1501,241 @@ def _rm_hit(args: list[str]) -> bool:
                              for t in _targets(args))
 
 
+# Global options that take a value, per subcommand tool. Every
+# subcommand rule below used to read args[0], so one global flag
+# hid the subcommand: `git -C repo push`, `kubectl -n prod apply`,
+# `aws --profile prod s3 cp .env s3://...`, and
+# `docker --context prod exec box curl ...` all read as local
+# (reproduced). _subcommand_args strips leading global options so
+# the rules see the subcommand the tool will actually run. Only
+# the value-taking flags need naming; a boolean global flag is
+# skipped as one token, an attached value (`-nprod`, `--repo=o/r`)
+# as one token, and a combined short cluster ending in a value
+# flag (`git -pC repo push`) eats the next token. A long flag that
+# is an unambiguous prefix of a value flag also eats the next
+# token, because git, pip, and aws accept abbreviated long
+# options (`git --git-d .git push`, `pip --prox http://...`).
+_GLOBAL_VALUE_FLAGS = {
+    "git": {"-C", "-c", "--git-dir", "--work-tree", "--namespace",
+            "--super-prefix", "--config-env", "--exec-path"},
+    "gh": {"-R", "--repo", "--hostname"},
+    "glab": {"-R", "--repo", "--hostname"},
+    "tea": {"-l", "--login", "-r", "--repo"},
+    "hub": {"-C"},
+    "jira": {"-p", "--project", "-c", "--config"},
+    "hg": {"-R", "--repository", "--cwd", "--config", "--encoding",
+           "--encodingmode", "--pager"},
+    "svn": {"--config-dir", "--config-option", "--username",
+            "--password"},
+    "docker": {"-H", "--host", "--context", "-l", "--log-level",
+               "--config", "--tlscacert", "--tlscert", "--tlskey"},
+    "podman": {"-c", "--connection", "--url", "-l", "--log-level",
+               "--root", "--runroot", "--storage-driver",
+               "--events-backend"},
+    "buildah": {"--root", "--runroot", "--storage-driver",
+                "-l", "--log-level", "--isolation"},
+    "nerdctl": {"-n", "--namespace", "--snapshotter",
+                "--cgroup-manager", "--data-root", "-a", "--address"},
+    "lxc": {"--project", "--config"},
+    "incus": {"--project", "--config"},
+    "kubectl": {"-n", "--namespace", "--context", "--cluster",
+                "--user", "-s", "--server", "--kubeconfig",
+                "--token", "--as", "--as-group",
+                "--certificate-authority", "--client-certificate",
+                "--client-key", "--request-timeout", "-v", "--v",
+                "--cache-dir", "--tls-server-name"},
+    "helm": {"-n", "--namespace", "--kube-context", "--kubeconfig",
+             "--kube-apiserver", "--kube-token", "--kube-as-user",
+             "--kube-as-group", "--kube-ca-file",
+             "--kube-tls-server-name", "--registry-config",
+             "--repository-config", "--repository-cache",
+             "--burst-limit", "--qps"},
+    "aws": {"--profile", "--region", "--endpoint-url", "--output",
+            "--query", "--color", "--ca-bundle",
+            "--cli-read-timeout", "--cli-connect-timeout"},
+    "gcloud": {"--project", "--account", "--configuration",
+               "--format", "--verbosity",
+               "--impersonate-service-account",
+               "--access-token-file", "--billing-project",
+               "--region", "--zone"},
+    "az": {"--subscription", "-o", "--output", "--query"},
+    "npm": {"--prefix", "--loglevel", "--registry", "--cache",
+            "--userconfig", "--globalconfig", "-w", "--workspace",
+            "--script-shell", "--editor"},
+    "pnpm": {"-C", "--dir", "-F", "--filter", "--filter-prod"},
+    "yarn": {"--cwd", "--global-folder", "--cache-folder",
+             "--modules-folder", "--registry", "--proxy",
+             "--https-proxy"},
+    "bun": {"--cwd", "--bunfig"},
+    "npx": {"-p", "--package", "--shell", "--node-options"},
+    "bunx": {"-p", "--package"},
+    "cargo": {"--manifest-path", "--config", "--color", "-Z",
+              "--target-dir"},
+    "pip": {"--proxy", "-i", "--index-url", "--extra-index-url",
+            "-f", "--find-links", "--trusted-host", "--cert",
+            "--client-cert", "--cache-dir", "--timeout",
+            "--retries", "--log", "--exists-action", "--python"},
+    "pip3": {"--proxy", "-i", "--index-url", "--extra-index-url",
+             "-f", "--find-links", "--trusted-host", "--cert",
+             "--client-cert", "--cache-dir", "--timeout",
+             "--retries", "--log", "--exists-action", "--python"},
+    "uv": {"--directory", "--project", "--cache-dir",
+           "--config-file", "-p", "--python", "--index",
+           "--index-url", "--default-index", "--color"},
+    "go": {"-C"},
+    "gem": {"--config-file"},
+    "terraform": {"-chdir"},
+    "pulumi": {"-C", "--cwd", "-s", "--stack", "--config-file"},
+    "rclone": {"--config", "--cache-dir", "--log-file",
+               "--log-level", "--log-format", "--bwlimit",
+               "--transfers", "--checkers", "--buffer-size",
+               "--timeout", "--contimeout", "--retries",
+               "--user-agent", "--dump"},
+    "mc": {"-C", "--config-dir"},
+    "b2": {"--profile"},
+    "s3cmd": {"-c", "--config", "--access_key", "--secret_key",
+              "--host", "--host-bucket", "--region"},
+    "gsutil": {"-o", "-h", "-u"},
+    "azcopy": set(),
+    "swift": {"-A", "--auth", "-U", "--user", "-K", "--key",
+              "-V", "--auth-version", "--retries", "--os-auth-url",
+              "--os-username", "--os-password", "--os-tenant-name",
+              "--os-tenant-id", "--os-project-name",
+              "--os-region-name", "--os-user-domain-name",
+              "--os-project-domain-name"},
+    "mvn": {"-f", "--file", "-s", "--settings", "-gs",
+            "--global-settings", "-P", "--activate-profiles",
+            "-pl", "--projects", "-D", "-t", "--toolchains",
+            "-gt", "--global-toolchains"},
+    "mvnw": {"-f", "--file", "-s", "--settings", "-gs",
+             "--global-settings", "-P", "--activate-profiles",
+             "-pl", "--projects", "-D", "-t", "--toolchains",
+             "-gt", "--global-toolchains"},
+    "gradle": {"-p", "--project-dir", "-b", "--build-file",
+               "-c", "--settings-file", "-g", "--gradle-user-home",
+               "-D", "-P", "-x", "--exclude-task", "--console",
+               "--max-workers", "--priority", "--warning-mode"},
+    "gradlew": {"-p", "--project-dir", "-b", "--build-file",
+                "-c", "--settings-file", "-g", "--gradle-user-home",
+                "-D", "-P", "-x", "--exclude-task", "--console",
+                "--max-workers", "--priority", "--warning-mode"},
+    "sbt": {"--sbt-dir", "--sbt-boot", "--ivy", "--sbt-version"},
+    "conan": {"--home"},
+    "jfrog": {"--server-id", "--url", "--user", "--password",
+              "--access-token"},
+    "hatch": {"-p", "--project", "-e", "--env", "--color"},
+    "poetry": {"-C", "--directory"},
+    "twine": {"--config-file", "-r", "--repository",
+              "--repository-url", "-u", "--username",
+              "-p", "--password"},
+    "wrangler": {"--cwd", "-c", "--config", "-e", "--env"},
+    "firebase": {"-P", "--project", "-c", "--config", "--account"},
+    "supabase": {"--workdir", "--profile"},
+    "railway": {"-p", "--project", "-e", "--environment",
+                "-s", "--service"},
+    "vercel": {"--cwd", "-Q", "--global-config", "-t", "--token",
+               "--scope", "--team"},
+    "netlify": {"-a", "--auth", "--cwd", "--site"},
+    "fly": {"-a", "--app", "-c", "--config", "-o", "--org",
+            "-r", "--region", "-t", "--access-token"},
+    "flyctl": {"-a", "--app", "-c", "--config", "-o", "--org",
+               "-r", "--region", "-t", "--access-token"},
+    "ngrok": {"--config", "--log", "--log-format", "--log-level",
+              "--region", "--authtoken", "--api-key"},
+    "cloudflared": {"--config", "--loglevel", "--logfile",
+                    "--metrics", "--pidfile", "--cred-file",
+                    "--credentials-file", "--origincert",
+                    "--edge-ip-version", "--protocol", "--retries",
+                    "--grace-period", "--transport-loglevel"},
+    "tailscale": {"--socket", "--timeout"},
+    "borg": {"-r", "--repo", "--remote-path", "--umask",
+             "--lock-wait", "--debug-topic", "--encryption"},
+    "nats": {"-s", "--server", "--user", "--password", "--token",
+             "--creds", "--nkey", "--tlscert", "--tlskey",
+             "--tlsca", "--context"},
+    "signal-cli": {"-u", "--username", "--config", "-o", "--output"},
+    "keybase": {"--home-dir", "--socket-file", "--log-file",
+                "--run-mode"},
+    "ipfs": {"--api", "--config", "--encoding", "--timeout"},
+    "sentry-cli": {"--auth-token", "--url", "--log-level"},
+    "influx": {"--host", "-t", "--token", "-o", "--org", "--config",
+               "--configs-path", "--config-name", "--active-config"},
+    "getent": {"-s", "--service"},
+    "deno": {"-c", "--config", "--import-map", "--lock", "--cert"},
+    "openssl": {"-config", "--config"},
+}
+# Boolean global flags that a prefix match could confuse with a
+# value flag (`docker --tls push` is a boolean plus the push
+# subcommand, not an abbreviated --tlscacert eating `push`), plus
+# the booleans of the abbreviation-accepting CLIs.
+_GLOBAL_BOOLEAN_FLAGS = {
+    "git": {"-p", "--paginate", "--no-pager", "--no-replace-objects",
+            "--bare", "--literal-pathspecs", "--glob-pathspecs",
+            "--noglob-pathspecs", "--icase-pathspecs",
+            "--no-optional-locks"},
+    "docker": {"--tls", "--tlsverify", "-D", "--debug"},
+    "borg": {"--debug", "--info", "-v", "--verbose", "-q", "--quiet"},
+    "pip": {"-q", "--quiet", "-v", "--verbose", "--no-cache-dir",
+            "--disable-pip-version-check", "--no-input",
+            "--isolated", "--require-virtualenv"},
+    "pip3": {"-q", "--quiet", "-v", "--verbose", "--no-cache-dir",
+             "--disable-pip-version-check", "--no-input",
+             "--isolated", "--require-virtualenv"},
+    "aws": {"--debug", "--no-verify-ssl", "--no-paginate",
+            "--no-sign-request", "--cli-auto-prompt"},
+    "hg": {"--traceback", "--time", "--profile", "-q", "--quiet",
+           "-v", "--verbose", "--debug", "--noninteractive"},
+    "svn": {"--password-from-stdin", "--no-auth-cache",
+            "--non-interactive", "--trust-server-cert"},
+}
+
+
+def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
+    """Args from the subcommand on, global options stripped.
+
+    Stops at the first positional, so `git log push` keeps `log`
+    as the subcommand and a pathspec named push stays local."""
+    value_flags = _GLOBAL_VALUE_FLAGS.get(cmd, set())
+    boolean_flags = _GLOBAL_BOOLEAN_FLAGS.get(cmd, set())
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if not arg.startswith("-") or arg in ("-", "--"):
+            break
+        if "=" in arg:
+            i += 1
+            continue
+        if arg in value_flags:
+            i += 2
+            continue
+        if arg in boolean_flags:
+            i += 1
+            continue
+        if arg.startswith("--"):
+            # Abbreviated long option: a prefix of a value flag
+            # (and of no boolean flag) eats the next token.
+            if len(arg) >= 5 and any(
+                    f.startswith(arg) for f in value_flags) \
+                    and not any(f.startswith(arg)
+                                for f in boolean_flags):
+                i += 2
+            else:
+                i += 1
+            continue
+        # Short cluster: a value flag first means the rest is its
+        # attached value (`-nprod`); a value flag last means the
+        # next token is its value (`git -pC repo push`).
+        letters = arg[1:]
+        if letters and f"-{letters[0]}" in value_flags:
+            i += 1
+        elif len(letters) > 1 and letters.isalpha() \
+                and f"-{letters[-1]}" in value_flags:
+            i += 2
+        else:
+            i += 1
+    return args[i:]
+
+
 def _stage_hits(stage: str, depth: int) -> list[str]:
     hits: list[str] = []
     tokens = _tokens(stage)
@@ -1562,15 +1797,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             t.startswith(("/etc/", "/usr/", "/boot/", "/bin/", "/sbin/"))
             for t in _targets(args)):
         hits.append("truncate_system_file")
-    if cmd == "git" and args and args[0] == "push":
+    git_sub = _subcommand_args(cmd, args) if cmd == "git" else []
+    if git_sub and git_sub[0] == "push":
         # A `+` refspec forces without --force, with or without a
         # colon (`+main`, `+HEAD:main`); a `:branch` refspec and
-        # --delete remove the remote branch.
-        if "--force" in args or "f" in short or any(
-                a.startswith("+") and len(a) > 1 for a in args):
+        # --delete remove the remote branch. Global options
+        # (`git -C repo push -f`) hide none of it.
+        push_short, _ = _short_flags(git_sub)
+        if "--force" in git_sub or "f" in push_short or any(
+                a.startswith("+") and len(a) > 1 for a in git_sub):
             hits.append("git_force_push")
-        if "--delete" in args or "d" in short or any(
-                a.startswith(":") and len(a) > 1 for a in args):
+        if "--delete" in git_sub or "d" in push_short or any(
+                a.startswith(":") and len(a) > 1 for a in git_sub):
             hits.append("git_remote_branch_delete")
     if cmd in _SQL_CLIENTS and _SQL_DROP_RE.search(stage):
         hits.append("sql_drop")
@@ -1951,6 +2189,16 @@ def _remote_fetch_egress(cmd: str, args: list[str]) -> bool:
         if rest and rest[0] == "webbrowser":
             return _has_url_arg(rest[1:])
         return False
+    # Global options hide the fetch subcommand the same way they
+    # hide a publish one: `git -C repo clone https://...`,
+    # `pip --proxy http://... install https://...`. Database
+    # clients and uvx/open keep their whole arg list: their host
+    # or URL can sit inside a leading flag's value.
+    if cmd in ("git", "hg", "svn", "pip", "pip3", "uv", "npm",
+               "pnpm", "yarn", "bun", "go", "cargo", "gem"):
+        args = _subcommand_args(cmd, args)
+        if not args:
+            return False
     sub = args[0]
     if cmd == "git" and sub in ("clone", "fetch", "pull", "ls-remote"):
         return _has_url_arg(args[1:])
@@ -2019,7 +2267,8 @@ def _stage_egress(stage: str, depth: int) -> bool:
         return True
     # getent hosts <name> is a DNS query; other getent databases
     # (passwd, group) are local lookups.
-    if cmd == "getent" and args[:1] == ["hosts"]:
+    if cmd == "getent" \
+            and _subcommand_args(cmd, args)[:1] == ["hosts"]:
         return True
     # Tunnel runners with no publish subcommand: lt/frpc run the
     # tunnel as their whole job; --help/--version stay local.
@@ -2028,13 +2277,15 @@ def _stage_egress(stage: str, depth: int) -> bool:
     if cmd in ("lt", "frpc"):
         return bool(args) and not any(
             a in ("-h", "--help", "-v", "--version") for a in args)
-    if cmd == "cloudflared" and args[:1] == ["tunnel"]:
+    if cmd == "cloudflared" \
+            and _subcommand_args(cmd, args)[:1] == ["tunnel"]:
         return not any(a in ("info", "list", "login", "create",
                              "delete", "cleanup")
-                       for a in args[1:2])
-    if cmd == "tailscale" and args[:1] in (["serve"], ["funnel"]):
+                       for a in _subcommand_args(cmd, args)[1:2])
+    if cmd == "tailscale" and _subcommand_args(cmd, args)[:1] in (
+            ["serve"], ["funnel"]):
         return not any(a in ("status", "off", "reset")
-                       for a in args[1:])
+                       for a in _subcommand_args(cmd, args)[1:])
     if cmd == "gpg" and "--send-keys" in args:
         return True
     # Backup to a named remote repository uploads the workspace;
@@ -2049,7 +2300,8 @@ def _stage_egress(stage: str, depth: int) -> bool:
             if re.match(r"(?:s3|gs|azure|b2|sftp|rest|swift|"
                         r"rclone):", repo):
                 return True
-    if cmd == "borg" and args[:1] == ["create"]:
+    if cmd == "borg" \
+            and _subcommand_args(cmd, args)[:1] == ["create"]:
         return any(a.startswith("ssh://")
                    or re.match(r"^[\w.+-]+@[\w.-]+:", a)
                    for a in args[1:])
@@ -2061,7 +2313,8 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # default/localhost broker stays local like a local database.
     if cmd in ("mosquitto_pub", "kafka-console-producer",
                "nats", "amqp-publish"):
-        if cmd == "nats" and args[:1] != ["pub"]:
+        if cmd == "nats" \
+                and _subcommand_args(cmd, args)[:1] != ["pub"]:
             return False
         for i, a in enumerate(args):
             host = ""
@@ -2088,8 +2341,9 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # php -S host:port is the built-in web server.
     if cmd == "php" and "-S" in args:
         return True
+    sub_args = _subcommand_args(cmd, args)
     for sub in _EGRESS_SUBCOMMANDS.get(cmd, ()):
-        if tuple(args[:len(sub)]) == sub:
+        if tuple(sub_args[:len(sub)]) == sub:
             # git archive is local unless it reads a remote repo.
             if cmd == "git" and sub == ("archive",) and not any(
                     a.startswith("--remote") for a in args):
@@ -2100,8 +2354,8 @@ def _stage_egress(stage: str, depth: int) -> bool:
         return True
     # Static servers serve the workspace: npx serve, ruby httpd.
     if cmd in ("npx", "bunx") or (
-            cmd in ("yarn", "pnpm") and args[:1] == ["dlx"]):
-        rest = [a for a in args if not a.startswith("-")]
+            cmd in ("yarn", "pnpm") and sub_args[:1] == ["dlx"]):
+        rest = [a for a in sub_args if not a.startswith("-")]
         if rest and rest[0] == "dlx":
             rest = rest[1:]
         if rest and rest[0] in ("serve", "http-server",
@@ -2114,9 +2368,9 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # is not. The first positional is the container/instance.
     if depth < 3 and (
             (cmd in ("docker", "podman", "nerdctl", "lxc", "incus",
-                     "multipass") and args[:1] == ["exec"])
-            or (cmd == "vagrant" and args[:1] == ["ssh"])):
-        rest = args[1:]
+                     "multipass") and sub_args[:1] == ["exec"])
+            or (cmd == "vagrant" and sub_args[:1] == ["ssh"])):
+        rest = sub_args[1:]
         if cmd == "vagrant":
             for flag in ("-c", "--command"):
                 if flag in rest:
@@ -2170,7 +2424,8 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # eval, php -r, and a herestring feeding stdin.
     if cmd in _INTERPRETERS and (
             any(f in args for f in ("-c", "-e", "--eval"))
-            or (cmd == "deno" and args[:1] == ["eval"])
+            or (cmd == "deno"
+                and _subcommand_args(cmd, args)[:1] == ["eval"])
             or (cmd == "php" and "-r" in args)
             or "<<<" in args):
         return bool(_INTERPRETER_EGRESS_RE.search(stage))
