@@ -249,7 +249,8 @@ class PostgresAdapter:
         rows = self._fetchall(
             "SELECT column_name, data_type, character_maximum_length, "
             "numeric_precision, numeric_scale, is_nullable, column_default, "
-            "is_identity, identity_generation "
+            "is_identity, identity_generation, is_generated, "
+            "generation_expression "
             "FROM information_schema.columns "
             "WHERE table_schema = %s AND table_name = %s "
             "ORDER BY ordinal_position",
@@ -528,6 +529,13 @@ class PostgresAdapter:
                     "default": r[6],
                     "is_identity": r[7] == "YES",
                     "identity_generation": r[8],
+                    # A generated column recreated as a plain one
+                    # keeps its restored values but loses the
+                    # derivation, and rollback still claimed
+                    # hash-identical. The expression joins the
+                    # captured schema, so canonical() covers it.
+                    "is_generated": r[9] == "ALWAYS",
+                    "generation_expression": r[10],
                 }
                 for r in rows
             ],
@@ -540,6 +548,16 @@ class PostgresAdapter:
     def _columns(self, table: str) -> list[str]:
         meta = self._columns_meta(table)
         return [c["name"] for c in meta["columns"]] if meta else []
+
+    def _writable_columns(self, meta: Optional[dict]) -> list[str]:
+        """Columns a restore may write: generated columns reject
+        inserts and updates, and their values follow from the
+        restored base columns anyway."""
+        if not meta:
+            return []
+        return [
+            c["name"] for c in meta["columns"] if not c.get("is_generated")
+        ]
 
     def get_table(self, table: str) -> Optional[list[dict]]:
         """Rows as dicts (primary-key order when a PK exists), or None
@@ -719,7 +737,10 @@ class PostgresAdapter:
                     still_added.append(row)
                     continue
                 still_removed.remove(original)
-                set_cols = [c for c in columns if c not in pk]
+                writable = set(self._writable_columns(meta))
+                set_cols = [
+                    c for c in columns if c not in pk and c in writable
+                ]
                 clauses = []
                 params: list[Any] = []
                 for col in columns:
@@ -772,7 +793,8 @@ class PostgresAdapter:
                 if row in current:
                     current.remove(row)
                     continue
-                cols = [c for c in columns if c in row]
+                writable = set(self._writable_columns(meta))
+                cols = [c for c in columns if c in row and c in writable]
                 sql = (
                     f'INSERT INTO {self._q(child)} '
                     f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
@@ -888,7 +910,12 @@ class PostgresAdapter:
             elif col["data_type"] == "numeric" and col["precision"]:
                 type_sql += f'({col["precision"]},{col["scale"] or 0})'
             definition = f'"{col["name"]}" {type_sql}'
-            if col.get("is_identity"):
+            if col.get("is_generated") and col.get("generation_expression"):
+                definition += (
+                    " GENERATED ALWAYS AS "
+                    f"({col['generation_expression']}) STORED"
+                )
+            elif col.get("is_identity"):
                 generation = col.get("identity_generation") or "BY DEFAULT"
                 if generation not in ("ALWAYS", "BY DEFAULT"):
                     generation = "BY DEFAULT"
@@ -1019,8 +1046,9 @@ class PostgresAdapter:
                 missing.append(row)
         for row in excess:
             self._delete_one(table, columns, row)
+        writable = set(self._writable_columns(meta))
         for row in missing:
-            cols = [c for c in columns if c in row]
+            cols = [c for c in columns if c in row and c in writable]
             sql = (
                 f'INSERT INTO {self._q(table)} '
                 f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '

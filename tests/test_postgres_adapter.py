@@ -233,21 +233,47 @@ class _ShimCursor:
             self._rows = self._cur.fetchall()
         elif "information_schema.columns" in sql:
             table = params[1]
-            self._cur.execute(f'PRAGMA table_info("{table}")')
-            self._rows = [
-                (
-                    name,
-                    (decl or "text").lower(),
-                    None,
-                    None,
-                    None,
-                    "NO" if notnull or pk else "YES",
-                    default,
-                    "NO",
-                    None,
+            # table_xinfo, not table_info: generated columns are
+            # hidden from table_info (hidden 2/3) but Postgres
+            # information_schema lists them. The generation
+            # expression is parsed back out of the CREATE TABLE.
+            self._cur.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' "
+                "AND name = ?",
+                (table,),
+            )
+            create_sql = (self._cur.fetchone() or [""])[0] or ""
+            self._cur.execute(f'PRAGMA table_xinfo("{table}")')
+            self._rows = []
+            for _cid, name, decl, notnull, default, pk, hidden in (
+                self._cur.fetchall()
+            ):
+                if hidden not in (0, 2, 3):
+                    continue
+                generated = hidden in (2, 3)
+                expr = None
+                if generated:
+                    m = re.search(
+                        rf'"?{name}"?[^,]*?GENERATED ALWAYS AS '
+                        r"\((.+?)\)\s*(?:STORED|VIRTUAL)?\s*(?:,|\))",
+                        create_sql,
+                    )
+                    expr = m.group(1) if m else None
+                self._rows.append(
+                    (
+                        name,
+                        (decl or "text").lower(),
+                        None,
+                        None,
+                        None,
+                        "NO" if notnull or pk else "YES",
+                        None if generated else default,
+                        "NO",
+                        None,
+                        "ALWAYS" if generated else "NEVER",
+                        expr,
+                    )
                 )
-                for _cid, name, decl, notnull, default, pk in self._cur.fetchall()
-            ]
         elif "constraint_column_usage" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
@@ -835,6 +861,52 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.db.insert_row("users", {"id": 9, "name": "ok", "score": 1.0})
         self.assertEqual(self.conn.commits, before + 1)
 
+    def test_drop_rollback_restores_generated_column(self):
+        # A generated column used to come back plain (or vanish
+        # from the captured schema): restored values stayed, the
+        # derivation was gone, rollback claimed hash-identical.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE priced (id BIGINT PRIMARY KEY, qty BIGINT, "
+            "total BIGINT GENERATED ALWAYS AS (qty * 2) STORED)"
+        )
+        cur.execute("INSERT INTO priced (id, qty) VALUES (1, 21)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="priced")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("priced"),
+            [{"id": 1, "qty": 21, "total": 42}],
+        )
+        # The derivation is back, not just the restored value.
+        cur.execute("INSERT INTO priced (id, qty) VALUES (2, 5)")
+        self.conn.commit()
+        self.assertEqual(self.db.get_table("priced")[1]["total"], 10)
+
+    def test_delete_rollback_restores_row_with_generated_column(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE priced (id BIGINT PRIMARY KEY, qty BIGINT, "
+            "total BIGINT GENERATED ALWAYS AS (qty * 2) STORED)"
+        )
+        cur.execute("INSERT INTO priced (id, qty) VALUES (1, 21)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows",
+                table="priced",
+                where_key="id",
+                where_value=1,
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("priced"),
+            [{"id": 1, "qty": 21, "total": 42}],
+        )
+
     def test_drop_rollback_restores_table_owner(self):
         # A recreated table used to come back owned by the adapter
         # connection's role, so owner-implicit privileges silently
@@ -1174,6 +1246,31 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "INSERT INTO scratch (body) VALUES ('d') RETURNING id"
             )
             self.assertEqual(cur.fetchone()[0], 4)
+        self.raw.commit()
+
+    def test_drop_rollback_restores_generated_column(self):
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE priced (id BIGINT PRIMARY KEY, "
+                "qty BIGINT, total BIGINT GENERATED ALWAYS AS "
+                "(qty * 2) STORED)"
+            )
+            cur.execute("INSERT INTO priced (id, qty) VALUES (1, 21)")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="priced")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("priced"),
+            [{"id": 1, "qty": 21, "total": 42}],
+        )
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "INSERT INTO priced (id, qty) VALUES (2, 5) "
+                "RETURNING total"
+            )
+            self.assertEqual(cur.fetchone()[0], 10)
         self.raw.commit()
 
 

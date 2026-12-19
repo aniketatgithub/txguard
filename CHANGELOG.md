@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.46 - 2026-12-19
+
+Postgres drop-undo now restores generated columns. The captured
+schema did not record the generation expression, so a dropped
+table came back with the column plain and writable: restored
+values stayed, the derivation was gone, and rollback still
+claimed a hash-identical restore. The expression is captured
+with the schema (so a concurrent human change to it is a hash
+mismatch, never silently reversed), recreated as GENERATED
+ALWAYS AS (...) STORED, and restore writes skip generated
+columns, whose values follow from the restored base columns.
+Cascade child restores skip them too.
+
+- 306 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.45 - 2026-12-19
 
 Postgres drop-undo now restores the table owner. A recreated
