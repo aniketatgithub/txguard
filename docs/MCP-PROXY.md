@@ -36,13 +36,19 @@ Options:
 ## What is enforced
 
 **Tool-description pinning.** The first `tools/list` response pins a
-SHA-256 of each tool's name, description, and input schema (trust on
-first use, recorded in the pins file). On later connects, a changed
-description or schema: the MCP rug pull, where a benign tool quietly
-gains instructions: blocks calls to that tool with a
-`tool_description_changed` error until a human reviews the change
-and updates or deletes the pin. A tool that appears after pins exist
-is blocked as `unpinned_tool` unless `--accept-new-tools` is passed.
+SHA-256 of each tool's name, description, input schema, and
+annotations (trust on first use, recorded in the pins file). On
+later connects, a changed description, schema, or annotation set:
+the MCP rug pull, where a benign tool quietly gains instructions or
+flips to `readOnlyHint` to slip past freeze: blocks calls to that
+tool with a `tool_description_changed` error until a human reviews
+the change and updates or deletes the pin. Tools pinned before
+annotations joined the pin, presenting none, keep their legacy hash;
+adding annotations later is a re-pin review. A tool listed twice in
+one response is blocked as ambiguous, so the second entry cannot
+clear the first entry's block or swap in looser flags. A tool that
+appears after pins exist is blocked as `unpinned_tool` unless
+`--accept-new-tools` is passed.
 Reviewing a change is deliberate: read the new description, then
 delete that tool's line from the pins file and reconnect, or delete
 the whole file to re-pin everything.
@@ -56,16 +62,25 @@ lethal-trifecta taint (private data plus untrusted content blocks
 egress for the rest of the session), and the call budget. A blocked
 call is never forwarded; the client receives a JSON-RPC error
 (code -32001) whose `data.rules` names the rules that fired.
+Protocol shapes that would skip the check are refused instead: a
+`tools/call` sent as a notification (no id, or a null id) is
+dropped, never forwarded; malformed `params` gets a
+`malformed_call` error; and a request reusing an id that is still
+pending gets `duplicate_request_id`, so a response cannot be
+bookkept against the wrong call.
 
-**Result bookkeeping.** Results update taint and teach the guard
-concrete secret values, so a later encoded copy of a secret read
-through one tool is blocked at an egress tool. An egress result that
-itself carries a secret is withheld from the client.
+**Result bookkeeping.** Results and error results alike update
+taint and teach the guard concrete secret values, so a later encoded
+copy of a secret read through one tool, including one that arrived
+in an error message, is blocked at an egress tool. An egress result
+or error that itself carries a secret is withheld from the client.
 
 **Tool flags.** MCP annotations are honored when present:
-`readOnlyHint` means not mutating, `openWorldHint` means egress plus
-untrusted. Absent annotations, a tool is treated as mutating, the
-conservative default. Override or add flags per tool in a config
+`readOnlyHint` means not mutating (unless a contradicting
+`destructiveHint` is also set, which fails closed to mutating),
+`openWorldHint` means egress plus untrusted. Absent or malformed
+annotations, a tool is treated as mutating, the conservative
+default. Override or add flags per tool in a config
 file:
 
 ```json

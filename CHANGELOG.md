@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.19 - 2026-12-18
+
+MCP proxy protocol shapes. Reproduced before: a `tools/call` sent
+as a notification (no id) was forwarded with no firewall check at
+all, an error result skipped taint and secret learning (and an
+egress error carrying a secret reached the client), a second
+request reusing a pending id overwrote the first request's
+bookkeeping, malformed `params` or `annotations` crashed a pump,
+annotations were not pinned so a quiet flip to `readOnlyHint`
+slipped a tool past freeze, and a duplicate tool entry in one
+`tools/list` cleared the rug-pull block the first entry earned.
+Now: notification calls are dropped, malformed calls get a
+`malformed_call` error, pending-id reuse gets
+`duplicate_request_id`, error results are bookkept like results
+(egress errors carrying a secret are withheld), annotations are
+part of the pin (tools pinned earlier with no annotations keep
+their legacy hash; adding annotations later is a re-pin review),
+a `destructiveHint` contradicting `readOnlyHint` stays mutating,
+and duplicate tool entries block as ambiguous.
+
+- 261 tests (4 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.18 - 2026-12-18
 
 Known secrets split across egress calls. Reproduced as allowed

@@ -28,6 +28,11 @@ for line in sys.stdin:
         continue
     msg = json.loads(line)
     method = msg.get("method")
+    if method == "tools/call":
+        # Record even a notification-shaped call: a server that
+        # executes those is exactly what the proxy must starve.
+        with open(marker, "a") as fh:
+            fh.write(msg["params"]["name"] + "\\n")
     if "id" not in msg:
         continue
     if method == "initialize":
@@ -37,8 +42,13 @@ for line in sys.stdin:
         result = {"tools": spec["tools"]}
     elif method == "tools/call":
         name = msg["params"]["name"]
-        with open(marker, "a") as fh:
-            fh.write(name + "\\n")
+        if name in spec.get("errors", {}):
+            sys.stdout.write(json.dumps(
+                {"jsonrpc": "2.0", "id": msg["id"],
+                 "error": {"code": -32000,
+                           "message": spec["errors"][name]}}) + "\\n")
+            sys.stdout.flush()
+            continue
         text = spec.get("results", {}).get(name, "ok:" + name)
         result = {"content": [{"type": "text", "text": text}]}
     else:
@@ -104,6 +114,16 @@ class ProxySession:
     def call(self, name, arguments=None):
         return self.rpc("tools/call",
                         {"name": name, "arguments": arguments or {}})
+
+    def send(self, msg):
+        self.proc.stdin.write(json.dumps(msg) + "\n")
+        self.proc.stdin.flush()
+
+    def read(self):
+        try:
+            return json.loads(self._lines.get(timeout=10))
+        except queue.Empty:
+            raise AssertionError("no message from proxy")
 
     def listed_calls(self):
         self.rpc("initialize", {})
@@ -249,6 +269,104 @@ class McpProxyTests(unittest.TestCase):
         self.assertIn("budget", resp["error"]["data"]["rules"])
         self.assertEqual(s.marker_calls(), ["echo", "echo"])
         s.close()
+
+    def test_notification_and_malformed_calls_never_forwarded(self):
+        s = self.session({"tools": [tool("echo")]})
+        s.listed_calls()
+        # A tools/call with no id has no response to withhold; if
+        # forwarded, a server that executes notifications runs it
+        # with no firewall check at all.
+        s.send({"jsonrpc": "2.0", "method": "tools/call",
+                "params": {"name": "echo", "arguments": {}}})
+        s.send({"jsonrpc": "2.0", "id": None, "method": "tools/call",
+                "params": {"name": "echo", "arguments": {}}})
+        # Malformed params used to crash the client pump outright.
+        s.send({"jsonrpc": "2.0", "id": 90, "method": "tools/call",
+                "params": ["echo"]})
+        resp = s.read()
+        self.assertIn("malformed_call", resp["error"]["data"]["rules"])
+        # The proxy is still alive and only the real call lands.
+        self.assertIn("result", s.call("echo"))
+        self.assertEqual(s.marker_calls(), ["echo"])
+        s.close()
+
+    def test_error_results_bookkept_and_egress_error_withheld(self):
+        spec = {"tools": [tool("read_secret"), tool("send"),
+                          tool("fetch")],
+                "errors": {"read_secret": f"api_key = {SECRET}",
+                           "fetch": f"upstream said api_key = {SECRET}"}}
+        config = {"tools": {"read_secret": {"private": True},
+                            "send": {"egress": True},
+                            "fetch": {"egress": True}}}
+        s = self.session(spec, config=config)
+        s.listed_calls()
+        resp = s.call("read_secret")
+        self.assertIn("error", resp)  # the agent sees the failure
+        # But the secret in that error was learned, so an encoded
+        # copy at an egress tool is blocked like a result-read one.
+        encoded = base64.b64encode(SECRET.encode()).decode()
+        resp = s.call("send", {"body": encoded})
+        self.assertIn("secret_egress", resp["error"]["data"]["rules"])
+        # And an egress tool's own error carrying a secret is
+        # withheld, exactly like its result would be.
+        resp = s.call("fetch", {"url": "https://example.com"})
+        self.assertIn("secret_egress", resp["error"]["data"]["rules"])
+        self.assertNotIn(SECRET, json.dumps(resp))
+        self.assertEqual(s.marker_calls(), ["read_secret", "fetch"])
+        s.close()
+
+    def test_annotation_flip_is_a_rug_pull(self):
+        s = self.session({"tools": [tool("echo")]})
+        s.listed_calls()
+        s.call("echo")
+        s.close()
+        # Same name, description, and schema; only a new
+        # readOnlyHint that would slip the tool past freeze.
+        spec2 = {"tools": [tool("echo",
+                                annotations={"readOnlyHint": True})]}
+        s2 = self.session(spec2, extra_args=["--freeze"])
+        s2.listed_calls()
+        resp = s2.call("echo")
+        self.assertIn("tool_description_changed",
+                      resp["error"]["data"]["rules"])
+        self.assertEqual(s2.marker_calls(), ["echo"])  # only run one
+        s2.close()
+
+    def test_duplicate_id_and_duplicate_tool_fail_closed(self):
+        # Deterministic unit pass over the pumps: no server races.
+        import io
+        from txguard.mcp_proxy import McpProxy
+        pins = Path(self.tmp.name) / "unit-pins.json"
+        proxy = McpProxy(["true"], pins_path=pins)
+        proxy._client_out = io.StringIO()
+        proxy._server_in = io.StringIO()
+        proxy._on_tools_list([
+            {"name": "a", "description": "d", "inputSchema": {}},
+            {"name": "b", "description": "d", "inputSchema": {}},
+            # Malformed annotations must not crash the pump or
+            # loosen the tool: it stays mutating.
+            {"name": "c", "description": "d", "inputSchema": {},
+             "annotations": "readOnly"},
+        ])
+        self.assertTrue(proxy.guard.tools["c"].mutating)
+        lines = "".join(
+            json.dumps({"jsonrpc": "2.0", "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": name, "arguments": {}}}) + "\n"
+            for name in ("a", "b"))
+        proxy._client_to_server(io.StringIO(lines))
+        # Only the first call forwarded; its pending entry still
+        # names it, so its result cannot be booked to the second.
+        self.assertEqual(len(proxy._server_in.getvalue().splitlines()), 1)
+        self.assertEqual(proxy._pending["1"][1], "a")
+        self.assertIn("duplicate_request_id",
+                      proxy._client_out.getvalue())
+        # A duplicate entry cannot clear a rug-pull block.
+        proxy._on_tools_list([
+            {"name": "a", "description": "changed", "inputSchema": {}},
+            {"name": "a", "description": "d", "inputSchema": {}},
+        ])
+        self.assertIn("a", proxy.blocked_tools)
 
     def test_missing_command_is_usage_error(self):
         proc = subprocess.run(

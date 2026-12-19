@@ -14,25 +14,35 @@ rollbackable.
 What it enforces, reusing the same Guard verdicts as the Python API:
 
 - Tool-description pinning. The first tools/list response pins a
-  SHA-256 of each tool's name, description, and input schema to a
-  pins file outside the workspace (trust on first use, recorded).
-  On later connects a changed description or schema (the MCP rug
-  pull) blocks calls to that tool until a human reviews and deletes
-  or updates the pin. A tool that appears after pins exist is
-  blocked too, unless --accept-new-tools is passed.
+  SHA-256 of each tool's name, description, input schema, and
+  annotations to a pins file outside the workspace (trust on first
+  use, recorded). On later connects a changed description, schema,
+  or annotation set (the MCP rug pull, including a quiet flip to
+  readOnlyHint) blocks calls to that tool until a human reviews and
+  deletes or updates the pin. A tool that appears after pins exist
+  is blocked too, unless --accept-new-tools is passed, and a tool
+  listed twice in one response is blocked as ambiguous rather than
+  letting the second entry clear the first entry's block.
 - Per-call firewall. tools/call is checked before it is forwarded:
   freeze, irreversible gating, secret-egress scan (including encoded
   forms of secret values seen in earlier results), lethal-trifecta
   taint, and the per-session budget. A blocked call is never
   forwarded; the client gets a JSON-RPC error naming the rules.
-- Result bookkeeping. Results update taint (private / untrusted),
-  teach the guard concrete secret values, and an egress result that
-  carries a secret is withheld from the client.
+  Protocol shapes that would skip the check are refused instead:
+  a tools/call notification (no id, or a null id) is dropped, a
+  malformed params value is answered with an error, and a request
+  reusing an id that is still pending is blocked so its response
+  cannot be attributed to the wrong call.
+- Result bookkeeping. Results and error results alike update taint
+  (private / untrusted) and teach the guard concrete secret values,
+  and an egress result or error that carries a secret is withheld
+  from the client.
 
 Tool flags come from MCP annotations when present (readOnlyHint ->
-not mutating, openWorldHint -> egress + untrusted; absent annotations
-mean mutating, the conservative default) and can be overridden per
-tool in a JSON config: {"tools": {"send_email": {"egress": true,
+not mutating unless destructiveHint contradicts it, openWorldHint ->
+egress + untrusted; absent or malformed annotations mean mutating,
+the conservative default) and can be overridden per tool in a JSON
+config: {"tools": {"send_email": {"egress": true,
 "irreversible": true}, "read_file": {"private": true}}}.
 
 Honest limits: a call to a tool the client never listed is blocked
@@ -66,12 +76,35 @@ def default_pins_path(command: list[str]) -> Path:
 
 
 def _canonical_schema(tool: dict) -> str:
-    return json.dumps(tool.get("inputSchema") or {}, sort_keys=True)
+    return json.dumps(tool.get("inputSchema") or {}, sort_keys=True,
+                      default=str)
+
+
+def _annotations(tool: dict) -> dict:
+    ann = tool.get("annotations")
+    return ann if isinstance(ann, dict) else {}
+
+
+def _pin_for(name: str, description: str, tool: dict) -> str:
+    schema = _canonical_schema(tool)
+    ann = _annotations(tool)
+    if ann:
+        # Annotations decide the tool's flags, so they are part of
+        # the pinned presentation: flipping readOnlyHint on later is
+        # a rug pull, not a free pass under freeze. Tools pinned
+        # before annotations joined the pin, with none presented,
+        # keep their legacy hash and are not force re-pinned.
+        schema += "\x00annotations\x00" + json.dumps(
+            ann, sort_keys=True, default=str)
+    return pin_hash(name, description, schema)
 
 
 def _flags_from_annotations(tool: dict) -> dict:
-    ann = tool.get("annotations") or {}
-    flags = {"mutating": not ann.get("readOnlyHint", False)}
+    ann = _annotations(tool)
+    # A destructiveHint contradicting readOnlyHint fails closed:
+    # the tool stays mutating until a human config says otherwise.
+    flags = {"mutating": not ann.get("readOnlyHint", False)
+             or bool(ann.get("destructiveHint", False))}
     if ann.get("openWorldHint"):
         flags["egress"] = True
         flags["untrusted"] = True
@@ -131,15 +164,35 @@ class McpProxy:
             print(f"txguard mcp-proxy: cannot save pins: {exc}", file=sys.stderr)
 
     def _on_tools_list(self, tools: list) -> None:
+        if not isinstance(tools, list):
+            return
         changed = False
+        seen: set[str] = set()
         for entry in tools:
-            if not isinstance(entry, dict) or not entry.get("name"):
+            if not isinstance(entry, dict):
                 continue
-            name = str(entry["name"])
-            description = str(entry.get("description") or "")
+            name = entry.get("name")
+            description = entry.get("description") or ""
+            if not isinstance(name, str) or not name \
+                    or not isinstance(description, str):
+                # An entry that cannot be named or described exactly
+                # is not registered; calls to it fail closed as
+                # unknown instead of crashing the server pump.
+                continue
+            if name in seen:
+                # Two entries for one name is an ambiguous
+                # presentation: the second must not clear a block
+                # the first one earned, or swap in looser flags.
+                self.blocked_tools[name] = (
+                    "tool listed more than once in one tools/list "
+                    "response; ambiguous presentation, review the "
+                    "server before trusting it")
+                continue
+            seen.add(name)
             schema = _canonical_schema(entry)
-            pin = pin_hash(name, description, schema)
+            pin = _pin_for(name, description, entry)
             known = self.pins.get(name)
+            clean = False
             if known is None:
                 if self._pins_existed and not self.accept_new_tools:
                     self.blocked_tools[name] = (
@@ -148,19 +201,28 @@ class McpProxy:
                 else:
                     self.pins[name] = pin
                     changed = True
+                    clean = True
                     self.blocked_tools.pop(name, None)
             elif known != pin:
                 self.blocked_tools[name] = (
-                    "tool description or schema changed since it was pinned "
+                    "tool description, schema, or annotations changed "
+                    "since it was pinned "
                     f"({known[:12]}... -> {pin[:12]}...); possible MCP rug "
                     "pull, review before re-pinning")
             else:
+                clean = True
                 self.blocked_tools.pop(name, None)
-            flags = _flags_from_annotations(entry)
+            existing = self.guard.tools.get(name)
+            if existing is not None and not clean:
+                # A blocked presentation never loosens the flags of
+                # the tool that was pinned; they only move on a
+                # presentation that matches the pin.
+                continue
+            flags = _flags_from_annotations(entry) if clean \
+                else {"mutating": True}
             for key, value in (self.tool_flags.get(name) or {}).items():
                 if key in _FLAG_NAMES:
                     flags[key] = bool(value)
-            existing = self.guard.tools.get(name)
             if existing is None:
                 self.guard.register(Tool(
                     name=name, description=description,
@@ -170,6 +232,7 @@ class McpProxy:
                     # presented-description check agrees with the block.
                     self.guard.tools[name].pin = known
             else:
+                existing.description = description
                 for key, value in flags.items():
                     setattr(existing, key, value)
         if changed:
@@ -211,16 +274,49 @@ class McpProxy:
             if not isinstance(msg, dict):
                 continue
             method = msg.get("method")
-            if method == "tools/call" and "id" in msg:
-                params = msg.get("params") or {}
-                name = str(params.get("name") or "")
+            if method == "tools/call" and msg.get("id") is None:
+                # A call sent as a notification has no response to
+                # withhold and would skip every check if forwarded;
+                # some servers execute it anyway. Drop it, exactly
+                # like a malformed line. Legitimate notifications
+                # (initialized, cancelled) still pass below.
+                print("txguard mcp-proxy: dropped tools/call "
+                      "notification (no request id)", file=sys.stderr)
+                continue
+            if method and "id" in msg:
+                pending_key = json.dumps(msg["id"], sort_keys=True,
+                                         default=str)
+                with self._lock:
+                    duplicate = pending_key in self._pending
+                if duplicate:
+                    # Reusing a pending id would overwrite the first
+                    # request's bookkeeping, attributing its result
+                    # (taint, secret learning, egress withholding)
+                    # to the second call. Refuse the reuse; ids are
+                    # free again once their response lands.
+                    self._send_error(msg["id"], Blocked(
+                        "", ["duplicate_request_id"],
+                        "request id is already pending; refusing to "
+                        "forward a second request with the same id"))
+                    continue
+            if method == "tools/call":
+                params = msg.get("params")
+                name = params.get("name") if isinstance(params, dict) \
+                    else None
+                if not isinstance(name, str) or not name:
+                    self._send_error(msg["id"], Blocked(
+                        "", ["malformed_call"],
+                        "tools/call params must be an object naming "
+                        "the tool"))
+                    continue
                 args = params.get("arguments") or {}
                 if not isinstance(args, dict):
                     args = {"arguments": args}
                 reason = self.blocked_tools.get(name)
                 if reason is not None:
                     rule = ("tool_description_changed"
-                            if "changed" in reason else "unpinned_tool")
+                            if "changed" in reason or "more than once"
+                            in reason else "unpinned_tool")
                     self._send_error(msg["id"], Blocked(name, [rule], reason))
                     continue
                 try:
@@ -229,12 +325,10 @@ class McpProxy:
                     self._send_error(msg["id"], blocked)
                     continue
                 with self._lock:
-                    self._pending[json.dumps(msg["id"], sort_keys=True)] = (
-                        method, name, args)
+                    self._pending[pending_key] = (method, name, args)
             elif method and "id" in msg:
                 with self._lock:
-                    self._pending[json.dumps(msg["id"], sort_keys=True)] = (
-                        method, "", {})
+                    self._pending[pending_key] = (method, "", {})
             self._write(self._server_in, line)
 
     def _server_to_client(self, server_out) -> None:
@@ -255,9 +349,23 @@ class McpProxy:
                     result = msg.get("result")
                     if method == "tools/list" and isinstance(result, dict):
                         self._on_tools_list(result.get("tools") or [])
-                    elif method == "tools/call" and name and result is not None:
+                    elif method == "tools/call" and name:
+                        # An error result is still a result: the tool
+                        # ran, its error text reaches the agent, and
+                        # it can carry the private data or secret the
+                        # success path would have taught the guard.
+                        # Bookkeep both channels, and withhold an
+                        # egress error carrying a secret exactly like
+                        # an egress result.
+                        if "result" in msg and "error" in msg:
+                            payload = {"result": result,
+                                       "error": msg["error"]}
+                        elif "error" in msg:
+                            payload = msg["error"]
+                        else:
+                            payload = result
                         try:
-                            self.guard.note_result(name, args, result)
+                            self.guard.note_result(name, args, payload)
                         except Blocked as blocked:
                             self._send_error(msg["id"], blocked)
                             continue
