@@ -30,6 +30,15 @@ Safety rules:
     transaction.
   - Restore writes fire triggers and foreign-key actions on the rows
     they touch, exactly like any other write.
+  - Deleting a parent row cascades into child tables (ON DELETE
+    CASCADE removes child rows, SET NULL / SET DEFAULT rewrites
+    them). Those child changes are diffed around the delete and
+    undone when the parent is restored: only rows still in their
+    post-cascade state are touched, so a concurrent human edit to a
+    child row is preserved and surfaces as a hash mismatch instead
+    of being overwritten. (DROP TABLE of a referenced parent fails
+    in Postgres without CASCADE, so there is no drop cascade to
+    undo; the same diffing wraps it for symmetry.)
 
 Honest limits, wider than SQLite's:
   - A dropped table is recreated from captured column name/type/
@@ -128,6 +137,14 @@ class PostgresAdapter:
         # rollback can recreate it after a drop (by the agent or by a
         # concurrent human) instead of inferring from rows.
         self._dropped_schemas: dict[str, dict] = {}
+        # Child-row changes a foreign-key cascade caused while
+        # deleting each parent table, keyed by the parent: a list of
+        # (child table, rows the cascade removed, rows it left
+        # behind). Restoring the parent undoes them; without this,
+        # rollback brought the parent back while its cascaded
+        # children stayed deleted (or their foreign keys stayed
+        # nulled).
+        self._cascade_undo: dict[str, list[tuple[str, list[dict], list[dict]]]] = {}
 
     # ------------------------------------------------ plumbing
 
@@ -244,6 +261,193 @@ class PostgresAdapter:
             default=str,
         )
 
+    # ------------------------------------------------ cascade undo
+
+    def _fk_child_tables(self, table: str) -> list[str]:
+        """Tables that reference ``table`` through a foreign key,
+        transitively (a cascade into a child can cascade further),
+        parents before children. The table itself is excluded: a
+        self-referencing cascade lands in the table the caller
+        already snapshots. Child names that fail the identifier
+        rule are skipped; their loss still reports as a hash
+        mismatch rather than being silently claimed restored."""
+        rows = self._fetchall(
+            "SELECT tc.table_name, ccu.table_name "
+            "FROM information_schema.table_constraints tc "
+            "JOIN information_schema.constraint_column_usage ccu "
+            "ON ccu.constraint_name = tc.constraint_name "
+            "AND ccu.constraint_schema = tc.constraint_schema "
+            "WHERE tc.constraint_type = 'FOREIGN KEY' "
+            "AND tc.table_schema = %s AND ccu.table_schema = %s",
+            (self.schema, self.schema),
+        )
+        children: dict[str, list[str]] = {}
+        for child, parent in rows:
+            if not _IDENT.match(child):
+                continue
+            siblings = children.setdefault(parent, [])
+            if child not in siblings:
+                siblings.append(child)
+        ordered: list[str] = []
+        seen = {table}
+        queue = [table]
+        while queue:
+            current = queue.pop(0)
+            for child in children.get(current, []):
+                if child not in seen:
+                    seen.add(child)
+                    ordered.append(child)
+                    queue.append(child)
+        return ordered
+
+    def _cascade_before(self, table: str) -> dict[str, list[dict]]:
+        return {
+            child: self.get_table(child) or []
+            for child in self._fk_child_tables(table)
+        }
+
+    def _cascade_after(self, table: str, before: dict[str, list[dict]]) -> None:
+        for child, prior_rows in before.items():
+            current = self.get_table(child)
+            if current is None:
+                continue
+            removed = list(prior_rows)
+            added: list[dict] = []
+            for row in current:
+                if row in removed:
+                    removed.remove(row)
+                else:
+                    added.append(row)
+            if removed or added:
+                self._cascade_undo.setdefault(table, []).append(
+                    (child, removed, added)
+                )
+
+    def has_cascade_undo(self, table: str) -> bool:
+        """True while child-row cascade changes from ``table`` are
+        still waiting to be undone. Rollback asks because the parent
+        can already be back at its prior rows (the agent re-inserted
+        what it deleted) while its cascaded children are still gone."""
+        return bool(self._cascade_undo.get(table))
+
+    def _try_execute(self, sql: str, params: Any = ()) -> bool:
+        """Best-effort write under a savepoint. A failed statement
+        aborts a Postgres transaction, and the adapter's usual
+        rollback-on-error would take the already-restored parent
+        rows with it; rolling back to the savepoint confines the
+        failure to this one child row, leaving canonical() to
+        report the loss as a hash mismatch."""
+        cur = self._conn.cursor()
+        try:
+            cur.execute("SAVEPOINT txguard_undo")
+            try:
+                cur.execute(sql, params)
+            except Exception:
+                cur.execute("ROLLBACK TO SAVEPOINT txguard_undo")
+                cur.execute("RELEASE SAVEPOINT txguard_undo")
+                return False
+            cur.execute("RELEASE SAVEPOINT txguard_undo")
+            return True
+        finally:
+            cur.close()
+
+    def _undo_cascade(self, table: str) -> None:
+        """Undo child-row changes cascades from ``table`` caused.
+        Added rows (the SET NULL / SET DEFAULT rewrites) are deleted
+        only while still present exactly, and removed rows
+        reinserted only while still missing, so concurrent human
+        edits to child rows are preserved; anything that cannot be
+        restored is left for canonical() to report as a hash
+        mismatch."""
+        pending = self._cascade_undo.pop(table, [])
+        # A rewritten row (SET NULL / SET DEFAULT) is updated back in
+        # place when its primary key identifies the original:
+        # deleting it to reinsert the original would cascade into
+        # ITS children and destroy rows the original cascade never
+        # touched. The update only lands while the row still matches
+        # its post-cascade state exactly.
+        rewritten: list[tuple[str, list[dict], list[dict]]] = []
+        for child, removed, added in pending:
+            meta = self._columns_meta(child)
+            if meta is None:
+                rewritten.append((child, removed, added))
+                continue
+            pk = meta["primary_key"]
+            columns = [c["name"] for c in meta["columns"]]
+            still_removed = list(removed)
+            still_added: list[dict] = []
+            for row in added:
+                original = None
+                if pk and all(row.get(c) is not None for c in pk):
+                    for candidate in still_removed:
+                        if all(candidate.get(c) == row.get(c) for c in pk):
+                            original = candidate
+                            break
+                if original is None:
+                    still_added.append(row)
+                    continue
+                still_removed.remove(original)
+                set_cols = [c for c in columns if c not in pk]
+                clauses = []
+                params: list[Any] = []
+                for col in columns:
+                    if row.get(col) is None:
+                        clauses.append(f'"{col}" IS NULL')
+                    else:
+                        clauses.append(f'"{col}" = %s')
+                        params.append(row[col])
+                self._try_execute(
+                    f'UPDATE {self._q(child)} SET '
+                    + ", ".join(f'"{c}" = %s' for c in set_cols)
+                    + f' WHERE {" AND ".join(clauses)}',
+                    [original.get(c) for c in set_cols] + params,
+                )
+            rewritten.append((child, still_removed, still_added))
+        pending = rewritten
+        # Deletes first (a rewritten row holds the primary key its
+        # original needs), then inserts parents before children.
+        for child, _removed, added in pending:
+            meta = self._columns_meta(child)
+            if meta is None:
+                continue
+            columns = [c["name"] for c in meta["columns"]]
+            current = self.get_table(child) or []
+            for row in added:
+                if row in current:
+                    current.remove(row)
+                    clauses = []
+                    params = []
+                    for col in columns:
+                        if row.get(col) is None:
+                            clauses.append(f'"{col}" IS NULL')
+                        else:
+                            clauses.append(f'"{col}" = %s')
+                            params.append(row[col])
+                    where = " AND ".join(clauses) if clauses else "TRUE"
+                    self._try_execute(
+                        f"DELETE FROM {self._q(child)} WHERE ctid IN "
+                        f"(SELECT ctid FROM {self._q(child)} "
+                        f"WHERE {where} LIMIT 1)",
+                        params,
+                    )
+        for child, removed, _added in pending:
+            meta = self._columns_meta(child)
+            if meta is None:
+                continue
+            columns = [c["name"] for c in meta["columns"]]
+            current = self.get_table(child) or []
+            for row in removed:
+                if row in current:
+                    current.remove(row)
+                    continue
+                cols = [c for c in columns if c in row]
+                sql = (
+                    f'INSERT INTO {self._q(child)} '
+                    f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+                    f'VALUES ({", ".join("%s" for _ in cols)})'
+                )
+                self._try_execute(sql, [row[c] for c in cols])
+
     # ------------------------------------------------ mutations
 
     def _create_table(self, table: str, row: dict) -> None:
@@ -318,6 +522,7 @@ class PostgresAdapter:
         _check_ident(table)
         if self._columns_meta(table) is None:
             return 0
+        cascade_before = self._cascade_before(table)
         if where_key is None:
             cur = self._execute(f"DELETE FROM {self._q(table)}")
         else:
@@ -334,6 +539,7 @@ class PostgresAdapter:
         removed = cur.rowcount
         cur.close()
         self._conn.commit()
+        self._cascade_after(table, cascade_before)
         return removed
 
     def drop_table(self, table: str) -> int:
@@ -345,8 +551,10 @@ class PostgresAdapter:
             return 0
         n = len(self.get_table(table) or [])
         self._dropped_schemas[table] = meta
+        cascade_before = self._cascade_before(table)
         self._execute(f"DROP TABLE {self._q(table)}")
         self._conn.commit()
+        self._cascade_after(table, cascade_before)
         return n
 
     def set_table(self, table: str, rows: list[dict]) -> None:
@@ -387,6 +595,14 @@ class PostgresAdapter:
                 f'VALUES ({", ".join("%s" for _ in cols)})'
             )
             self._execute(sql, [row[c] for c in cols])
+        # Commit the parent restore before undoing cascades: a child
+        # write that fails must not roll the parent rows back with
+        # it (savepoints in _try_execute confine each failure).
+        self._conn.commit()
+        # Child rows a foreign-key cascade removed or rewrote when
+        # the agent deleted this table's rows come back with it,
+        # after the parent rows they reference exist again.
+        self._undo_cascade(table)
         self._conn.commit()
 
     def _delete_one(self, table: str, columns: list[str], row: dict) -> None:

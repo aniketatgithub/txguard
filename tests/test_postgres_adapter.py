@@ -51,6 +51,17 @@ class _ShimCursor:
                 )
                 for _cid, name, decl, notnull, default, pk in self._cur.fetchall()
             ]
+        elif "constraint_column_usage" in sql:
+            self._cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name NOT LIKE 'sqlite_%'"
+            )
+            tables = [r[0] for r in self._cur.fetchall()]
+            self._rows = []
+            for child in tables:
+                self._cur.execute(f'PRAGMA foreign_key_list("{child}")')
+                for fk in self._cur.fetchall():
+                    self._rows.append((child, fk[2]))
         elif "information_schema.table_constraints" in sql:
             table = params[1]
             self._cur.execute(f'PRAGMA table_info("{table}")')
@@ -88,6 +99,9 @@ class _ShimConnection:
 
     def __init__(self, path=":memory:"):
         self._sqlite = sqlite3.connect(path)
+        # Postgres always enforces foreign keys; mirror that so
+        # ON DELETE CASCADE / SET NULL behave as they would live.
+        self._sqlite.execute("PRAGMA foreign_keys=ON")
 
     def cursor(self):
         return _ShimCursor(self)
@@ -171,6 +185,92 @@ class PostgresAdapterShimTests(unittest.TestCase):
             [r["id"] for r in self.db.get_table("users")], [1, 2, 3, 5]
         )
 
+    def _seed_cascade(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE orders (id BIGINT PRIMARY KEY, "
+            "user_id BIGINT REFERENCES users(id) ON DELETE CASCADE)"
+        )
+        cur.execute("INSERT INTO orders VALUES (10, 1)")
+        cur.execute(
+            "CREATE TABLE order_items (id BIGINT PRIMARY KEY, "
+            "order_id BIGINT REFERENCES orders(id) ON DELETE CASCADE)"
+        )
+        cur.execute("INSERT INTO order_items VALUES (100, 10)")
+        cur.execute(
+            "CREATE TABLE profiles (id BIGINT PRIMARY KEY, "
+            "user_id BIGINT REFERENCES users(id) ON DELETE SET NULL, "
+            "label TEXT)"
+        )
+        cur.execute("INSERT INTO profiles VALUES (20, 1, 'ada profile')")
+        cur.execute(
+            "CREATE TABLE profile_notes (id BIGINT PRIMARY KEY, "
+            "profile_id BIGINT REFERENCES profiles(id) ON DELETE CASCADE)"
+        )
+        cur.execute("INSERT INTO profile_notes VALUES (200, 20)")
+        self.conn.commit()
+
+    def test_delete_cascade_and_set_null_rollback_restores_children(self):
+        self._seed_cascade()
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="users", where_key="id", where_value=1)
+            self.assertEqual(self.db.get_table("orders"), [])
+            self.assertEqual(self.db.get_table("order_items"), [])
+            self.assertEqual(
+                self.db.get_table("profiles"),
+                [{"id": 20, "user_id": None, "label": "ada profile"}],
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertTrue(report.clean)
+        self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
+        self.assertEqual(
+            self.db.get_table("order_items"), [{"id": 100, "order_id": 10}]
+        )
+        self.assertEqual(
+            self.db.get_table("profiles"),
+            [{"id": 20, "user_id": 1, "label": "ada profile"}],
+        )
+        # The SET NULL rewrite is undone in place, so the profile's
+        # own cascaded child was never destroyed by the restore.
+        self.assertEqual(
+            self.db.get_table("profile_notes"), [{"id": 200, "profile_id": 20}]
+        )
+
+    def test_agent_reinserted_parent_cascade_still_undone(self):
+        self._seed_cascade()
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="users", where_key="id", where_value=1)
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 1, "name": "ada", "score": 9.5},
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
+        self.assertEqual(
+            self.db.get_table("profiles"),
+            [{"id": 20, "user_id": 1, "label": "ada profile"}],
+        )
+
+    def test_human_edit_to_cascaded_child_preserved(self):
+        self._seed_cascade()
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="users", where_key="id", where_value=1)
+        cur = self.conn.cursor()
+        cur.execute("UPDATE profiles SET label = 'human edit' WHERE id = 20")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Human edit kept, foreign key not forced back over it;
+        # untouched cascaded rows still restored.
+        self.assertEqual(
+            self.db.get_table("profiles"),
+            [{"id": 20, "user_id": None, "label": "human edit"}],
+        )
+        self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
+
     def test_created_table_rollback_drops_it(self):
         with self.guard.transaction() as tx:
             tx.call("db_insert", table="scratch", row={"id": 1, "note": "tmp"})
@@ -244,7 +344,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "ws"
         self.raw = psycopg.connect(os.environ["TXGUARD_TEST_PG_DSN"])
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch CASCADE")
+            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles CASCADE")
             _seed(cur.execute)
         self.raw.commit()
         self.db = PostgresAdapter(os.environ["TXGUARD_TEST_PG_DSN"])
@@ -254,7 +354,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch CASCADE")
+            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles CASCADE")
         self.raw.commit()
         self.raw.close()
         self.tmp.cleanup()
@@ -295,6 +395,32 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertFalse(report.hash_match)
         self.assertEqual(
             [r["id"] for r in self.db.get_table("users")], [1, 2, 3, 5]
+        )
+
+    def test_delete_cascade_and_set_null_rollback_restores_children(self):
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE orders (id BIGINT PRIMARY KEY, "
+                "user_id BIGINT REFERENCES users(id) ON DELETE CASCADE)"
+            )
+            cur.execute("INSERT INTO orders VALUES (10, 1)")
+            cur.execute(
+                "CREATE TABLE profiles (id BIGINT PRIMARY KEY, "
+                "user_id BIGINT REFERENCES users(id) ON DELETE SET NULL)"
+            )
+            cur.execute("INSERT INTO profiles VALUES (20, 1)")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="users", where_key="id", where_value=1)
+            self.assertEqual(self.db.get_table("orders"), [])
+            self.assertEqual(
+                self.db.get_table("profiles"), [{"id": 20, "user_id": None}]
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
+        self.assertEqual(
+            self.db.get_table("profiles"), [{"id": 20, "user_id": 1}]
         )
 
 

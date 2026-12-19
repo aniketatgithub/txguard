@@ -226,7 +226,7 @@ are from that version and its test suite. Reproduce with
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
 | Demo + bench runtime | under 0.1s |
 | SQLite rollback (insert + delete + drop, real file) | hash-identical, exact schema restored including indexes and triggers (recreated after the rows, so triggers do not fire on the restore) |
-| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
+| Postgres rollback (insert + delete + drop) | hash-identical in CI against a real postgres:16 service; foreign-key cascaded child rows restored with the parent; drop-undo recreates columns/PK/defaults, not indexes/FKs/triggers |
 | Flight-recorder undo (hook pre/post, modify + create + delete + shell manifest) | byte-identical restore, concurrent edit = conflict, never clobbered |
 | Symlink journaling (plant, retarget, file/link swaps, write-through) | hook recorder: recorded with link target + target hash; undo restores the link or file; a write through a link is recorded and reported not undoable, target bytes never copied into the journal. Guard transactions (memory + git backends): the link itself is journaled state in `state_hash`, snapshots, and rollback; a write through a link journals the in-workspace target too, so rollback undoes it; `fs_delete` removes the link, not the target |
 | Directory journaling (empty-dir create/remove/chmod, file/dir swaps, implicit parents) | hook recorder (manifest + target ancestors), Guard transactions, and git backend all journal existence + POSIX mode; undo removes only empty directories, so contents a human added inside are a conflict, never a recursive delete; directories are in `state_hash` and the concurrent-change manifest |
@@ -236,7 +236,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted; parallel calls of one tool match their pending snapshots by tool-use id or target paths, never by session and tool alone, so one call's post hook cannot consume another's snapshot and leave its edit unrecorded, and a duplicate post hook cannot double-record |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 282 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 286 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -384,9 +384,11 @@ hashes, and the before-image blobs undo needs.
   and a `nextval(...)` default whose sequence died with the table
   will fail to recreate. Sequences are not rewound, and re-inserting
   a deleted row with an explicit id does not advance its sequence.
-  Child rows a foreign-key cascade removed are not restored on
-  Postgres yet (SQLite restores them); the loss reports as a hash
-  mismatch, never a silent exact-restore claim.
+  Child rows a foreign-key cascade removed or rewrote on delete
+  (ON DELETE CASCADE / SET NULL / SET DEFAULT, transitively) are
+  restored with the parent, same as SQLite; a concurrent human
+  edit to such a child row is preserved and reported as a hash
+  mismatch.
 - **Secret detection has hard limits.** Known encodings of known
   shapes and of secret values seen in tool results are blocked, but
   encryption, nesting deeper than three decoding layers, a secret
