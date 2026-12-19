@@ -236,7 +236,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted; parallel calls of one tool match their pending snapshots by tool-use id or target paths, never by session and tool alone, so one call's post hook cannot consume another's snapshot and leave its edit unrecorded, and a duplicate post hook cannot double-record |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 337 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 340 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -430,6 +430,11 @@ hashes, and the before-image blobs undo needs.
   writes foreign rows, so a row inserted or deleted through
   the wrapper, or a human option change, reports as a hash
   mismatch instead of being silently claimed or reversed.
+  Table rules are captured too (pg_rewrite, the _RETURN view
+  rule excluded) and replayed after the rows, so a DO INSTEAD
+  rule that swallows or rewrites writes survives a drop-undo
+  instead of silently changing what later writes do, and a
+  human rule change reports as a hash mismatch.
 - **Secret detection has hard limits.** Known encodings of known
   shapes and of secret values seen in tool results are blocked, but
   encryption, nesting deeper than three decoding layers, a secret

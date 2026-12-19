@@ -111,6 +111,14 @@ Honest limits, wider than SQLite's:
     canonical() that reports as a hash mismatch instead of a
     silent claim. A human option change on a surviving foreign
     table is likewise a mismatch, never silently reversed.
+    Table rules (pg_rewrite, the _RETURN view rule excluded) are
+    captured too: a DO INSTEAD rule rewrites or swallows writes
+    outright, so a drop-undo that lost it while claiming
+    hash-identical would silently change what every later write
+    does, and a human adding or dropping a rule on a surviving
+    table changed no rows, so canonical() called the schema
+    identical. Rules replay with the dependents, after the rows,
+    so a DO INSTEAD rule cannot swallow the restore itself.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -474,6 +482,31 @@ class PostgresAdapter:
             "ORDER BY tr.tgname",
             (self.schema, table),
         )
+        # Rules die with the table too, and a DO INSTEAD rule is
+        # write semantics, not decoration: it can swallow or
+        # rewrite every INSERT / UPDATE / DELETE, so losing it on
+        # drop-undo silently changes what later writes do while
+        # rollback claimed hash-identical, and a human rule change
+        # on a surviving table was invisible to canonical().
+        # pg_get_ruledef is the catalog's own deparsing, never
+        # agent input; the _RETURN rule is a view's SELECT, not a
+        # table rule, and stays excluded. Recreated after the
+        # rows, like triggers: a DO INSTEAD rule replayed first
+        # would swallow the restore itself.
+        rule_rows = self._fetchall(
+            "SELECT r.rulename, pg_get_ruledef(r.oid) "
+            "FROM pg_rewrite r "
+            "JOIN pg_class t ON t.oid = r.ev_class "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND r.rulename <> '_RETURN' "
+            "ORDER BY r.rulename",
+            (self.schema, table),
+        )
+        rules = [
+            definition.rstrip().rstrip(";")
+            for _name, definition in rule_rows
+        ]
         # Row security and grants die with the table too, and losing
         # them silently is worse than losing an index: the recreated
         # table would come back readable by everyone the policy kept
@@ -1093,6 +1126,7 @@ class PostgresAdapter:
             dependents += security
         dependents += grant_statements
         dependents += [r[0] for r in trigger_rows]
+        dependents += rules
         # Publication re-add last among the structural
         # dependents, still before the owner handover in
         # set_table: ADD TABLE needs the adapter to own the
@@ -1163,6 +1197,10 @@ class PostgresAdapter:
             # table) is a hash mismatch, never silently reversed
             # or claimed.
             "foreign": foreign,
+            # In canonical(), so a human rule add / drop (or a
+            # restore that could not recreate one) is a hash
+            # mismatch, never silently reversed or claimed.
+            "rules": rules,
             # Replayed separately from dependents: a partitioned
             # parent's partitions must reattach before its rows
             # are restored (they route), while a dropped child's

@@ -166,6 +166,45 @@ def _parse_security(conn, sql):
     return False
 
 
+def _parse_rule(conn, sql):
+    """Intercept CREATE / DROP RULE, which sqlite cannot run,
+    keeping definitions in Python state the pg_rewrite query
+    answers from, normalized the way pg_get_ruledef spells them
+    (schema-qualified table, trailing semicolon). Returns True
+    when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE RULE "?([A-Za-z_][A-Za-z0-9_]*)"? AS ON '
+        r"(SELECT|INSERT|UPDATE|DELETE) TO "
+        r'(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? (.+?);?$',
+        text,
+    )
+    if m:
+        name, event, table, rest = m.groups()
+        definition = (
+            f"CREATE RULE {name} AS ON {event} "
+            f"TO public.{table} {rest};"
+        )
+        state = conn._rules.setdefault(table, [])
+        conn._rules[table] = [
+            r for r in state if r[0] != name
+        ] + [(name, definition)]
+        conn._rules[table].sort()
+        return True
+    m = re.match(
+        r'DROP RULE "?([A-Za-z_][A-Za-z0-9_]*)"? ON '
+        r'(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        name, table = m.groups()
+        conn._rules[table] = [
+            r for r in conn._rules.get(table, []) if r[0] != name
+        ]
+        return True
+    return False
+
+
 def _comment_state(conn, table):
     return conn._comments.setdefault(table, {"table": None, "columns": {}})
 
@@ -541,6 +580,7 @@ def _parse_foreign(conn, sql):
     if m:
         table = m.group(1)
         conn._foreign.pop(table, None)
+        conn._rules.pop(table, None)
         conn._security.pop(table, None)
         conn._comments.pop(table, None)
         conn._table_settings.pop(table, None)
@@ -977,6 +1017,8 @@ class _ShimCursor:
                 self._cur.execute(f'PRAGMA foreign_key_list("{child}")')
                 for fk in self._cur.fetchall():
                     self._rows.append((child, fk[2]))
+        elif "pg_get_ruledef" in sql:
+            self._rows = list(self._conn._rules.get(params[1], []))
         elif "pg_get_indexdef" in sql or "pg_get_triggerdef" in sql:
             # Dependent DDL from sqlite_master; explicit indexes and
             # triggers only (autoindexes have NULL sql), matching the
@@ -1119,7 +1161,8 @@ class _ShimCursor:
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
         elif (
-            _parse_security(self._conn, sql)
+            _parse_rule(self._conn, sql)
+            or _parse_security(self._conn, sql)
             or _parse_publication(self._conn, sql)
             or _parse_comment(self._conn, sql)
             or _parse_column_settings(self._conn, sql)
@@ -1156,6 +1199,8 @@ class _ShimCursor:
                 # table; implicit membership is publication-level
                 # and rejoins when the table is recreated.
                 self._conn._publications.pop(gone, None)
+                # Rules die with the table too.
+                self._conn._rules.pop(gone, None)
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
@@ -1204,6 +1249,7 @@ class _ShimCursor:
                     self._conn._security.pop(child, None)
                     self._conn._comments.pop(child, None)
                     self._conn._table_settings.pop(child, None)
+                    self._conn._rules.pop(child, None)
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 for name, state in list(self._conn._sequences.items()):
@@ -1268,6 +1314,7 @@ class _ShimConnection:
         self._implicit_publications = []
         self._sequence_publications = {}
         self._foreign = {}
+        self._rules = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -1546,6 +1593,50 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertFalse(state["enabled"])
         self.assertEqual([p[0] for p in state["policies"]], ["notes_write"])
         self.assertNotIn((None, "app_writer", "UPDATE", False), state["grants"])
+
+    def _seed_rules(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE RULE notes_no_delete AS ON DELETE TO notes "
+            "DO INSTEAD NOTHING"
+        )
+        cur.execute(
+            "CREATE RULE notes_archive AS ON UPDATE TO notes "
+            "DO ALSO INSERT INTO notes VALUES (OLD.id, OLD.body)"
+        )
+        self.conn.commit()
+        return list(self.conn._rules["notes"])
+
+    def test_drop_rollback_restores_table_rules(self):
+        # A DO INSTEAD rule is write semantics: losing it on
+        # drop-undo silently changes what later writes do while
+        # rollback claimed hash-identical.
+        before = self._seed_rules()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+            self.assertIsNone(self.db.get_table("notes"))
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(self.conn._rules["notes"], before)
+
+    def test_human_rule_drop_is_hash_mismatch_not_reversed(self):
+        self._seed_rules()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        cur = self.conn.cursor()
+        cur.execute("DROP RULE notes_no_delete ON notes")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's rule drop stands.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(
+            [name for name, _ in self.conn._rules["notes"]],
+            ["notes_archive"],
+        )
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -2595,6 +2686,29 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "'notes', 'body', 'SELECT')"
             )
             self.assertEqual(cur.fetchone(), (True, True, True))
+
+    def test_drop_rollback_restores_table_rules(self):
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE RULE notes_no_delete AS ON DELETE TO notes "
+                "DO INSTEAD NOTHING"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT rulename FROM pg_rules WHERE tablename = 'notes'"
+            )
+            self.assertEqual(cur.fetchall(), [("notes_no_delete",)])
+            # The rule enforces again: the delete is swallowed.
+            cur.execute("DELETE FROM notes WHERE id = 1")
+            cur.execute("SELECT id FROM notes")
+            self.assertEqual(cur.fetchall(), [(1,)])
+        self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
         with self.raw.cursor() as cur:

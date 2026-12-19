@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.56 - 2026-12-19
+
+Postgres drop-undo now restores table rules. A DO INSTEAD rule
+rewrites or swallows writes outright, but rules were not
+captured at all: dropping the table destroyed them while
+rollback claimed hash-identical, silently changing what every
+later write does, and a human adding or dropping a rule on a
+surviving table changed no rows, so canonical() called the
+schema identical. Rules (pg_rewrite, the _RETURN view rule
+excluded) join the captured schema and replay with the
+dependents after the rows, so a DO INSTEAD rule cannot swallow
+the restore itself; a human rule change reports as a hash
+mismatch, never silently reversed.
+
+- 340 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.55 - 2026-12-19
 
 Postgres drop-undo now restores foreign tables. They used to
