@@ -247,6 +247,88 @@ class SQLiteAdapterTests(unittest.TestCase):
             [],
         )
 
+    def fk_guard(self, on_delete):
+        """A Guard on a connection with foreign_keys=ON: users ->
+        notes -> tags, one row each."""
+        path = Path(self.tmp.name) / "fk.db"
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+        conn.execute(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY, "
+            "user_id INTEGER REFERENCES users(id) "
+            f"ON DELETE {on_delete}, body TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE tags (id INTEGER PRIMARY KEY, "
+            "note_id INTEGER REFERENCES notes(id) "
+            "ON DELETE CASCADE, label TEXT)"
+        )
+        conn.execute("INSERT INTO users VALUES (1, 'ada')")
+        conn.execute("INSERT INTO notes VALUES (1, 1, 'keep')")
+        conn.execute("INSERT INTO tags VALUES (1, 1, 'x')")
+        conn.commit()
+        db = SQLiteAdapter(conn)
+        guard = Guard(self.root, db=db)
+        register_builtins(guard)
+        return guard, db, path
+
+    def test_fk_cascade_children_restored_on_rollback(self):
+        guard, db, _path = self.fk_guard("CASCADE")
+        # Dropping the parent cascades through notes into tags.
+        with guard.transaction() as tx:
+            tx.call("db_drop_table", table="users")
+            self.assertEqual(db.get_table("notes"), [])
+            self.assertEqual(db.get_table("tags"), [])
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(db.get_table("notes")[0]["body"], "keep")
+        self.assertEqual(db.get_table("tags")[0]["label"], "x")
+        # Deleting then re-inserting the parent row leaves the parent
+        # at its prior state; the cascaded children still come back.
+        with guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="users", where_key="id", where_value=1
+            )
+            tx.call(
+                "db_insert", table="users", row={"id": 1, "name": "ada"}
+            )
+            self.assertEqual(db.get_table("notes"), [])
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(db.get_table("notes")[0]["user_id"], 1)
+        self.assertEqual(db.get_table("tags")[0]["label"], "x")
+        db.close()
+
+    def test_fk_set_null_child_restored_in_place(self):
+        guard, db, path = self.fk_guard("SET NULL")
+        with guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="users", where_key="id", where_value=1
+            )
+            self.assertIsNone(db.get_table("notes")[0]["user_id"])
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(db.get_table("notes")[0]["user_id"], 1)
+        # Restoring the rewritten note must not delete/reinsert it:
+        # that would cascade into tags, which the original SET NULL
+        # never touched.
+        self.assertEqual(db.get_table("tags")[0]["label"], "x")
+        # A concurrent human edit to the rewritten child wins.
+        with guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="users", where_key="id", where_value=1
+            )
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE notes SET body='human' WHERE id=1")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(db.get_table("notes")[0]["body"], "human")
+        self.assertIsNone(db.get_table("notes")[0]["user_id"])
+        db.close()
+
     def test_duplicate_rows_restore_by_count(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("CREATE TABLE dup (v TEXT)")

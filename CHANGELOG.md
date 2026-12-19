@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.39 - 2026-12-19
+
+SQLite rollback now restores child rows a foreign-key cascade
+took with the parent. With `PRAGMA foreign_keys=ON`, deleting or
+dropping a parent table cascades into child tables: ON DELETE
+CASCADE removed child (and grandchild) rows, SET NULL nulled
+their foreign keys, and rollback brought only the parent back,
+leaving the children gone with `hash_match=False` and no conflict
+naming the loss (reproduced). Child tables that reference the
+parent, transitively, are now diffed around the delete/drop and
+the cascade is undone when the parent is restored, including
+when the agent re-inserted the parent row itself. Rewritten
+child rows are updated back in place by primary key, so the
+restore does not cascade into their own children, and a
+concurrent human edit to a child row is preserved and reported
+as a hash mismatch instead of overwritten.
+
+- 282 tests (2 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.38 - 2026-12-19
 
 SQLite drop-undo now restores the table's indexes and triggers,

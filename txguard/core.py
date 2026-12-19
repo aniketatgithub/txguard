@@ -5262,7 +5262,20 @@ class Transaction:
         current = guard.db.get_table(table)
         after = self._table_after.get(table, current)
         if current == prior:
-            restored.append(f"table {table} (already at prior state)")
+            # The parent rows can be back at prior state (the agent
+            # re-inserted what it deleted) while a foreign-key cascade
+            # from the delete still has child rows missing. Restoring
+            # the table is a row no-op that lets the adapter undo the
+            # cascade.
+            has_cascade = getattr(guard.db, "has_cascade_undo", None)
+            if prior is not None and has_cascade is not None and has_cascade(table):
+                guard.db.set_table(table, prior)
+                restored.append(
+                    f"table {table} (already at prior state; "
+                    "cascaded child rows restored)"
+                )
+            else:
+                restored.append(f"table {table} (already at prior state)")
             return
         if current is None and after is not None and not force:
             # Someone dropped the table after the agent touched it.
