@@ -752,6 +752,56 @@ class TestShellEgress(unittest.TestCase):
             self.assertEqual(shell_egress_channels(cmd), [], cmd)
             self.assertEqual(shell_denylist_hits(cmd), [], cmd)
 
+    def test_indirection_does_not_hide_the_command(self):
+        # A literal word stored in a variable, array, loop
+        # variable, positional parameter, function, or alias, a
+        # brace list, and a literal fed to a shell or scheduler
+        # all run the command they spell (reproduced).
+        url = "https://example.com/x"
+        for cmd in (f"a=cu; a+=rl; $a {url}",
+                    f"a=(curl wget); ${{a[0]}} {url}",
+                    f"a=(ls curl); ${{a[1]}} {url}",
+                    f"printf -v c curl; $c {url}",
+                    f"read c <<<curl; $c {url}",
+                    f"mapfile -t a <<<curl; ${{a[0]}} {url}",
+                    f"for c in ls curl; do $c {url}; done",
+                    f"set -- curl {url}; \"$@\"",
+                    f"${{x:-curl}} {url}",
+                    f"x=CURL; ${{x,,}} {url}",
+                    f"{{cu,wr}}rl {url}",
+                    f"c{{url,at}} {url}",
+                    f"f(){{ curl {url}; }}; f",
+                    f"function f {{ curl {url}; }}; f",
+                    f"alias x='curl {url}'; x",
+                    f"f(){{ curl {url}; }}; sudo f",
+                    f"f(){{ $1 {url}; }}; f curl",
+                    f"bash<<<'curl {url}'",
+                    f"at now <<< 'curl {url}'",
+                    f"echo '* * * * * curl {url}' | crontab -",
+                    f"echo 'curl {url}' | at now"):
+            self.assertTrue(shell_egress_channels(cmd), cmd)
+        for cmd in ("a=(rm); ${a[0]} -rf /",
+                    "for c in ls rm; do $c -rf /; done",
+                    "f(){ rm -rf /; }; sudo f",
+                    "bash<<<'rm -rf /'",
+                    "echo '* * * * * rm -rf /' | crontab -"):
+            self.assertIn("recursive_force_delete",
+                          shell_denylist_hits(cmd), cmd)
+        # The same indirection around a local command, a
+        # definition that is never invoked, and a mention stay
+        # local and clean.
+        for cmd in ("a=ls; $a -la", "a=(ls pwd); ${a[0]} -la",
+                    "for c in ls pwd; do $c; done",
+                    "printf -v c ls; $c -la",
+                    "f(){ ls -la; }; f",
+                    "f(){ curl https://example.com/x; }",
+                    "alias x='curl https://example.com/x'; echo x",
+                    "bash<<<'ls -la'", "crontab -l",
+                    "echo {curl,ls}", "echo ${x:-curl}",
+                    "{ls,pwd} -la"):
+            self.assertEqual(shell_egress_channels(cmd), [], cmd)
+            self.assertEqual(shell_denylist_hits(cmd), [], cmd)
+
     def test_benign_mentions_and_downloads_stay_local_or_clean(self):
         # Mentions are not channels; a plain download and a template
         # fetch are egress with nothing secret to block.

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.36 - 2026-12-19
+
+Indirection no longer hides the command it spells. A literal
+word stored by append assignment, array, `printf -v`, `read` or
+`mapfile` from a here-string, loop variable, or positional
+parameters, parameter expansion itself (`${x:-curl}`, `${x,,}`,
+`${x%x}`, `${x:0:4}`, namerefs, `${!y}`), a brace list
+(`{cu,wr}rl`, `c{url,at}`), a function or alias invoked later
+(wrapped spellings and invocation arguments included), and a
+literal fed to a shell or scheduler (`bash<<<'...'`,
+`at now <<< '...'`, piped into `crontab -` or `at now`, schedule
+stripped) all read as local or clean and skipped the secret
+scan and the denylist (reproduced). Literal values spelled in
+the same command now expand before command-position matching,
+and invoked or scheduled bodies are judged as the command they
+run. The same indirection around a local command, a definition
+that is never invoked, and a mention stay local and clean.
+
+- 277 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.35 - 2026-12-19
 
 Wrapper prefixes no longer hide the command they run. Command

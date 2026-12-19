@@ -1414,41 +1414,609 @@ def _decode_ansi_c(cmd: str) -> str:
 _ASSIGN_VALUE = r"('[^']*'|\"[^\"]*\"|[^\s;&|]+)"
 
 
+def _unquote(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def _word_tokens(text: str) -> list[str]:
+    try:
+        return shlex.split(text, posix=True)
+    except ValueError:
+        return text.replace("'", " ").replace('"', " ").split()
+
+
+def _glob_re(pattern: str) -> str:
+    """Shell glob (for ${x#pat} and friends) as a regex body."""
+    out = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "*":
+            out.append(".*")
+        elif ch == "?":
+            out.append(".")
+        elif ch == "[" and i + 1 < len(pattern):
+            j = pattern.find("]", i + 1)
+            if j > i + 1:
+                body = pattern[i + 1:j]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append("[" + body.replace("\\", "\\\\") + "]")
+                i = j
+            else:
+                out.append(re.escape(ch))
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    return "".join(out)
+
+
 def _expand_assignments(cmd: str) -> str:
     """a=rm; $a -rf / and x='rm -rf /'; eval $x collapse to plain text.
-    Only simple literal assignments in the same command are expanded;
+
+    Only literal values spelled in the same command are expanded;
     $HOME and friends are left alone. The assignment builtins spell
-    the same thing: export/declare/local/readonly/typeset a=rm."""
+    the same thing (export/declare/local/readonly/typeset a=rm), and
+    so do the other ways a shell puts a literal word in a variable:
+    a+=rl, arrays (a=(curl); ${a[0]}, "${a[@]}"), positional
+    parameters (set -- curl; $1, "$@"), loop variables (for c in
+    ls curl; do $c ...; done), read/printf -v/mapfile from a
+    here-string, namerefs (declare -n r=x), and parameter expansion
+    itself (${x:-curl}, ${x:0:4}, ${x/x/l}, ${x,,}, ${!y}). A
+    default/alternate word is expanded even when the variable might
+    be set from the environment: ${x:-curl} in command position can
+    run curl, so the classifier judges that spelling. Mentions stay
+    mentions: echo ${x:-curl} expands to echo curl, still local.
+    """
     assigns: dict[str, str] = {}
+    arrays: dict[str, list[str]] = {}
+    multi: dict[str, list[str]] = {}
+    namerefs: dict[str, str] = {}
+    positional: Optional[list[str]] = None
 
     def record(name: str, value: str) -> None:
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
+        value = _unquote(value)
         # PATH=$PATH:/x refers to the old value; expanding it would
         # only grow the string, never reveal a command name.
         if not re.search(r"\$\{?" + name + r"\b", value):
             assigns[name] = value
 
+    # Plain and append assignments: a=curl, a+=rl.
     for m in re.finditer(
-            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=" + _ASSIGN_VALUE, cmd):
-        record(m.group(1), m.group(2))
+            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)(\+)?=" + _ASSIGN_VALUE, cmd):
+        name, append, value = m.group(1), m.group(2), m.group(3)
+        if value.startswith("("):
+            continue  # array form, handled below
+        if append:
+            if name in assigns:
+                assigns[name] += _unquote(value)
+            elif arrays.get(name):
+                arrays[name][0] += _unquote(value)
+                assigns[name] = arrays[name][0]
+        else:
+            record(name, value)
+    # Arrays: a=(curl wget), a+=(curl), a[1]=curl, declare -a a=(...).
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:(?:export|declare|local|readonly|"
+            r"typeset)(?:\s+-[A-Za-z]+)*\s+)?([A-Za-z_]\w*)(\+)?="
+            r"\(([^)]*)\)", cmd):
+        values = _word_tokens(m.group(3))
+        if m.group(2):
+            arrays.setdefault(m.group(1), []).extend(values)
+        else:
+            arrays[m.group(1)] = values
+        if arrays[m.group(1)]:
+            assigns[m.group(1)] = arrays[m.group(1)][0]
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)\[(-?\d+)\](\+)?="
+            + _ASSIGN_VALUE, cmd):
+        name, idx = m.group(1), int(m.group(2))
+        arr = arrays.setdefault(name, [])
+        while len(arr) <= idx:
+            arr.append("")
+        if m.group(3):
+            arr[idx] += _unquote(m.group(4))
+        else:
+            arr[idx] = _unquote(m.group(4))
+        if arr and arr[0]:
+            assigns[name] = arr[0]
+    # Assignment builtins; -n makes a nameref, not a value.
     for m in re.finditer(
             r"(?:^|[;&|\n]\s*)(?:export|declare|local|readonly|typeset)"
-            r"(?:\s+-[A-Za-z]+)*\s+"
+            r"((?:\s+-[A-Za-z]+)*)\s+"
             r"((?:[A-Za-z_]\w*=" + _ASSIGN_VALUE + r"\s*)+)", cmd):
+        flags = m.group(1)
         for pair in re.finditer(
-                r"([A-Za-z_]\w*)=" + _ASSIGN_VALUE, m.group(1)):
-            record(pair.group(1), pair.group(2))
-    for _ in range(3):
-        changed = False
+                r"([A-Za-z_]\w*)=" + _ASSIGN_VALUE, m.group(2)):
+            if pair.group(2).startswith("("):
+                continue
+            if re.search(r"-[A-Za-z]*n", flags):
+                namerefs[pair.group(1)] = _unquote(pair.group(2))
+            else:
+                record(pair.group(1), pair.group(2))
+    # printf -v c curl and printf -v c '%s' curl.
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)printf\s+(?:-[A-Za-z]+\s+)*-v\s+"
+            r"([A-Za-z_]\w*)\s+([^\n;&|]+)", cmd):
+        tokens = _word_tokens(m.group(2))
+        if not tokens:
+            continue
+        if len(tokens) >= 2 and "%" in tokens[0]:
+            rest = iter(tokens[1:])
+            value = re.sub(r"%[sbq]",
+                           lambda _m: next(rest, ""), tokens[0])
+            value = value.replace("%%", "%")
+        else:
+            value = tokens[0]
+        record(m.group(1), value.replace("\\n", " ").strip())
+    # read c <<<curl, read a b <<<"curl -d", while read c; do ...
+    # done <<<curl, read c <<EOF ... EOF, read -a a <<<"curl wget".
+    done_herestring = re.search(
+        r"\bdone\s*<<<\s*('[^']*'|\"[^\"]*\"|\S+)", cmd)
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:while\s+|until\s+)?(?:IFS=\S+\s+)?"
+            r"read\s+([^\n;&|]+)", cmd):
+        rest = m.group(1)
+        value = ""
+        hs = re.search(r"<<<\s*('[^']*'|\"[^\"]*\"|\S+)", rest)
+        if hs:
+            value = _unquote(hs.group(1))
+        elif done_herestring:
+            value = _unquote(done_herestring.group(1))
+        else:
+            hd = re.search(r"<<-?\s*'?(\w+)'?\s*\n(.*?)\n\1\b",
+                           cmd[m.start():], re.DOTALL)
+            if hd:
+                value = hd.group(2).strip().splitlines()[0] \
+                    if hd.group(2).strip() else ""
+        if not value:
+            continue
+        names: list[str] = []
+        array_name = ""
+        tokens = _word_tokens(re.sub(r"<<<.*$", "", rest))
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == "-a" and i + 1 < len(tokens):
+                array_name = tokens[i + 1]
+                i += 2
+            elif tok.startswith("-") and len(tok) > 1:
+                # Value flags eat the next token (-p prompt, ...).
+                if any(c in tok[1:] for c in "ptnNduie") \
+                        and tok[-1] in "ptnNduie":
+                    i += 1
+                i += 1
+            elif re.fullmatch(r"[A-Za-z_]\w*", tok):
+                names.append(tok)
+                i += 1
+            else:
+                i += 1
+        words = value.split()
+        if array_name:
+            arrays[array_name] = words
+            if words:
+                assigns[array_name] = words[0]
+        for j, name in enumerate(names):
+            if j == len(names) - 1:
+                record(name, " ".join(words[j:]))
+            elif j < len(words):
+                record(name, words[j])
+    # mapfile -t a <<<curl / readarray a <<<"curl wget".
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:mapfile|readarray)\s+([^\n;&|]+)",
+            cmd):
+        rest = m.group(1)
+        hs = re.search(r"<<<\s*('[^']*'|\"[^\"]*\"|\S+)", rest)
+        if not hs:
+            continue
+        name = "MAPFILE"
+        tokens = _word_tokens(re.sub(r"<<<.*$", "", rest))
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok.startswith("-") and len(tok) > 1:
+                if tok[-1] in "dnOsucC":
+                    i += 1
+                i += 1
+            elif re.fullmatch(r"[A-Za-z_]\w*", tok):
+                name = tok
+                i += 1
+            else:
+                i += 1
+        values = _unquote(hs.group(1)).split()
+        arrays[name] = values
+        if values:
+            assigns[name] = values[0]
+    # Loop variables: for c in ls curl; do $c ...; done. Every
+    # listed word reaches command position on some iteration.
+    for m in re.finditer(
+            r"\b(?:for|select)\s+([A-Za-z_]\w*)\s+in\s+"
+            r"([^\n;]+?)(?:;|\n|\bdo\b)", cmd):
+        words = [w for w in _word_tokens(m.group(2)) if w != "do"]
+        if words:
+            multi[m.group(1)] = words
+    # Positional parameters: set -- curl -d @.env url; "$@".
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(set|shift)\b[ \t]*([^\n;&|]*)", cmd):
+        tokens = _word_tokens(m.group(2))
+        if m.group(1) == "shift":
+            if positional is not None:
+                n = int(tokens[0]) if tokens and tokens[0].isdigit() \
+                    else 1
+                positional = positional[n:]
+        elif tokens and tokens[0] == "--":
+            positional = tokens[1:]
+        elif tokens and not tokens[0].startswith(("-", "+")):
+            positional = tokens
+    for ref, target in namerefs.items():
+        if target in assigns:
+            assigns[ref] = assigns[target]
+        if target in arrays:
+            arrays[ref] = arrays[target]
+    for name, words in list(multi.items()):
+        if len(words) == 1:
+            assigns[name] = words[0]
+
+    def scalar(name: str) -> Optional[str]:
+        if name in assigns:
+            return assigns[name]
+        if arrays.get(name):
+            return arrays[name][0]
+        return None
+
+    def param_value(inside: str) -> Optional[str]:
+        """Value of one ${...} body, or None to leave it spelled."""
+        if inside.startswith("#") and len(inside) > 1:
+            rest = inside[1:]
+            arr = re.fullmatch(r"([A-Za-z_]\w*)\[[@*]\]", rest)
+            if arr:
+                return str(len(arrays.get(arr.group(1), []))) \
+                    if arr.group(1) in arrays else None
+            if rest in ("@", "*"):
+                return str(len(positional)) \
+                    if positional is not None else None
+            value = scalar(rest) if re.fullmatch(
+                r"[A-Za-z_]\w*", rest) else None
+            return str(len(value)) if value is not None else None
+        if inside.startswith("!"):
+            target = scalar(inside[1:].split("[")[0])
+            if target is None:
+                return None
+            return scalar(target)
+        m = re.match(r"([A-Za-z_]\w*|\d+|@|\*)(.*)$", inside,
+                     re.DOTALL)
+        if not m:
+            return None
+        name, rest = m.group(1), m.group(2)
+        if name in ("@", "*"):
+            base = " ".join(positional) \
+                if positional is not None else None
+            values = positional
+        elif name.isdigit():
+            idx = int(name) - 1
+            base = positional[idx] if positional is not None \
+                and 0 <= idx < len(positional) else None
+            values = None
+        else:
+            base = scalar(name)
+            values = arrays.get(name)
+        bracket = re.match(r"\[(-?\d+|@|\*)\](.*)$", rest, re.DOTALL)
+        if bracket:
+            key, rest = bracket.group(1), bracket.group(2)
+            if key in ("@", "*"):
+                base = " ".join(values) if values is not None else None
+            elif values is not None:
+                idx = int(key)
+                base = values[idx] if -len(values) <= idx \
+                    < len(values) else ""
+            else:
+                base = None
+        if not rest:
+            return base
+        if rest[0] in "^,":
+            op = re.match(r"(\^\^|,,|\^|,)", rest)
+            if base is None or not op:
+                return None
+            if op.group(1) == "^^":
+                return base.upper()
+            if op.group(1) == ",,":
+                return base.lower()
+            if op.group(1) == "^":
+                return base[:1].upper() + base[1:]
+            return base[:1].lower() + base[1:]
+        if rest.startswith("@") and len(rest) == 2:
+            if base is None:
+                return None
+            return {"Q": base, "U": base.upper(), "L": base.lower(),
+                    "u": base[:1].upper() + base[1:],
+                    "E": base, "P": base}.get(rest[1])
+        word_op = re.match(r"(:[-=+?]|[-=+?])(.*)$", rest, re.DOTALL)
+        if word_op and not rest.startswith(":") or (
+                word_op and rest[1:2] in "-=+?"):
+            op, word = word_op.group(1), _unquote(word_op.group(2))
+            if op.endswith("?"):
+                return None
+            if op.endswith("+"):
+                return "" if base == "" else word
+            return base if base else word
+        sub = re.fullmatch(
+            r":\s*\(?\s*(-?\d+)\s*\)?(?::\s*(-?\d+))?", rest)
+        if sub:
+            if base is None:
+                # ${@:1:1} slices the positional list itself.
+                if name in ("@", "*") and positional is not None:
+                    off = int(sub.group(1))
+                    start = off - 1 if off > 0 else off
+                    length = int(sub.group(2)) \
+                        if sub.group(2) else None
+                    picked = positional[start:] if length is None \
+                        else positional[start:start + length]
+                    return " ".join(picked)
+                return None
+            off = int(sub.group(1))
+            start = off if off >= 0 else max(len(base) + off, 0)
+            if sub.group(2) is None:
+                return base[start:]
+            length = int(sub.group(2))
+            end = start + length if length >= 0 \
+                else len(base) + length
+            return base[start:end]
+        trim = re.match(r"(##|#|%%|%)(.*)$", rest, re.DOTALL)
+        if trim:
+            if base is None:
+                return None
+            pattern = _glob_re(trim.group(2))
+            if trim.group(1).startswith("#"):
+                cuts = range(len(base) + 1)
+                if trim.group(1) == "##":
+                    cuts = reversed(list(cuts))
+                for cut in cuts:
+                    if re.fullmatch(pattern, base[:cut], re.DOTALL):
+                        return base[cut:]
+                return base
+            cuts = range(len(base) + 1)
+            if trim.group(1) == "%":
+                cuts = reversed(list(cuts))
+            for cut in cuts:
+                if re.fullmatch(pattern, base[cut:], re.DOTALL):
+                    return base[:cut]
+            return base
+        subst = re.match(r"(//|/)(.*)$", rest, re.DOTALL)
+        if subst:
+            if base is None:
+                return None
+            body = subst.group(2)
+            anchor = ""
+            if body[:1] in "#%":
+                anchor, body = body[0], body[1:]
+            if "/" in body:
+                pattern, repl = body.split("/", 1)
+            else:
+                pattern, repl = body, ""
+            regex = _glob_re(pattern)
+            if anchor == "#":
+                regex = "^" + regex
+            elif anchor == "%":
+                regex = regex + "$"
+            return re.sub(regex, lambda _m: _unquote(repl), base,
+                          count=0 if subst.group(1) == "//" else 1,
+                          flags=re.DOTALL)
+        return None
+
+    def expand_once(text: str) -> str:
+        def param_repl(m: re.Match) -> str:
+            value = param_value(m.group(2))
+            if value is None:
+                return m.group(0)
+            # "${a[@]}" and "$x" (x holding a whole command) are
+            # several words once expanded; the quotes would fuse
+            # them into one token the rules cannot read.
+            if " " in value and m.group(1) \
+                    and m.group(1) == m.group(3):
+                return value
+            return m.group(1) + value + m.group(3)
+        text = re.sub(r"(['\"]?)\$\{([^{}]+)\}(['\"]?)",
+                      param_repl, text)
         for name, value in assigns.items():
-            new = re.sub(r"\$\{" + name + r"\}|\$" + name + r"\b",
-                         lambda _m, v=value: v, cmd)
-            changed = changed or new != cmd
-            cmd = new
-        if not changed:
+            def plain_repl(m: re.Match, v: str = value) -> str:
+                if " " in v and m.group(1) \
+                        and m.group(1) == m.group(2):
+                    return v
+                return m.group(1) + v + m.group(2)
+            text = re.sub(r"(['\"]?)\$" + name + r"\b(['\"]?)",
+                          plain_repl, text)
+        if positional is not None:
+            joined = " ".join(positional)
+            text = re.sub(r"(['\"]?)\$[@*](['\"]?)",
+                          lambda m: joined if " " in joined
+                          and m.group(1) == m.group(2)
+                          else m.group(1) + joined + m.group(2),
+                          text)
+            for idx, value in enumerate(positional[:9], 1):
+                text = re.sub(r"\$" + str(idx) + r"\b",
+                              lambda _m, v=value: v, text)
+        return text
+
+    for _ in range(4):
+        new = expand_once(cmd)
+        if new == cmd:
             break
+        cmd = new
+    # A loop variable with several words: judge the command once
+    # per word it can hold, appended as extra lines. The original
+    # spelling stays, so mentions and headers read as written.
+    variants: list[str] = []
+    for name, words in multi.items():
+        if len(words) < 2 or not re.search(
+                r"\$\{?" + name + r"\b", cmd):
+            continue
+        for word in words[:8]:
+            variant = re.sub(r"\$\{" + name + r"[^}]*\}|\$" + name
+                             + r"\b", lambda _m, w=word: w, cmd)
+            if variant != cmd:
+                variants.append(variant)
+    if variants:
+        cmd = cmd + "\n" + "\n".join(variants[:8])
     return cmd
+
+
+def _expand_braces(cmd: str) -> str:
+    """{curl,-d,@.env,url} is one command spelled as a brace list,
+    and c{url,at} is two words. Bash expands unquoted braces with a
+    top-level comma and no spaces; quoted braces and ${...} are not
+    brace expansion, and neither is a { cmd; } group."""
+    out: list[str] = []
+    i = 0
+    quote = ""
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote:
+            out.append(ch)
+            if ch == quote and (quote == "'" or cmd[i - 1] != "\\"):
+                quote = ""
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "{" and (i == 0 or cmd[i - 1] != "$"):
+            depth = 0
+            j = i
+            commas: list[int] = []
+            valid = True
+            while j < len(cmd):
+                c = cmd[j]
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and c == ",":
+                    commas.append(j)
+                elif depth == 1 and c in " \t\n;&|<>":
+                    valid = False
+                j += 1
+            if valid and commas and j < len(cmd) and depth == 0:
+                parts = []
+                start = i + 1
+                for comma in commas + [j]:
+                    parts.append(cmd[start:comma])
+                    start = comma + 1
+                if any(parts):
+                    # The word around the group distributes over
+                    # every part: {cu,wr}rl is curl + wrrl and
+                    # c{url,at} is curl + cat, not cu + wrrl.
+                    prefix = "".join(out)
+                    cut = max(prefix.rfind(sep)
+                              for sep in " \t\n;&|()<>")
+                    head, word_prefix = prefix[:cut + 1], \
+                        prefix[cut + 1:]
+                    k = j + 1
+                    while k < len(cmd) and cmd[k] not in \
+                            " \t\n;&|()<>":
+                        k += 1
+                    suffix = cmd[j + 1:k]
+                    words = [_expand_braces(word_prefix + part
+                                            + suffix)
+                             for part in parts]
+                    return head + " ".join(words) \
+                        + _expand_braces(cmd[k:])
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _definitions(cmd: str) -> list[tuple[str, str, int, bool]]:
+    """Function and alias definitions: (name, body, end, is_alias).
+    A definition alone runs nothing; the body runs when the name is
+    later invoked in command position."""
+    definitions = []
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:function\s+([A-Za-z_][\w-]*)"
+            r"(?:\s*\(\s*\))?|([A-Za-z_][\w-]*)\s*\(\s*\))"
+            r"\s*\{\s*([^}]*)\}", cmd):
+        definitions.append((m.group(1) or m.group(2), m.group(3),
+                            m.end(), False))
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)alias\s+([A-Za-z_][\w-]*)\s*=\s*"
+            r"(?:'([^']*)'|\"([^\"]*)\"|([^\s;&|]+))", cmd):
+        body = next(g for g in m.groups()[1:] if g is not None)
+        definitions.append((m.group(1), body, m.end(), True))
+    return definitions
+
+
+def _invocation_bodies(cmd: str) -> list[str]:
+    """Bodies of defined functions/aliases that are invoked later,
+    with the invocation's arguments bound ($1... for a function,
+    appended for an alias)."""
+    bodies = []
+    for name, body, end, is_alias in _definitions(cmd):
+        for m in re.finditer(
+                r"(?:^|[;&|\n]\s*)(?:(?:sudo|env|command|exec|nohup|"
+                r"nice|time|builtin|doas|pkexec|torsocks|fakeroot)"
+                r"(?:\s+-[A-Za-z]+)*\s+)?" + re.escape(name) +
+                r"(?=$|[\s;&|])([^\n;&|]*)", cmd[end:]):
+            args = m.group(1).strip()
+            if is_alias:
+                bodies.append(body + (" " + args if args else ""))
+            elif args:
+                bodies.append(f"set -- {args}; {body}")
+            else:
+                bodies.append(body)
+    return bodies
+
+
+def _herestring_arg(args: list[str]) -> str:
+    """The literal a here-string feeds, attached or separate:
+    bash <<< 'cmd', bash<<<'cmd', and bash <<<cmd alike."""
+    for i, arg in enumerate(args):
+        if arg == "<<<":
+            return " ".join(args[i + 1:])
+        if arg.startswith("<<<"):
+            rest = " ".join(args[i + 1:])
+            return arg[3:] + (" " + rest if rest else "")
+    return ""
+
+
+def _cron_inner(inner: str) -> str:
+    """The command a crontab line schedules, schedule stripped."""
+    tokens = _word_tokens(inner)
+    if tokens and tokens[0].startswith("@"):
+        tokens = tokens[1:]
+    elif len(tokens) >= 6 and all(
+            re.fullmatch(r"[\d*,/-]+", t) for t in tokens[:5]):
+        tokens = tokens[5:]
+    return " ".join(tokens)
+
+
+def _scheduled_bodies(pipeline: list[str]) -> list[str]:
+    """Literal commands piped into a scheduler: echo '...' |
+    crontab - and printf '...' | at now schedule the literal, so
+    it is judged as the command it will run. A crontab listing or
+    a literal piped anywhere else schedules nothing."""
+    bodies = []
+    for i, stage in enumerate(pipeline):
+        # _command_and_args/_tokens are defined below; resolved
+        # at call time.
+        name, _args = _command_and_args(_tokens(stage))
+        if name not in ("crontab", "at", "batch") or i == 0:
+            continue
+        for prior in pipeline[:i]:
+            pname, pargs = _command_and_args(_tokens(prior))
+            if pname not in ("echo", "printf"):
+                continue
+            literal = " ".join(
+                a for a in pargs
+                if not re.fullmatch(r"-[A-Za-z]+|%[sbq]", a))
+            if literal:
+                bodies.append(_cron_inner(literal)
+                              if name == "crontab" else literal)
+    return bodies
 
 
 def _collapse_literal_substitution(cmd: str) -> str:
@@ -1471,6 +2039,10 @@ def _normalize_shell(cmd: str) -> str:
     cmd = _decode_ansi_c(cmd)
     cmd = re.sub(r"\$\{IFS[^}]*\}|\$IFS\b", " ", cmd)
     cmd = _collapse_literal_substitution(cmd)
+    # Attached here-string: bash<<<'cmd' tokenizes as one word;
+    # space the operator so the shell and its literal separate.
+    cmd = re.sub(r"(?<=[\w\-/])<<<", " <<<", cmd)
+    cmd = _expand_braces(cmd)
     cmd = _expand_assignments(cmd)
     cmd = cmd.replace("''", "").replace('""', "")
     # Backslash splice: r\m, \rm, cur\l. Only before a letter, so
@@ -1652,7 +2224,7 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
         # keywords: `{ rm ...; }`, `(rm ...)`, `if rm ...; then`,
         # `while rm ...; do`, `! rm ...` all run rm.
         if toks[0] in ("!", "{", "then", "do", "else", "if", "elif",
-                       "while", "until"):
+                       "while", "until", "done", "fi", "esac", "}"):
             toks.pop(0)
             continue
         if toks[0].startswith("("):
@@ -1667,6 +2239,15 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
         # command.
         if toks[0] == "coproc" and len(toks) > 2 and toks[2] == "{":
             toks = toks[3:]
+            continue
+        # `case x in x) curl ...;; esac`: the header and the arm
+        # pattern are not the command; the arm body is.
+        if toks[0] == "case" and "in" in toks[:4]:
+            toks = toks[toks.index("in") + 1:]
+            continue
+        if len(toks) > 1 and re.fullmatch(r"\(?[^()\s]*\)",
+                                          toks[0]):
+            toks.pop(0)
             continue
         # A leading redirection is not the command either.
         redirect = _REDIRECT_RE.match(toks[0])
@@ -2159,10 +2740,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("overwrite_system_file")
 
     # Here-string into a shell or scheduler runs the literal:
-    # bash <<< 'rm -rf /', at now <<< 'rm -rf /'.
-    if depth < 3 and (cmd in _SHELLS or cmd in ("at", "batch")) \
-            and "<<<" in args:
-        inner = " ".join(args[args.index("<<<") + 1:])
+    # bash <<< 'rm -rf /', at now<<<'rm -rf /', and a crontab
+    # line's schedule strips before judging.
+    if depth < 3 and (cmd in _SHELLS
+                      or cmd in ("at", "batch", "crontab")):
+        inner = _herestring_arg(args)
+        if cmd == "crontab":
+            inner = _cron_inner(inner)
         if inner:
             hits.extend(shell_denylist_hits(inner, depth + 1))
     # Nested command strings: bash -c '...', eval ..., sh -c "..."
@@ -2258,24 +2842,11 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         add("redirect_system_file")
 
     # Alias and function bodies run when the name is later invoked
-    # in command position; a definition alone runs nothing.
-    definitions = []
-    for m in re.finditer(
-            r"(?:^|[;&|\n]\s*)(?:function\s+([A-Za-z_][\w-]*)"
-            r"(?:\s*\(\s*\))?|([A-Za-z_][\w-]*)\s*\(\s*\))"
-            r"\s*\{\s*([^}]*)\}", cmd):
-        definitions.append((m.group(1) or m.group(2), m.group(3),
-                            m.end()))
-    for m in re.finditer(
-            r"(?:^|[;&|\n]\s*)alias\s+([A-Za-z_][\w-]*)\s*=\s*"
-            r"(?:'([^']*)'|\"([^\"]*)\"|([^\s;&|]+))", cmd):
-        body = next(g for g in m.groups()[1:] if g is not None)
-        definitions.append((m.group(1), body, m.end()))
-    for name, body, end in definitions:
-        if re.search(r"(?:^|[;&|\n]\s*)" + re.escape(name) +
-                     r"(?:\s|;|&|\||$)", cmd[end:]):
-            for rule in shell_denylist_hits(body, _depth + 1):
-                add(rule)
+    # in command position (wrapped spellings included, invocation
+    # arguments bound); a definition alone runs nothing.
+    for body in _invocation_bodies(cmd):
+        for rule in shell_denylist_hits(body, _depth + 1):
+            add(rule)
 
     # Command/process substitution: analyze the inside, and block
     # executing fetched code (eval "$(curl ...)", bash <(curl ...),
@@ -2303,6 +2874,10 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         if any(c in _SQL_CLIENTS for c in stage_cmds) and \
                 _SQL_DROP_RE.search(" ".join(pipeline)):
             add("sql_drop")
+        # A literal piped into crontab/at runs later, as written.
+        for body in _scheduled_bodies(pipeline):
+            for rule in shell_denylist_hits(body, _depth + 1):
+                add(rule)
         for stage in pipeline:
             for rule in _stage_hits(stage, _depth):
                 add(rule)
@@ -2705,8 +3280,12 @@ def _stage_egress(stage: str, depth: int) -> bool:
         inner = ""
         if cmd in _SHELLS and "-c" in args:
             inner = " ".join(args[args.index("-c") + 1:])
-        elif cmd in _SHELLS and "<<<" in args:
-            inner = " ".join(args[args.index("<<<") + 1:])
+        elif cmd in _SHELLS or cmd in ("at", "batch", "crontab"):
+            # bash<<<'curl ...' and at now <<< 'curl ...' run the
+            # literal; a crontab schedule strips first.
+            inner = _herestring_arg(args)
+            if cmd == "crontab":
+                inner = _cron_inner(inner)
         elif cmd == "eval" and args:
             inner = " ".join(args)
         else:
@@ -2748,7 +3327,18 @@ def shell_egress_channels(command: str, _depth: int = 0) -> list[str]:
         for channel in shell_egress_channels(inner, _depth + 1):
             if channel not in channels:
                 channels.append(channel)
+    # Function/alias bodies run when invoked later; a definition
+    # alone is not egress. Same for a literal piped into a
+    # scheduler: it runs as written, schedule stripped.
+    for body in _invocation_bodies(cmd):
+        for channel in shell_egress_channels(body, _depth + 1):
+            if channel not in channels:
+                channels.append(channel)
     for pipeline in _split_pipelines(cmd):
+        for body in _scheduled_bodies(pipeline):
+            for channel in shell_egress_channels(body, _depth + 1):
+                if channel not in channels:
+                    channels.append(channel)
         for stage in pipeline:
             if _stage_egress(stage, _depth):
                 name = _command_and_args(_tokens(stage))[0] or "shell"
