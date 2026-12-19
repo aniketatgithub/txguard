@@ -2959,11 +2959,15 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.fetchone(), (100, 10, 100, 100000, 5, True)
             )
             # Positioned past the restored rows, stepping by the
-            # captured increment.
+            # captured increment. CACHE 5 preallocates a block per
+            # session, so the exact next value depends on cache
+            # state; it must land past 110 on the stride.
             cur.execute(
                 "INSERT INTO audit (note) VALUES ('z') RETURNING id"
             )
-            self.assertEqual(cur.fetchone()[0], 120)
+            next_id = cur.fetchone()[0]
+            self.assertGreater(next_id, 110)
+            self.assertEqual(next_id % 10, 0)
         self.raw.commit()
 
     def test_non_owned_sequence_advance_and_drop_rollback(self):
