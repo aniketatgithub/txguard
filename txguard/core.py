@@ -270,6 +270,32 @@ _HOMOGLYPHS.update({
     base + i: chr(65 + i)
     for base in (0x1F150, 0x1F170, 0x1F1E6) for i in range(26)})
 _HOMOGLYPHS.update({0x1F18A: "P", 0x1F1A5: "d"})
+# Cherokee and Lisu letters are systematic Latin lookalikes
+# (Cherokee Ꭺ renders as A, Lisu ꓮ as A) with no NFKD
+# decomposition. Entries are the single-character ASCII
+# mappings for those blocks in Unicode's UTS #39
+# confusables data, not hand guesses. Ordinary Cherokee
+# or Lisu prose folds to gibberish with no secret shape.
+_HOMOGLYPHS.update({
+    0x13A0: "D", 0x13A1: "R", 0x13A2: "T", 0x13A5: "i",
+    0x13A9: "Y", 0x13AA: "A", 0x13AB: "J", 0x13AC: "E",
+    0x13AE: "?", 0x13B3: "W", 0x13B7: "M", 0x13BB: "H",
+    0x13BD: "Y", 0x13C0: "G", 0x13C2: "h", 0x13C3: "Z",
+    0x13CE: "4", 0x13CF: "b", 0x13D2: "R", 0x13D4: "W",
+    0x13D5: "S", 0x13D9: "V", 0x13DA: "S", 0x13DE: "L",
+    0x13DF: "C", 0x13E2: "P", 0x13E6: "K", 0x13E7: "d",
+    0x13EE: "6", 0x13F3: "G", 0x13F4: "B", 0xA4D0: "B",
+    0xA4D1: "P", 0xA4D2: "d", 0xA4D3: "D", 0xA4D4: "T",
+    0xA4D6: "G", 0xA4D7: "K", 0xA4D9: "J", 0xA4DA: "C",
+    0xA4DC: "Z", 0xA4DD: "F", 0xA4DF: "M", 0xA4E0: "N",
+    0xA4E1: "L", 0xA4E2: "S", 0xA4E3: "R", 0xA4E6: "V",
+    0xA4E7: "H", 0xA4EA: "W", 0xA4EB: "X", 0xA4EC: "Y",
+    0xA4EE: "A", 0xA4F0: "E", 0xA4F2: "l", 0xA4F3: "O",
+    0xA4F4: "U", 0xA4F8: ".", 0xA4F9: ",", 0xA4FD: ":",
+    0xA4FF: "=", 0xAB75: "i", 0xAB81: "r", 0xAB83: "w",
+    0xAB93: "z", 0xAB9E: "4", 0xABA4: "w", 0xABA9: "v",
+    0xABAA: "s", 0xABAF: "c", 0xABBE: "6",
+})
 _TOKEN = re.compile(r"[^\s\"'`,;()\[\]{}<>]+")
 _SEPARATORS = re.compile(r"[\s\-_./\\|:;,'\"]+")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")

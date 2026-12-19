@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.31 - 2026-12-19
+
+Cherokee and Lisu letters no longer slip the secret scan.
+Reproduced as allowed before: a credential written in
+Cherokee or Lisu lookalikes passed the scan, shaped and
+known-value alike, because both scripts are systematic
+Latin lookalikes with no NFKD decomposition. The fold
+table now carries the single-character ASCII mappings for
+those blocks from Unicode's UTS #39 confusables data.
+Ordinary Cherokee and Lisu prose stays allowed.
+
+- 273 tests (confusable test extended), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.30 - 2026-12-19
 
 Enclosed supplement letters no longer slip the secret scan.

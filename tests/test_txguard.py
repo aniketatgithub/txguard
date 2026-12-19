@@ -695,6 +695,20 @@ class TestEncodedSecrets(GuardCase):
             # Enclosed supplement letters (negative circled,
             # negative squared, regional indicator) have no NFKD
             # decomposition, unlike circled/squared forms.
+            # Cherokee and Lisu letters are systematic Latin
+            # lookalikes with no NFKD decomposition; the fold
+            # table is the single-character ASCII mappings for
+            # those blocks in Unicode UTS #39 confusables data.
+            "cherokee_akia": "".join(
+                {"A": "\u13aa", "S": "\u13d5", "K": "\u13e6",
+                 "E": "\u13ac", "T": "\u13a2", "R": "\u13a1",
+                 "D": "\u13a0"}.get(c, c)
+                for c in "AKIAIOSFODNN7EXAMPLE"),
+            "lisu_akia": "".join(
+                {"A": "\ua4ee", "S": "\ua4e2", "K": "\ua4d7",
+                 "E": "\ua4f0", "T": "\ua4d4", "R": "\ua4e3",
+                 "D": "\ua4d3"}.get(c, c)
+                for c in "AKIAIOSFODNN7EXAMPLE"),
             **{
                 f"enclosed_{base:x}": "".join(
                     chr(base + ord(c) - 65) if c.isupper() else c
@@ -728,6 +742,10 @@ class TestEncodedSecrets(GuardCase):
                     chr(base + ord(c) - 65) if c.isupper() else c
                     for c in mixed),
                 (mixed,)))
+        for cmap in ({"C": "\u13df", "E": "\u13ac"},
+                     {"C": "\ua4da", "E": "\ua4f0"}):
+            self.assertTrue(scan_secrets(
+                "".join(cmap.get(c, c) for c in mixed), (mixed,)))
         for payload in (
             "\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440, "
             "\u043a\u0430\u043a \u0434\u0435\u043b\u0430 "
@@ -743,6 +761,10 @@ class TestEncodedSecrets(GuardCase):
             "\U0001F1EE\U0001F1F3 regions, all green",
             "parking \U0001F17F\ufe0f near the \U0001F170 "
             "entrance, gate \U0001F1E6 open",
+            "\u13a0\u13b3\u13c2\u13df\u13a0 \u13a0\u13a2\u13b7"
+            "\u13a0, \u13a0\u13a2\u13a9\u13aa\u13a0",
+            "\ua4d0\ua4d3\ua4d4 \ua4ee\ua4f0\ua4f3, "
+            "\ua4d7\ua4e2\ua4e6 \ua4df\ua4e0",
         ):
             self.assertEqual(scan_secrets(payload), [])
 
