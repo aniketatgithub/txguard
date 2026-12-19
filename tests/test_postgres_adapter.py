@@ -836,6 +836,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.raw = psycopg.connect(os.environ["TXGUARD_TEST_PG_DSN"])
         with self.raw.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
             _seed(cur.execute)
@@ -848,6 +849,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.db.close()
         with self.raw.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
         self.raw.commit()
@@ -1057,11 +1059,14 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertTrue(report.hash_match, report.conflicts)
         with self.guard.transaction() as tx:
             tx.call("db_drop_table", table="scratch")
-            with self.raw.cursor() as cur:
-                # Not owned: the sequence survives the table drop,
-                # and nothing then stops dropping it too.
-                cur.execute("DROP SEQUENCE shared_seq")
-            self.raw.commit()
+        # Drop the sequence from the second connection only after
+        # the guard transaction commits: inside it, DROP SEQUENCE
+        # waits on the guard connection's lock and the test hangs.
+        # Not owned: the sequence survives the table drop, and
+        # nothing then stops dropping it too.
+        with self.raw.cursor() as cur:
+            cur.execute("DROP SEQUENCE shared_seq")
+        self.raw.commit()
         report = tx.rollback()
         self.assertTrue(report.hash_match, report.conflicts)
         self.assertEqual(
