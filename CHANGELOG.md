@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.62 - 2026-12-19
+
+Postgres trigger and rule firing state is now captured
+(tgenabled / ev_enabled). The deparsed definitions carry none
+of it, so a disabled, replica-only, or always trigger or rule
+came back origin-enabled on drop-undo while rollback claimed
+hash-identical: writes a disabled trigger was disabled for
+started firing it again, and a human enable / disable on a
+surviving table changed no rows, so canonical() called the
+schema identical. Non-origin states replay as ALTER TABLE
+ONLY ... TRIGGER / RULE right after the definition (without
+ONLY, the trigger form propagates to cloned partition
+triggers, flipping partitions tuned on their own); the origin
+default recreates itself.
+
+- 355 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.61 - 2026-12-19
 
 Every replayed Postgres ALTER that can recurse to descendant

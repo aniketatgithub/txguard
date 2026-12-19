@@ -216,7 +216,7 @@ def _parse_rule(conn, sql):
         state = conn._rules.setdefault(table, [])
         conn._rules[table] = [
             r for r in state if r[0] != name
-        ] + [(name, definition)]
+        ] + [(name, definition, "O")]
         conn._rules[table].sort()
         return True
     m = re.match(
@@ -229,6 +229,77 @@ def _parse_rule(conn, sql):
         conn._rules[table] = [
             r for r in conn._rules.get(table, []) if r[0] != name
         ]
+        return True
+    m = re.match(
+        r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(ENABLE|DISABLE)( ALWAYS| REPLICA)? RULE "
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _only, table, verb, mode, name = m.groups()
+        enabled = (
+            "D"
+            if verb == "DISABLE"
+            else {" ALWAYS": "A", " REPLICA": "R"}.get(mode, "O")
+        )
+        conn._rules[table] = [
+            (r[0], r[1], enabled if r[0] == name else r[2])
+            for r in conn._rules.get(table, [])
+        ]
+        return True
+    return False
+
+
+def _parse_trigger(conn, sql):
+    """Track trigger firing state (pg_trigger.tgenabled), which
+    sqlite has no notion of: CREATE TRIGGER registers the origin
+    default and falls through to sqlite, ALTER TABLE ... TRIGGER
+    updates the state the pg_get_triggerdef query answers from,
+    DROP TRIGGER ... ON removes both. Returns True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE (?:CONSTRAINT )?TRIGGER '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? .*? ON '
+        r'(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? ',
+        text,
+    )
+    if m:
+        name, table = m.groups()
+        conn._trigger_enabled.setdefault(table, {})[name] = "O"
+        return False
+    m = re.match(
+        r'DROP TRIGGER (?:IF EXISTS )?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ON (?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        name, table = m.groups()
+        conn._trigger_enabled.get(table, {}).pop(name, None)
+        conn._sqlite.execute(f'DROP TRIGGER IF EXISTS "{name}"')
+        return True
+    m = re.match(
+        r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(ENABLE|DISABLE)( ALWAYS| REPLICA)? TRIGGER "
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        only, table, verb, mode, name = m.groups()
+        enabled = (
+            "D"
+            if verb == "DISABLE"
+            else {" ALWAYS": "A", " REPLICA": "R"}.get(mode, "O")
+        )
+        # Without ONLY, Postgres propagates to cloned partition
+        # triggers; the shim has no clones, so propagate to any
+        # descendant carrying a trigger of the same name.
+        for target in _alter_targets(conn, table, only):
+            state = conn._trigger_enabled.setdefault(target, {})
+            if target == table or name in state:
+                state[name] = enabled
         return True
     return False
 
@@ -727,6 +798,7 @@ def _parse_foreign(conn, sql):
         table = m.group(1)
         conn._foreign.pop(table, None)
         conn._rules.pop(table, None)
+        conn._trigger_enabled.pop(table, None)
         conn._statistics.pop(table, None)
         conn._security.pop(table, None)
         conn._comments.pop(table, None)
@@ -1225,17 +1297,28 @@ class _ShimCursor:
                 )
                 for entry in self._conn._statistics.get(params[1], [])
             ]
-        elif "pg_get_indexdef" in sql or "pg_get_triggerdef" in sql:
-            # Dependent DDL from sqlite_master; explicit indexes and
-            # triggers only (autoindexes have NULL sql), matching the
+        elif "pg_get_indexdef" in sql:
+            # Dependent DDL from sqlite_master; explicit indexes
+            # only (autoindexes have NULL sql), matching the
             # adapter's exclusion of constraint-backed indexes.
-            kind = "index" if "pg_get_indexdef" in sql else "trigger"
             self._cur.execute(
                 "SELECT sql FROM sqlite_master WHERE tbl_name = ? "
-                "AND type = ? AND sql IS NOT NULL ORDER BY name",
-                (params[1], kind),
+                "AND type = 'index' AND sql IS NOT NULL ORDER BY name",
+                (params[1],),
             )
             self._rows = self._cur.fetchall()
+        elif "pg_get_triggerdef" in sql:
+            self._cur.execute(
+                "SELECT name, sql FROM sqlite_master "
+                "WHERE tbl_name = ? AND type = 'trigger' "
+                "AND sql IS NOT NULL ORDER BY name",
+                (params[1],),
+            )
+            state = self._conn._trigger_enabled.get(params[1], {})
+            self._rows = [
+                (name, definition, state.get(name, "O"))
+                for name, definition in self._cur.fetchall()
+            ]
         elif "relrowsecurity" in sql:
             state = _security_state(self._conn, params[1])
             physical = _table_settings_state(self._conn, params[1])
@@ -1371,6 +1454,7 @@ class _ShimCursor:
             self._rows = seq_rows
         elif (
             _parse_rule(self._conn, sql)
+            or _parse_trigger(self._conn, sql)
             or _parse_statistics(self._conn, sql)
             or _parse_security(self._conn, sql)
             or _parse_publication(self._conn, sql)
@@ -1411,6 +1495,7 @@ class _ShimCursor:
                 self._conn._publications.pop(gone, None)
                 # Rules die with the table too.
                 self._conn._rules.pop(gone, None)
+                self._conn._trigger_enabled.pop(gone, None)
                 self._conn._statistics.pop(gone, None)
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
@@ -1503,6 +1588,7 @@ class _ShimCursor:
                     self._conn._comments.pop(child, None)
                     self._conn._table_settings.pop(child, None)
                     self._conn._rules.pop(child, None)
+                    self._conn._trigger_enabled.pop(child, None)
                     self._conn._statistics.pop(child, None)
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
@@ -1569,6 +1655,7 @@ class _ShimConnection:
         self._sequence_publications = {}
         self._foreign = {}
         self._rules = {}
+        self._trigger_enabled = {}
         self._statistics = {}
         self._implicit_sequence_publications = []
         self.commits = 0
@@ -1889,8 +1976,56 @@ class PostgresAdapterShimTests(unittest.TestCase):
         # Agent row undone; the human's rule drop stands.
         self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
         self.assertEqual(
-            [name for name, _ in self.conn._rules["notes"]],
+            [name for name, *_ in self.conn._rules["notes"]],
             ["notes_archive"],
+        )
+
+    def test_drop_rollback_restores_trigger_and_rule_firing_state(self):
+        # pg_get_triggerdef / pg_get_ruledef carry no firing state:
+        # a disabled trigger and a replica-only rule came back
+        # origin-enabled on drop-undo while rollback claimed
+        # hash-identical, so writes the trigger was disabled for
+        # started firing it again.
+        self._seed_dependents()
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes DISABLE TRIGGER notes_audit")
+        cur.execute(
+            "CREATE RULE notes_no_delete AS ON DELETE TO notes "
+            "DO INSTEAD NOTHING"
+        )
+        cur.execute(
+            "ALTER TABLE notes ENABLE REPLICA RULE notes_no_delete"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+            self.assertIsNone(self.db.get_table("notes"))
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(
+            self.conn._trigger_enabled["notes"], {"notes_audit": "D"}
+        )
+        self.assertEqual(
+            [(name, enabled) for name, _def, enabled in self.conn._rules["notes"]],
+            [("notes_no_delete", "R")],
+        )
+
+    def test_human_trigger_disable_is_hash_mismatch_not_reversed(self):
+        self._seed_dependents()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes DISABLE TRIGGER notes_audit")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's disable stands.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(
+            self.conn._trigger_enabled["notes"], {"notes_audit": "D"}
         )
 
     def _seed_statistics(self):
@@ -3222,6 +3357,49 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DELETE FROM notes WHERE id = 1")
             cur.execute("SELECT id FROM notes")
             self.assertEqual(cur.fetchall(), [(1,)])
+        self.raw.commit()
+
+    def test_drop_rollback_restores_trigger_and_rule_firing_state(self):
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE TABLE audit (id BIGINT PRIMARY KEY, note_id BIGINT)")
+            cur.execute(
+                "CREATE FUNCTION notes_audit_fn() RETURNS trigger AS $$ "
+                "BEGIN INSERT INTO audit VALUES (NEW.id, NEW.id); "
+                "RETURN NEW; END; $$ LANGUAGE plpgsql"
+            )
+            cur.execute(
+                "CREATE TRIGGER notes_audit AFTER INSERT ON notes "
+                "FOR EACH ROW EXECUTE FUNCTION notes_audit_fn()"
+            )
+            cur.execute("ALTER TABLE notes DISABLE TRIGGER notes_audit")
+            cur.execute(
+                "CREATE RULE notes_no_delete AS ON DELETE TO notes "
+                "DO INSTEAD NOTHING"
+            )
+            cur.execute(
+                "ALTER TABLE notes ENABLE REPLICA RULE notes_no_delete"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT tgenabled FROM pg_trigger "
+                "WHERE tgname = 'notes_audit'"
+            )
+            self.assertEqual(cur.fetchone()[0], "D")
+            cur.execute(
+                "SELECT ev_enabled FROM pg_rewrite "
+                "WHERE rulename = 'notes_no_delete'"
+            )
+            self.assertEqual(cur.fetchone()[0], "R")
+            # The disabled trigger stays disabled: no audit row.
+            cur.execute("INSERT INTO notes VALUES (2, 'after')")
+            cur.execute("SELECT id FROM audit")
+            self.assertEqual(cur.fetchall(), [])
         self.raw.commit()
 
     def test_drop_rollback_restores_extended_statistics(self):

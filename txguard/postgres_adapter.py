@@ -133,6 +133,14 @@ Honest limits, wider than SQLite's:
     table changed no rows, so canonical() called the schema
     identical. Rules replay with the dependents, after the rows,
     so a DO INSTEAD rule cannot swallow the restore itself.
+    Trigger and rule firing state (tgenabled / ev_enabled) is
+    captured too: the deparsed definitions carry none of it, so
+    a disabled, replica-only, or always trigger or rule came
+    back origin-enabled on drop-undo, and a human enable /
+    disable on a surviving table was invisible to canonical().
+    Non-origin states replay as ALTER TABLE ONLY ... TRIGGER /
+    RULE right after the definition (without ONLY, the trigger
+    form propagates to cloned partition triggers).
     Extended statistics objects (pg_statistic_ext) are captured
     too: they die with the table on DROP, so a drop-undo that
     lost one silently degraded every later plan the planner
@@ -315,6 +323,29 @@ class PostgresAdapter:
 
     def _q(self, table: str) -> str:
         return f'"{self.schema}"."{table}"'
+
+    def _firing_state_sql(
+        self, table: str, kind: str, name: str, enabled: str
+    ) -> Optional[str]:
+        # pg_get_triggerdef / pg_get_ruledef carry no firing
+        # state, so a disabled / replica-only / always trigger or
+        # rule recreated plain comes back origin-enabled. The
+        # origin default recreates itself and needs no statement.
+        # ONLY: without it, ENABLE / DISABLE TRIGGER propagates
+        # to cloned partition triggers, flipping partitions tuned
+        # on their own; each partition's own state replays with
+        # its dependents.
+        action = {
+            "D": "DISABLE",
+            "A": "ENABLE ALWAYS",
+            "R": "ENABLE REPLICA",
+        }.get(enabled)
+        if action is None:
+            return None
+        return (
+            f"ALTER TABLE ONLY {self._q(table)} {action} {kind} "
+            f"{_quote_ident(name)}"
+        )
 
     def _execute(self, sql: str, params: Any = ()) -> Any:
         cur = self._conn.cursor()
@@ -502,7 +533,8 @@ class PostgresAdapter:
             (self.schema, table),
         )
         trigger_rows = self._fetchall(
-            "SELECT pg_get_triggerdef(tr.oid) "
+            "SELECT tr.tgname, pg_get_triggerdef(tr.oid), "
+            "tr.tgenabled "
             "FROM pg_trigger tr "
             "JOIN pg_class t ON t.oid = tr.tgrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -523,7 +555,8 @@ class PostgresAdapter:
         # rows, like triggers: a DO INSTEAD rule replayed first
         # would swallow the restore itself.
         rule_rows = self._fetchall(
-            "SELECT r.rulename, pg_get_ruledef(r.oid) "
+            "SELECT r.rulename, pg_get_ruledef(r.oid), "
+            "r.ev_enabled "
             "FROM pg_rewrite r "
             "JOIN pg_class t ON t.oid = r.ev_class "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -532,10 +565,29 @@ class PostgresAdapter:
             "ORDER BY r.rulename",
             (self.schema, table),
         )
-        rules = [
-            definition.rstrip().rstrip(";")
-            for _name, definition in rule_rows
-        ]
+        # Firing state rides along for both: the deparsed
+        # definitions recreate origin-enabled, so a disabled /
+        # replica-only / always trigger or rule needs its ALTER
+        # replayed right after its definition, and canonical()
+        # covering the statement makes a human enable / disable
+        # on a surviving table a hash mismatch instead of
+        # silently reversing it.
+        trigger_statements: list[str] = []
+        for name, definition, enabled in trigger_rows:
+            trigger_statements.append(definition)
+            state_sql = self._firing_state_sql(
+                table, "TRIGGER", name, enabled
+            )
+            if state_sql is not None:
+                trigger_statements.append(state_sql)
+        rules: list[str] = []
+        for name, definition, enabled in rule_rows:
+            rules.append(definition.rstrip().rstrip(";"))
+            state_sql = self._firing_state_sql(
+                table, "RULE", name, enabled
+            )
+            if state_sql is not None:
+                rules.append(state_sql)
         # Extended statistics die with the table too. The
         # definition comes from pg_get_statisticsobjdef, the
         # catalog's own deparsing, never agent input; it does
@@ -1243,7 +1295,7 @@ class PostgresAdapter:
             dependents += replica_statements
             dependents += security
         dependents += grant_statements
-        dependents += [r[0] for r in trigger_rows]
+        dependents += trigger_statements
         dependents += rules
         dependents += statistics_statements
         # Publication re-add last among the structural
