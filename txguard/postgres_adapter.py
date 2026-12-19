@@ -364,10 +364,13 @@ class PostgresAdapter:
         # so canonical() excludes it; the definition stays in, so a
         # sequence a human dropped or redefined concurrently is a
         # hash mismatch, not a silent reversal.
-        # The pg_depend direction flips by kind: an owned sequence
-        # depends on its column ('a' / 'i', sequence is objid),
-        # while a column defaulting from a shared sequence depends
-        # on the sequence ('n', table is objid).
+        # The pg_depend shape flips by kind: an owned sequence
+        # depends on its column ('a' / 'i', sequence is objid,
+        # column is refobjid/refobjsubid), while a shared sequence
+        # is depended on by the column's default expression
+        # ('n', the pg_attrdef row is objid, sequence is refobjid).
+        # A serial column matches both shapes; the owned entry
+        # wins when the rows are deduped below.
         sequence_rows = self._fetchall(
             "SELECT a.attname, sn.nspname, s.relname, ps.data_type, "
             "ps.start_value, ps.min_value, ps.max_value, "
@@ -375,13 +378,15 @@ class PostgresAdapter:
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = t.oid "
+            "LEFT JOIN pg_attrdef ad ON ad.adrelid = t.oid "
+            "AND ad.adnum = a.attnum "
             "JOIN pg_depend d "
-            "ON d.classid = 'pg_class'::regclass "
-            "AND d.refclassid = 'pg_class'::regclass "
-            "AND ((d.refobjid = t.oid AND d.refobjsubid = a.attnum "
+            "ON d.refclassid = 'pg_class'::regclass "
+            "AND ((d.classid = 'pg_class'::regclass "
+            "AND d.refobjid = t.oid AND d.refobjsubid = a.attnum "
             "AND d.deptype IN ('a', 'i')) "
-            "OR (d.objid = t.oid AND d.objsubid = a.attnum "
-            "AND d.deptype = 'n')) "
+            "OR (d.classid = 'pg_attrdef'::regclass "
+            "AND d.objid = ad.oid AND d.deptype = 'n')) "
             "JOIN pg_class s ON s.oid = CASE WHEN d.deptype = 'n' "
             "THEN d.refobjid ELSE d.objid END "
             "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
@@ -428,6 +433,18 @@ class PostgresAdapter:
                     "is_called": bool(is_called),
                 }
             )
+        # A serial column's default also depends on its sequence
+        # ('n' via pg_attrdef) on top of the owned entry; keep one
+        # row per column/sequence, owned first.
+        deduped: dict[tuple, dict] = {}
+        for seq in sequences:
+            key = (seq["column"], seq["schema"], seq["name"])
+            kept = deduped.get(key)
+            if kept is None or (
+                kept["deptype"] == "n" and seq["deptype"] != "n"
+            ):
+                deduped[key] = seq
+        sequences = [deduped[key] for key in sorted(deduped)]
         security: list[str] = []
         for name, permissive, roles, cmd, qual, with_check in policy_rows:
             statement = (
