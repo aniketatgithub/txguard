@@ -433,15 +433,24 @@ class PostgresAdapter:
         # tablespace oid of 0 is the database default and joins
         # no pg_tablespace row, so it captures as None and
         # recreates itself. reloptions is NULL when no parameter
-        # was ever set.
+        # was ever set. Replica identity rides the same row: a
+        # FULL / NOTHING / USING INDEX table recreated DEFAULT
+        # silently changes what logical replication sends for
+        # updates and deletes, and the index form needs the
+        # replica index's name (pg_index.indisreplident), which
+        # only exists once that index is recreated.
         rls_rows = self._fetchall(
             "SELECT t.relrowsecurity, t.relforcerowsecurity, o.rolname, "
-            "t.relpersistence, ts.spcname, am.amname, t.reloptions "
+            "t.relpersistence, ts.spcname, am.amname, t.reloptions, "
+            "t.relreplident, ric.relname "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_roles o ON o.oid = t.relowner "
             "LEFT JOIN pg_tablespace ts ON ts.oid = t.reltablespace "
             "LEFT JOIN pg_am am ON am.oid = t.relam "
+            "LEFT JOIN pg_index ri ON ri.indrelid = t.oid "
+            "AND ri.indisreplident "
+            "LEFT JOIN pg_class ric ON ric.oid = ri.indexrelid "
             "WHERE n.nspname = %s AND t.relname = %s",
             (self.schema, table),
         )
@@ -586,6 +595,7 @@ class PostgresAdapter:
         owner = None
         physical = None
         physical_statements: list[str] = []
+        replica_statements: list[str] = []
         if rls_rows:
             (
                 enabled,
@@ -595,6 +605,8 @@ class PostgresAdapter:
                 tablespace,
                 access_method,
                 reloptions,
+                replica_identity,
+                replica_index,
             ) = rls_rows[0]
             if enabled:
                 security.append(
@@ -625,7 +637,31 @@ class PostgresAdapter:
                 "tablespace": tablespace,
                 "access_method": access_method,
                 "reloptions": options,
+                "replica_identity": replica_identity,
+                "replica_index": replica_index,
             }
+            # DEFAULT ('d') is what CREATE TABLE already made.
+            # USING INDEX replays after indexes and constraints
+            # below, not with the other physical settings: the
+            # named index (which may be constraint-backed) has to
+            # exist again first. An 'i' with no index name cannot
+            # replay and canonical() reports the mismatch.
+            if replica_identity == "f":
+                replica_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    "REPLICA IDENTITY FULL"
+                )
+            elif replica_identity == "n":
+                replica_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    "REPLICA IDENTITY NOTHING"
+                )
+            elif replica_identity == "i" and replica_index:
+                replica_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    "REPLICA IDENTITY USING INDEX "
+                    f"{_quote_ident(replica_index)}"
+                )
             if persistence == "u":
                 physical_statements.append(
                     f"ALTER TABLE {self._q(table)} SET UNLOGGED"
@@ -686,6 +722,7 @@ class PostgresAdapter:
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
             for name, definition in constraint_rows
         ]
+        dependents += replica_statements
         dependents += security
         dependents += [r[0] for r in trigger_rows]
         # Comments replay with the dependents, after the rows:

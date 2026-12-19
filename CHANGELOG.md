@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.51 - 2026-12-19
+
+Postgres drop-undo now restores replica identity. It dies with
+the table on DROP, and a FULL, NOTHING, or USING INDEX table
+came back DEFAULT while rollback claimed a hash-identical
+restore, silently changing what logical replication sends for
+updates and deletes. The identity (and the replica index name,
+from pg_index.indisreplident) joins the captured schema, so a
+concurrent human change is a hash mismatch, and it replays
+after indexes and constraints are recreated, since the named
+index may be constraint-backed and has to exist again first.
+
+- 321 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.50 - 2026-12-19
 
 Postgres drop-undo now restores physical table settings:

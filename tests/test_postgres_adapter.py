@@ -243,6 +243,8 @@ def _table_settings_state(conn, table):
             "tablespace": None,
             "access_method": "heap",
             "reloptions": [],
+            "replica_identity": "d",
+            "replica_index": None,
         },
     )
 
@@ -298,6 +300,30 @@ def _parse_table_settings(conn, sql):
         state["reloptions"] = sorted(
             f"{key}={value}" for key, value in options.items()
         )
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"REPLICA IDENTITY (DEFAULT|FULL|NOTHING)$",
+        text,
+    )
+    if m:
+        state = _table_settings_state(conn, m.group(1))
+        state["replica_identity"] = {
+            "DEFAULT": "d",
+            "FULL": "f",
+            "NOTHING": "n",
+        }[m.group(2)]
+        state["replica_index"] = None
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'REPLICA IDENTITY USING INDEX "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = _table_settings_state(conn, m.group(1))
+        state["replica_identity"] = "i"
+        state["replica_index"] = m.group(2)
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -541,6 +567,8 @@ class _ShimCursor:
                     physical["tablespace"],
                     physical["access_method"],
                     list(physical["reloptions"]) or None,
+                    physical["replica_identity"],
+                    physical["replica_index"],
                 )
             ]
         elif "pg_policies" in sql:
@@ -1387,6 +1415,8 @@ class PostgresAdapterShimTests(unittest.TestCase):
                     "autovacuum_enabled=false",
                     "fillfactor=70",
                 ],
+                "replica_identity": "d",
+                "replica_index": None,
             },
         )
         self.assertEqual(
@@ -1412,6 +1442,53 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(
             _table_settings_state(self.conn, "notes")["reloptions"],
             ["fillfactor=90"],
+        )
+
+    def test_drop_rollback_restores_replica_identity_index(self):
+        # Replica identity dies with the table on DROP; a USING
+        # INDEX table recreated DEFAULT silently changes what
+        # logical replication sends for updates and deletes, while
+        # rollback claimed hash-identical. The identity replays
+        # after the index itself is recreated.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE UNIQUE INDEX notes_body_key ON notes (body)"
+        )
+        cur.execute(
+            "ALTER TABLE notes REPLICA IDENTITY "
+            "USING INDEX notes_body_key"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = _table_settings_state(self.conn, "notes")
+        self.assertEqual(state["replica_identity"], "i")
+        self.assertEqual(state["replica_index"], "notes_body_key")
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_replica_identity_change_is_hash_mismatch(self):
+        # Replica identity is part of the captured schema, so a
+        # concurrent human change surfaces instead of being
+        # silently reversed by rollback.
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes REPLICA IDENTITY FULL")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute("ALTER TABLE notes REPLICA IDENTITY NOTHING")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            _table_settings_state(self.conn, "notes")["replica_identity"],
+            "n",
         )
 
     def test_dsn_without_driver_is_a_clear_error(self):
@@ -1897,6 +1974,35 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             sorted(reloptions),
             ["autovacuum_enabled=false", "fillfactor=70"],
         )
+
+    def test_drop_rollback_restores_replica_identity_index(self):
+        # Replica identity dies with the table on DROP; drop-undo
+        # replays USING INDEX after the index is recreated, or the
+        # table comes back DEFAULT and logical replication quietly
+        # sends less for updates and deletes.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE UNIQUE INDEX notes_body_key ON notes (body)"
+            )
+            cur.execute(
+                "ALTER TABLE notes REPLICA IDENTITY "
+                "USING INDEX notes_body_key"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT t.relreplident, ric.relname FROM pg_class t "
+                "LEFT JOIN pg_index ri ON ri.indrelid = t.oid "
+                "AND ri.indisreplident "
+                "LEFT JOIN pg_class ric ON ric.oid = ri.indexrelid "
+                "WHERE t.relname = 'notes'"
+            )
+            self.assertEqual(cur.fetchone(), ("i", "notes_body_key"))
+        self.raw.commit()
 
 
 if __name__ == "__main__":
