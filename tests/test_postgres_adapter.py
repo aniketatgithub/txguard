@@ -205,6 +205,94 @@ def _parse_rule(conn, sql):
     return False
 
 
+def _parse_statistics(conn, sql):
+    """Intercept CREATE / ALTER / DROP STATISTICS and COMMENT ON
+    STATISTICS, which sqlite cannot run, keeping definitions in
+    Python state the pg_statistic_ext query answers from,
+    normalized the way pg_get_statisticsobjdef spells them
+    (schema-qualified names). Returns True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE STATISTICS (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(\(.+?\) )?ON (.+?) FROM "
+        r'(?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?;?$',
+        text,
+    )
+    if m:
+        name, kinds, columns, table = m.groups()
+        definition = (
+            f"CREATE STATISTICS public.{name} "
+            f"{kinds or ''}ON {columns} FROM public.{table}"
+        )
+        state = conn._statistics.setdefault(table, [])
+        conn._statistics[table] = [
+            s for s in state if s["name"] != name
+        ] + [
+            {
+                "name": name,
+                "schema": "public",
+                "definition": definition,
+                "stattarget": -1,
+                "owner": "postgres",
+                "comment": None,
+            }
+        ]
+        conn._statistics[table].sort(key=lambda s: s["name"])
+        return True
+    m = re.match(
+        r'ALTER STATISTICS (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"SET STATISTICS (-?\d+)$",
+        text,
+    )
+    if m:
+        for state in conn._statistics.values():
+            for entry in state:
+                if entry["name"] == m.group(1):
+                    entry["stattarget"] = int(m.group(2))
+        return True
+    m = re.match(
+        r'ALTER STATISTICS (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'OWNER TO "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        for state in conn._statistics.values():
+            for entry in state:
+                if entry["name"] == m.group(1):
+                    entry["owner"] = m.group(2)
+        return True
+    m = re.match(
+        r'COMMENT ON STATISTICS (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"IS (NULL|'(?:[^']|'')*')$",
+        text,
+    )
+    if m:
+        value = (
+            None
+            if m.group(2) == "NULL"
+            else m.group(2)[1:-1].replace("''", "'")
+        )
+        for state in conn._statistics.values():
+            for entry in state:
+                if entry["name"] == m.group(1):
+                    entry["comment"] = value
+        return True
+    m = re.match(
+        r'DROP STATISTICS (?:public\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        for table in conn._statistics:
+            conn._statistics[table] = [
+                s
+                for s in conn._statistics[table]
+                if s["name"] != m.group(1)
+            ]
+        return True
+    return False
+
+
 def _comment_state(conn, table):
     return conn._comments.setdefault(table, {"table": None, "columns": {}})
 
@@ -581,6 +669,7 @@ def _parse_foreign(conn, sql):
         table = m.group(1)
         conn._foreign.pop(table, None)
         conn._rules.pop(table, None)
+        conn._statistics.pop(table, None)
         conn._security.pop(table, None)
         conn._comments.pop(table, None)
         conn._table_settings.pop(table, None)
@@ -1066,6 +1155,18 @@ class _ShimCursor:
                     self._rows.append((child, fk[2]))
         elif "pg_get_ruledef" in sql:
             self._rows = list(self._conn._rules.get(params[1], []))
+        elif "pg_statistic_ext" in sql:
+            self._rows = [
+                (
+                    entry["name"],
+                    entry["schema"],
+                    entry["definition"],
+                    entry["stattarget"],
+                    entry["owner"],
+                    entry["comment"],
+                )
+                for entry in self._conn._statistics.get(params[1], [])
+            ]
         elif "pg_get_indexdef" in sql or "pg_get_triggerdef" in sql:
             # Dependent DDL from sqlite_master; explicit indexes and
             # triggers only (autoindexes have NULL sql), matching the
@@ -1212,6 +1313,7 @@ class _ShimCursor:
             self._rows = seq_rows
         elif (
             _parse_rule(self._conn, sql)
+            or _parse_statistics(self._conn, sql)
             or _parse_security(self._conn, sql)
             or _parse_publication(self._conn, sql)
             or _parse_comment(self._conn, sql)
@@ -1251,6 +1353,7 @@ class _ShimCursor:
                 self._conn._publications.pop(gone, None)
                 # Rules die with the table too.
                 self._conn._rules.pop(gone, None)
+                self._conn._statistics.pop(gone, None)
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
@@ -1342,6 +1445,7 @@ class _ShimCursor:
                     self._conn._comments.pop(child, None)
                     self._conn._table_settings.pop(child, None)
                     self._conn._rules.pop(child, None)
+                    self._conn._statistics.pop(child, None)
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 for name, state in list(self._conn._sequences.items()):
@@ -1407,6 +1511,7 @@ class _ShimConnection:
         self._sequence_publications = {}
         self._foreign = {}
         self._rules = {}
+        self._statistics = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -1729,6 +1834,47 @@ class PostgresAdapterShimTests(unittest.TestCase):
             [name for name, _ in self.conn._rules["notes"]],
             ["notes_archive"],
         )
+
+    def _seed_statistics(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE STATISTICS notes_stats (dependencies, ndistinct) "
+            "ON id, body FROM notes"
+        )
+        cur.execute("ALTER STATISTICS notes_stats SET STATISTICS 500")
+        cur.execute(
+            "COMMENT ON STATISTICS notes_stats IS 'planner tuning'"
+        )
+        self.conn.commit()
+        return [dict(s) for s in self.conn._statistics["notes"]]
+
+    def test_drop_rollback_restores_extended_statistics(self):
+        # Extended statistics die with the table: losing one on
+        # drop-undo silently degrades later plans while rollback
+        # claimed hash-identical.
+        before = self._seed_statistics()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+            self.assertIsNone(self.db.get_table("notes"))
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(self.conn._statistics["notes"], before)
+
+    def test_human_statistics_drop_is_hash_mismatch_not_reversed(self):
+        self._seed_statistics()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        cur = self.conn.cursor()
+        cur.execute("DROP STATISTICS notes_stats")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's statistics drop stands.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(self.conn._statistics["notes"], [])
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -2864,6 +3010,40 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DELETE FROM notes WHERE id = 1")
             cur.execute("SELECT id FROM notes")
             self.assertEqual(cur.fetchall(), [(1,)])
+        self.raw.commit()
+
+    def test_drop_rollback_restores_extended_statistics(self):
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE STATISTICS notes_stats "
+                "(dependencies, ndistinct) ON id, body FROM notes"
+            )
+            cur.execute(
+                "ALTER STATISTICS notes_stats SET STATISTICS 500"
+            )
+            cur.execute(
+                "COMMENT ON STATISTICS notes_stats "
+                "IS 'planner tuning'"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT s.stxstattarget, "
+                "obj_description(s.oid, 'pg_statistic_ext'), "
+                "pg_get_statisticsobjdef(s.oid) "
+                "FROM pg_statistic_ext s "
+                "WHERE s.stxname = 'notes_stats'"
+            )
+            stattarget, comment, definition = cur.fetchone()
+            self.assertEqual(stattarget, 500)
+            self.assertEqual(comment, "planner tuning")
+            self.assertIn("dependencies", definition)
+            self.assertIn("ndistinct", definition)
         self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):

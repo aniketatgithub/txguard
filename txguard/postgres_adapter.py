@@ -120,6 +120,16 @@ Honest limits, wider than SQLite's:
     table changed no rows, so canonical() called the schema
     identical. Rules replay with the dependents, after the rows,
     so a DO INSTEAD rule cannot swallow the restore itself.
+    Extended statistics objects (pg_statistic_ext) are captured
+    too: they die with the table on DROP, so a drop-undo that
+    lost one silently degraded every later plan the planner
+    had tuned with it while rollback claimed hash-identical,
+    and a human creating or dropping one on a surviving table
+    changed no rows, so canonical() called the schema
+    identical. The definition, statistics target, owner, and
+    comment replay with the dependents; the built statistics
+    themselves are not restored (the next ANALYZE rebuilds
+    them, exactly as after a fresh CREATE STATISTICS).
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -513,6 +523,70 @@ class PostgresAdapter:
             definition.rstrip().rstrip(";")
             for _name, definition in rule_rows
         ]
+        # Extended statistics die with the table too. The
+        # definition comes from pg_get_statisticsobjdef, the
+        # catalog's own deparsing, never agent input; it does
+        # not carry the statistics target, owner, or comment,
+        # so those ride along separately (a target of -1 is the
+        # server default and recreates itself). All of it joins
+        # dependents, so canonical() covers it and a human
+        # create / drop / retune reports a hash mismatch instead
+        # of being silently reversed. The built data is not
+        # captured: ANALYZE rebuilds it.
+        statistics_rows = self._fetchall(
+            "SELECT s.stxname, sn.nspname, "
+            "pg_get_statisticsobjdef(s.oid), s.stxstattarget, "
+            "o.rolname, obj_description(s.oid, 'pg_statistic_ext') "
+            "FROM pg_statistic_ext s "
+            "JOIN pg_class t ON t.oid = s.stxrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_namespace sn ON sn.oid = s.stxnamespace "
+            "JOIN pg_roles o ON o.oid = s.stxowner "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "ORDER BY s.stxname",
+            (self.schema, table),
+        )
+        statistics_objects = []
+        statistics_statements: list[str] = []
+        for (
+            stat_name,
+            stat_schema,
+            definition,
+            stattarget,
+            stat_owner,
+            stat_comment,
+        ) in statistics_rows:
+            statistics_objects.append(
+                {
+                    "name": stat_name,
+                    "schema": stat_schema,
+                    "definition": definition.rstrip().rstrip(";"),
+                    "stattarget": stattarget,
+                    "owner": stat_owner,
+                    "comment": stat_comment,
+                }
+            )
+            qualified = (
+                f"{_quote_ident(stat_schema)}.{_quote_ident(stat_name)}"
+            )
+            statistics_statements.append(
+                definition.rstrip().rstrip(";")
+            )
+            if stattarget is not None and stattarget != -1:
+                statistics_statements.append(
+                    f"ALTER STATISTICS {qualified} "
+                    f"SET STATISTICS {int(stattarget)}"
+                )
+            if stat_owner:
+                statistics_statements.append(
+                    f"ALTER STATISTICS {qualified} "
+                    f"OWNER TO {_quote_ident(stat_owner)}"
+                )
+            if stat_comment is not None:
+                statistics_statements.append(
+                    f"COMMENT ON STATISTICS {qualified} "
+                    f"IS {_quote_literal(stat_comment)}"
+                )
         # Row security and grants die with the table too, and losing
         # them silently is worse than losing an index: the recreated
         # table would come back readable by everyone the policy kept
@@ -1136,6 +1210,7 @@ class PostgresAdapter:
         dependents += grant_statements
         dependents += [r[0] for r in trigger_rows]
         dependents += rules
+        dependents += statistics_statements
         # Publication re-add last among the structural
         # dependents, still before the owner handover in
         # set_table: ADD TABLE needs the adapter to own the
@@ -1210,6 +1285,11 @@ class PostgresAdapter:
             # restore that could not recreate one) is a hash
             # mismatch, never silently reversed or claimed.
             "rules": rules,
+            # In canonical(), so a human statistics create /
+            # drop / retune (or a restore that could not
+            # recreate one) is a hash mismatch, never silently
+            # reversed or claimed.
+            "statistics_objects": statistics_objects,
             # Replayed separately from dependents: a partitioned
             # parent's partitions must reattach before its rows
             # are restored (they route), while a dropped child's

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.59 - 2026-12-19
+
+Postgres extended statistics objects are now captured with the
+schema. They die with the table on DROP, so a drop-undo lost
+the planner tuning while rollback claimed hash-identical, and
+a human creating or dropping one on a surviving table changed
+no rows, so canonical() called the schema identical. The
+definition (pg_get_statisticsobjdef), statistics target,
+owner, and comment now replay with the dependents; the built
+statistics are not restored and rebuild on the next ANALYZE,
+exactly as after a fresh CREATE STATISTICS. A human create /
+drop / retune remains a hash mismatch, never silently
+reversed.
+
+- 346 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.58 - 2026-12-19
 
 Postgres drop-undo now restores identity sequence options. The
