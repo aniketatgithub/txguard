@@ -286,6 +286,7 @@ hashes, and the before-image blobs undo needs.
      blocks, env-style assignments) and for concrete secret values seen
      in earlier tool results, such as a private file read. Both are
      checked under base64, base32, base58, base85/ascii85, hex,
+     punctuation-chunked base64/base32 and separated hex pairs,
      URL-encoding, quoted-printable, byte-value lists
      (decimal/octal/binary/0x), CSS escapes, reversal, separator
      splitting, case folding, ROT13 and every other Caesar shift,

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.33 - 2026-12-19
+
+Punctuation-chunked encodings no longer slip the secret
+scan. Whitespace-wrapped base64 already joined, but the same
+base64/base32 chunks joined by a dot, colon, dash, comma,
+pipe, semicolon, underscore, or slash survived every view,
+and hex pairs joined by dot, underscore, slash, pipe, or
+semicolon were not read as hex at all, so a credential in
+any of those forms passed shaped and known-value alike
+(reproduced). Equal-length chunks now join before decoding,
+separated hex pairs and punctuation-joined xxd groups decode
+at an eight-pair floor, and a decoding still needs strict
+printable text plus a secret shape to convict. MAC addresses,
+hostnames, paths, dotted prose, and benign fingerprints stay
+allowed.
+
+- 274 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.32 - 2026-12-19
 
 Remaining UTS #39 confusables no longer slip the secret

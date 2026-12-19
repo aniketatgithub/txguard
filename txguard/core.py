@@ -147,7 +147,43 @@ _DASHLESS_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 _B64_CANDIDATE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}|[A-Za-z0-9_-]{16,}={0,2}")
 _HEX_CANDIDATE = re.compile(r"[0-9a-fA-F]{32,}")
-_HEX_BYTE_RUN = re.compile(r"(?:\b[0-9a-fA-F]{2}[\s:,\-]){15,}[0-9a-fA-F]{2}\b")
+# Separated hex pairs (od/hexdump space, colon fingerprints, and
+# the same pairs joined by dot, underscore, slash, pipe, or
+# semicolon) and xxd two-byte groups joined by punctuation.
+# Eight pairs (four groups) is the floor, so MAC addresses,
+# times, and dates stay out; benign fingerprints decode to
+# benign bytes and still need a secret shape to convict.
+_HEX_BYTE_RUN = re.compile(
+    r"(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}[\s:,\-._/|;]){7,}"
+    r"[0-9a-fA-F]{2}(?![0-9a-fA-F])")
+_HEX_GROUP_RUN = re.compile(
+    r"\b[0-9a-fA-F]{4}([.:;|/\-_])[0-9a-fA-F]{4}"
+    r"(?:\1[0-9a-fA-F]{4}){2,}\b")
+# Punctuation-chunked token encodings: whitespace-wrapped base64
+# already joins via the whitespace-stripped view, but the same
+# chunks joined by a dot, colon, dash, comma, pipe, semicolon,
+# underscore, or slash survive every view (the separator is not
+# whitespace and not part of the token), so each chunk alone
+# decodes to a fragment. Equal-length chunks (last may be
+# shorter, padding only there) are the shape; prose, hostnames,
+# and paths have varying chunk lengths, and a decoding still
+# needs strict printable text plus a secret shape to convict.
+# Three patterns because the separator must not be in the chunk
+# alphabet: slash is base64, dash/underscore are URL-safe.
+_CHUNKED_TOKEN_RUNS = [
+    re.compile(r"\b[A-Za-z0-9+/]{4,}([.:,;|\-_])"
+               r"[A-Za-z0-9+/]{2,}={0,6}"
+               r"(?:\1[A-Za-z0-9+/]{2,}={0,6})*"
+               r"(?![A-Za-z0-9+/=])"),
+    re.compile(r"\b[A-Za-z0-9+]{4,}(/)"
+               r"[A-Za-z0-9+]{2,}={0,6}"
+               r"(?:\1[A-Za-z0-9+]{2,}={0,6})*"
+               r"(?![A-Za-z0-9+=])"),
+    re.compile(r"\b[A-Za-z0-9\-_]{4,}([.:,;|])"
+               r"[A-Za-z0-9\-_]{2,}={0,6}"
+               r"(?:\1[A-Za-z0-9\-_]{2,}={0,6})*"
+               r"(?![A-Za-z0-9\-_=])"),
+]
 _HEX_ESCAPE_RUN = re.compile(r"(?:\\x[0-9a-fA-F]{2}){8,}")
 _OCTAL_ESCAPE_RUN = re.compile(r"(?:\\[0-7]{3}){8,}")
 _QP_ESCAPE = re.compile(r"=[0-9A-Fa-f]{2}")
@@ -840,6 +876,52 @@ def _decoded_candidates(text: str) -> list[str]:
                   for part in re.findall(r"[01]{8}", match.group(0))]
         for candidate in _bytes_to_texts(bytes(values)):
             add(candidate)
+    # Punctuation-chunked base64/base32: join equal-length chunks
+    # before decoding, the same fix the census detector needed
+    # for wrapped tokens, extended to the separators that survive
+    # the whitespace-stripped view here.
+    chunked_seen = 0
+    for pattern in _CHUNKED_TOKEN_RUNS:
+        for match in pattern.finditer(text):
+            if chunked_seen >= 32 or len(out) >= _MAX_CANDIDATES:
+                break
+            chunks = match.group(0).split(match.group(1))
+            if len(chunks) < 2 or any("=" in c.rstrip("=")
+                                       for c in chunks):
+                continue
+            if any(len(c) != len(chunks[0]) for c in chunks[1:-1]):
+                continue
+            last = chunks[-1].rstrip("=")
+            if len(chunks) > 2 and not 2 <= len(last) <= len(chunks[0]):
+                continue
+            joined = "".join(chunks)
+            if not 16 <= len(joined) <= 100_000:
+                continue
+            chunked_seen += 1
+            for candidate in (joined, joined[::-1]):
+                body = candidate.rstrip("=")
+                if len(body) % 4 != 1:
+                    padded = body + "=" * (-len(body) % 4)
+                    try:
+                        decoded = base64.b64decode(
+                            padded.translate(
+                                str.maketrans("-_", "+/")))
+                    except (binascii.Error, ValueError):
+                        decoded = b""
+                    for text_form in _bytes_to_texts(decoded):
+                        if text_form.isprintable():
+                            add(text_form)
+                if re.fullmatch(r"[A-Za-z2-7]+", body) and \
+                        len(body) % 8 in (0, 2, 4, 5, 7):
+                    try:
+                        decoded = base64.b32decode(
+                            body.upper()
+                            + "=" * (-len(body) % 8))
+                    except (binascii.Error, ValueError):
+                        continue
+                    for text_form in _bytes_to_texts(decoded):
+                        if text_form.isprintable():
+                            add(text_form)
     # Base58 (the Bitcoin alphabet): a long token in that alphabet
     # that decodes to printable text is scanned like base32. Plain
     # words and hashes decode to non-text and are dropped by the
@@ -899,7 +981,8 @@ def _decoded_candidates(text: str) -> list[str]:
             add(text)
         if len(out) >= _MAX_CANDIDATES:
             break
-    for match in _HEX_BYTE_RUN.finditer(text):
+    for match in (*_HEX_BYTE_RUN.finditer(text),
+                  *_HEX_GROUP_RUN.finditer(text)):
         try:
             decoded = bytes.fromhex(_NON_ALNUM.sub("", match.group(0)))
         except ValueError:
@@ -1047,7 +1130,7 @@ def scan_secrets(
     Beyond plain pattern matches, payloads are checked under the common
     encodings an agent might use to slip a secret past a shape scan:
     base64 (standard and URL-safe, padded or not), base32, base58,
-    hex (plain, byte separated, and \\x escapes), URL-encoding,
+    hex (plain, byte separated, and \\x escapes),\n    punctuation-chunked base64/base32, URL-encoding,
     quoted-printable, byte-value lists (decimal, octal, binary, and
     0x-prefixed), CSS escapes, reversal, separator splitting, case
     folding, ROT13, HTML entities, \\u escapes, and Unicode lookalikes
