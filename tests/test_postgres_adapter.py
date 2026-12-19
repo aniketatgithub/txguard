@@ -1981,6 +1981,10 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         # table comes back DEFAULT and logical replication quietly
         # sends less for updates and deletes.
         with self.raw.cursor() as cur:
+            # A replica index column must be NOT NULL.
+            cur.execute(
+                "ALTER TABLE notes ALTER COLUMN body SET NOT NULL"
+            )
             cur.execute(
                 "CREATE UNIQUE INDEX notes_body_key ON notes (body)"
             )
