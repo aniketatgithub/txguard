@@ -4,7 +4,12 @@ Same semantics as MockDB, on a real database file: tables snapshot as
 row dicts on first touch inside a transaction, rollback restores them
 with compensating row-level writes (delete only excess rows, insert
 only missing rows), and a dropped table is recreated from its exact
-captured CREATE TABLE statement before its rows are restored.
+captured CREATE TABLE statement before its rows are restored. Indexes
+and triggers on the table die with a DROP TABLE, so their CREATE
+statements are captured with the schema and recreated after the rows
+are back (after, so a restored trigger does not fire on the restore
+itself). Dependents are part of the canonical state, so losing one
+can never report a hash-identical rollback.
 
 Safety rules:
   - Table and column identifiers must match [A-Za-z_][A-Za-z0-9_]*.
@@ -84,8 +89,25 @@ class SQLiteAdapter:
         # seen, so rollback recreates the schema byte-for-byte after a
         # drop (by the agent or by a concurrent human), not an inference.
         self._dropped_schemas: dict[str, str] = {}
+        # CREATE INDEX / CREATE TRIGGER statements for each seen table.
+        # A DROP TABLE destroys them with the table; without capturing
+        # them, drop-undo silently restored rows into a table missing
+        # its unique indexes and triggers while reporting hash-identical.
+        self._dropped_dependents: dict[str, list[str]] = {}
 
     # ------------------------------------------------ introspection
+
+    def _dependent_sql(self, table: str) -> list[str]:
+        # Autoindexes backing UNIQUE / PRIMARY KEY constraints have a
+        # NULL sql and are recreated by the CREATE TABLE itself; only
+        # explicit indexes and triggers need their own statements.
+        rows = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE tbl_name=? "
+            "AND type IN ('index', 'trigger') AND sql IS NOT NULL "
+            "ORDER BY type, name",
+            (table,),
+        ).fetchall()
+        return [r[0] for r in rows]
 
     def _schema_sql(self, table: str) -> Optional[str]:
         row = self._conn.execute(
@@ -95,6 +117,7 @@ class SQLiteAdapter:
         sql = row[0] if row and row[0] else None
         if sql is not None:
             self._dropped_schemas[table] = sql
+            self._dropped_dependents[table] = self._dependent_sql(table)
         return sql
 
     def table_names(self) -> list[str]:
@@ -127,8 +150,11 @@ class SQLiteAdapter:
 
     def canonical(self) -> str:
         schemas = {name: self._schema_sql(name) for name in self.table_names()}
+        dependents = {
+            name: self._dependent_sql(name) for name in self.table_names()
+        }
         return json.dumps(
-            {"schemas": schemas, "tables": self.tables},
+            {"schemas": schemas, "dependents": dependents, "tables": self.tables},
             sort_keys=True,
             default=str,
         )
@@ -154,6 +180,7 @@ class SQLiteAdapter:
         if self._schema_sql(table) is None:
             self._create_table(table, row)
             self._dropped_schemas.pop(table, None)
+            self._dropped_dependents.pop(table, None)
         cols = [c for c in row if c in self._columns(table)]
         for col in cols:
             _check_ident(col, "column")
@@ -215,10 +242,12 @@ class SQLiteAdapter:
         Untouched rows keep their rowids; triggers fire only on rows
         that actually change."""
         _check_ident(table)
+        dependents: list[str] = []
         if self._schema_sql(table) is None:
             schema = self._dropped_schemas.pop(table, None)
             if schema is not None:
                 self._conn.execute(schema)
+                dependents = self._dropped_dependents.pop(table, [])
             elif rows:
                 self._create_table(table, rows[0])
             else:
@@ -244,6 +273,18 @@ class SQLiteAdapter:
                 f'VALUES ({", ".join("?" for _ in cols)})'
             )
             self._conn.execute(sql, [row[c] for c in cols])
+        # Recreate indexes and triggers last: a trigger restored before
+        # the rows would fire on the restore itself, and a unique index
+        # restored first would reject rows the merge is about to remove.
+        # A dependent that still cannot be created (concurrent rows now
+        # violate a unique index) is left absent; canonical() includes
+        # dependents, so the rollback reports a hash mismatch instead
+        # of claiming an exact restore.
+        for statement in dependents:
+            try:
+                self._conn.execute(statement)
+            except sqlite3.Error:
+                pass
         self._conn.commit()
 
     def _delete_one(self, table: str, columns: list[str], row: dict) -> None:

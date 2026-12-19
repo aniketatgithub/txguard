@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.38 - 2026-12-19
+
+SQLite drop-undo now restores the table's indexes and triggers,
+not just its rows. A DROP TABLE destroys dependent indexes and
+triggers with the table, and rollback recreated only the captured
+CREATE TABLE, so a dropped table came back without its unique
+indexes and triggers while the report still claimed a
+hash-identical restore (reproduced). The CREATE INDEX and CREATE
+TRIGGER statements are now captured with the schema and recreated
+after the rows are restored, so a restored trigger does not fire
+on the restore itself. Dependents are part of the canonical state:
+a dependent that cannot be recreated, or one a human dropped
+concurrently, surfaces as a hash mismatch instead of a silent
+exact-restore claim.
+
+- 280 tests (2 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.37 - 2026-12-19
 
 Command strings other tools run no longer hide the command

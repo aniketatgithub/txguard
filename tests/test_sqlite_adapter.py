@@ -179,6 +179,74 @@ class SQLiteAdapterTests(unittest.TestCase):
             self.raw("SELECT COUNT(*) FROM users"), [(3,)]
         )
 
+    def test_drop_rollback_restores_indexes_and_triggers(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "CREATE UNIQUE INDEX idx_users_name ON users(name)"
+        )
+        conn.execute("CREATE TABLE audit_log (msg TEXT)")
+        conn.execute(
+            "CREATE TRIGGER trg_users AFTER INSERT ON users "
+            "BEGIN INSERT INTO audit_log VALUES (NEW.name); END"
+        )
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="users")
+            self.assertEqual(
+                self.raw(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE name IN ('idx_users_name', 'trg_users')"
+                ),
+                [],
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            sorted(
+                self.raw(
+                    "SELECT type, name FROM sqlite_master "
+                    "WHERE name IN ('idx_users_name', 'trg_users')"
+                )
+            ),
+            [("index", "idx_users_name"), ("trigger", "trg_users")],
+        )
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        # The restored trigger must not have fired on the restore itself.
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM audit_log"), [(0,)])
+        # The restored unique index enforces again.
+        conn = sqlite3.connect(self.db_path)
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO users VALUES (9, 'ada', 1.0)")
+        conn.close()
+
+    def test_human_dropped_index_is_hash_mismatch_not_silent(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE INDEX idx_users_name ON users(name)")
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DROP INDEX idx_users_name")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        # Rows are undone, the human's index drop is not silently
+        # reversed, and the state no longer claims hash-identical.
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        self.assertEqual(
+            self.raw(
+                "SELECT name FROM sqlite_master WHERE name='idx_users_name'"
+            ),
+            [],
+        )
+
     def test_duplicate_rows_restore_by_count(self):
         conn = sqlite3.connect(self.db_path)
         conn.execute("CREATE TABLE dup (v TEXT)")
