@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.21 - 2026-12-18
+
+Publish and deploy are egress too. Reproduced as allowed before:
+`npm publish`, `cargo publish`, `twine upload`, `kubectl cp`,
+cloud-storage uploads, and deploy CLIs skipped the secret scan,
+split-secret coverage, and lethal trifecta, and credential files
+beyond `.env` were not credential sources, so `curl -d @.npmrc`,
+`@.netrc`, `@server.key`, `@~/.kube/config`, and
+`@~/.docker/config.json` carried tokens with no literal secret to
+scan. Now package-publish, registry-push, cloud-upload, deploy,
+and `kubectl cp`/`exec` subcommands count as egress (install,
+build, and test subcommands of the same tools stay local), HTTP
+clients and DNS lookups (`http`, `grpcurl`, `getent hosts`) and
+local file servers (`python3 -m http.server`, `php -S`) count
+too, and the credential-file set covers `.npmrc`, `.netrc`,
+`.pypirc`, `.git-credentials`, `.terraformrc`, `.vault-token`,
+kube/docker config, and `*.key`/`*.p12`/`*.pfx`/`*.tfvars`.
+Download destinations, templates, and public keys stay clean.
+
+- 266 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.20 - 2026-12-18
 
 Shell egress is egress. Reproduced as allowed before: the shell

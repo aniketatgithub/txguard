@@ -1220,25 +1220,64 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
 _EGRESS_COMMANDS = {
     "curl", "wget", "aria2c", "nc", "ncat", "netcat", "socat",
     "telnet", "ftp", "sftp", "scp", "rsync", "dig", "nslookup",
-    "host", "ping", "ssh", "sendmail",
+    "host", "ping", "ssh", "sendmail", "http", "https", "xh",
+    "grpcurl", "websocat", "wscat", "surge",
 }
-# Publishing subcommands: the payload is whatever the flags carry.
+# Publishing subcommands: the payload is whatever the flags carry,
+# and a package/deploy upload ships the workspace itself, so a
+# secret named in the flags (or the trifecta) must gate it like
+# curl. Install/build/test subcommands of the same tools stay local.
 _EGRESS_SUBCOMMANDS = {
-    "git": {("push",)},
+    "git": {("push",), ("send-email",)},
+    "hg": {("push",)},
+    "svn": {("commit",), ("ci",)},
     "gh": {("api",), ("gist", "create"), ("issue", "create"),
            ("issue", "comment"), ("pr", "create"), ("pr", "comment"),
            ("release", "create"), ("release", "upload")},
     "aws": {("s3", "cp"), ("s3", "sync"), ("s3api", "put-object")},
     "gsutil": {("cp",), ("rsync",)},
+    "gcloud": {("storage", "cp"), ("storage", "rsync"),
+               ("storage", "mv")},
+    "az": {("storage", "blob", "upload"),
+           ("storage", "blob", "upload-batch")},
+    "mc": {("cp",), ("mirror",)},
+    "b2": {("upload-file",), ("sync",)},
     "rclone": {("copy",), ("sync",), ("move",), ("copyto",)},
     "docker": {("push",)},
+    "podman": {("push",)},
+    "buildah": {("push",)},
+    "skopeo": {("copy",)},
+    "oras": {("push",)},
+    "helm": {("push",)},
+    "kubectl": {("cp",), ("exec",)},
+    "npm": {("publish",)},
+    "pnpm": {("publish",)},
+    "yarn": {("publish",), ("npm", "publish")},
+    "bun": {("publish",)},
+    "deno": {("publish",)},
+    "cargo": {("publish",)},
+    "twine": {("upload",)},
+    "gem": {("push",)},
+    "uv": {("publish",)},
+    "poetry": {("publish",)},
+    "hatch": {("publish",)},
+    "flit": {("publish",)},
+    "vercel": {("deploy",)},
+    "netlify": {("deploy",)},
+    "fly": {("deploy",)},
+    "flyctl": {("deploy",)},
     "openssl": {("s_client",)},
 }
 _INTERPRETER_EGRESS_RE = re.compile(
-    r"socket\.|create_connection|urllib|http\.client|"
+    r"socket\.|create_connection|createServer|\.listen\s*\(|urllib|"
+    r"http\.client|"
     r"requests\.(?:get|post|put|patch|delete|head|request)\s*\(|"
     r"\bfetch\s*\(|Net::HTTP|IO::Socket|Net::FTP|LWP::|"
     r"file_get_contents\s*\(\s*['\"]https?://", re.IGNORECASE)
+# Interpreter module servers serve the workspace to whoever asks:
+# python3 -m http.server is egress with no payload in the command.
+_SERVER_MODULES = {"http.server", "SimpleHTTPServer", "smtpd",
+                   "pyftpdlib"}
 
 
 def _stage_egress(stage: str, depth: int) -> bool:
@@ -1248,8 +1287,19 @@ def _stage_egress(stage: str, depth: int) -> bool:
     cmd, args = _command_and_args(tokens)
     if cmd in _EGRESS_COMMANDS:
         return True
-    if cmd == "mail" and any(a.startswith("-") and "s" in a[1:]
-                             for a in args):
+    if cmd in ("mail", "mutt") and any(
+            a.startswith("-") and "s" in a[1:] for a in args):
+        return True
+    # getent hosts <name> is a DNS query; other getent databases
+    # (passwd, group) are local lookups.
+    if cmd == "getent" and args[:1] == ["hosts"]:
+        return True
+    if cmd in _INTERPRETERS and "-m" in args:
+        rest = args[args.index("-m") + 1:]
+        if rest and rest[0] in _SERVER_MODULES:
+            return True
+    # php -S host:port is the built-in web server.
+    if cmd == "php" and "-S" in args:
         return True
     for sub in _EGRESS_SUBCOMMANDS.get(cmd, ()):
         if tuple(args[:len(sub)]) == sub:
@@ -1327,8 +1377,12 @@ def shell_egress_channels(command: str, _depth: int = 0) -> list[str]:
 _CREDENTIAL_TOKEN_RE = re.compile(
     r"(?i)(?:^|[\s'\"=@<(:,])"
     r"(?:[^\s'\"]*/)?"
-    r"(\.env(?:\.[A-Za-z0-9_-]+)?|credentials?|id_(?:rsa|ed25519|"
-    r"ecdsa|dsa)(?:\.pem)?|[^\s'\"]*\.pem|[^\s'\"]*secret[^\s'\"]*)"
+    r"(\.env(?:\.[A-Za-z0-9_-]+)?|credentials?|\.git-credentials|"
+    r"\.npmrc|\.netrc|\.pypirc|\.terraformrc|\.vault-token|"
+    r"\.dockercfg|\.kube/config|\.docker/config\.json|"
+    r"id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pem)?|"
+    r"[^\s'\"]*\.(?:pem|key|p12|pfx|keystore|tfvars)|"
+    r"[^\s'\"]*secret[^\s'\"]*)"
     r"(?=$|[\s'\")\],;:])")
 _SECRET_VAR_RE = re.compile(
     r"\$\{?([A-Za-z_][A-Za-z0-9_]*"
