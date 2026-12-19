@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.35 - 2026-12-19
+
+Wrapper prefixes no longer hide the command they run. Command
+position is not always the first word, and every shape that
+moved it read as local or clean: a combined wrapper cluster
+ending in a value flag (`sudo -nu root curl -d @.env ...`,
+`xargs -0n 1 curl ...`), an abbreviated long wrapper option
+(`sudo --us root curl ...`, `timeout --sig KILL 5 curl ...`),
+wrappers the list did not name (`torsocks`, `chrt -f 99`,
+`bwrap --ro-bind / /`, `firejail --private`, `xvfb-run -a`),
+a control keyword (`if curl ...; then`), a leading
+redirection (`>/tmp/log curl ...`, `</dev/null curl ...`,
+`>/tmp/log 2>&1 curl ...`), `env - curl ...`, and
+nested-string clusters (`script -qc '...'`, `env -iS '...'`,
+`runuser -lc '...'`, `sg docker -c '...'`) all skipped the
+secret scan and the denylist (reproduced). Wrapper flag
+stripping now walks combined clusters, accepts abbreviated
+long options where the parser does (never when the
+abbreviation also prefixes a boolean flag), knows the extra
+wrappers and bwrap's two-value bind options, and command
+position skips keywords and leading redirections. The same
+prefixes around a local command stay local, a command word
+used as a flag value (`sudo -nu curl ls`) is not the command,
+and lookup/edit/list modes that name a command without
+running it (`command -v curl`, `sudo -e curl`, `sudo -l curl`,
+`chrt -p 99 1234`) no longer false-flag.
+
+- 276 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.34 - 2026-12-19
 
 Global options no longer hide a subcommand from the shell
