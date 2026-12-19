@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.27 - 2026-12-19
+
+Shift and legacy encodings of a secret are scanned too.
+Reproduced as allowed before: Caesar shifts other than ROT13,
+Atbash, base45, and uuencoded forms of a shaped secret all
+passed the secret scan, as did shapeless known values in those
+forms. Now every Caesar shift and Atbash is tried on
+credential-shaped tokens, base45 and uuencoded blocks decode
+to candidates, and known values match under every shift.
+Shifted candidates must clear stricter shapes (key-length
+mixed-case body), since some benign prefix always shifts to
+`sk-`; short benign ids, uppercase prose, and QR-style
+payloads stay allowed.
+
+- 272 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.26 - 2026-12-18
 
 Byte-list and mail encodings of a secret are scanned too.

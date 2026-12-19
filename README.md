@@ -288,7 +288,8 @@ hashes, and the before-image blobs undo needs.
      checked under base64, base32, base58, base85/ascii85, hex,
      URL-encoding, quoted-printable, byte-value lists
      (decimal/octal/binary/0x), CSS escapes, reversal, separator
-     splitting, case folding, ROT13, HTML entities, \\u and octal
+     splitting, case folding, ROT13 and every other Caesar shift,
+     Atbash, base45, uuencoding, HTML entities, \\u and octal
      escapes, Unicode lookalikes (fullwidth
      forms, zero-width insertions), UTF-16, and compression
      (gzip/zlib/deflate/bz2/lzma) under an encoding, with up to three

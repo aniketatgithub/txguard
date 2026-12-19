@@ -21,7 +21,8 @@ Model:
     secret values seen in earlier tool results, under base64, base32,
     base58, base85/ascii85, hex, URL-encoding, quoted-printable,
     byte-value lists (decimal/octal/binary/0x), CSS escapes, reversal,
-    separator splitting, case folding, ROT13, HTML entities, \\u and
+    separator splitting, case folding, ROT13 and every other
+    Caesar shift, Atbash, base45, uuencoding, HTML entities, \\u and
     octal escapes, Unicode lookalikes (fullwidth forms, zero-width
     insertions), UTF-16, and compression (gzip/zlib/deflate/bz2/lzma)
     under an encoding, nested up to three layers.
@@ -179,6 +180,53 @@ _ROT13 = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
     "NOPQRSTUVWXYZABCDEFGHIJKLMnopqrstuvwxyzabcdefghijklm",
 )
+_ATBASH = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfedcba",
+)
+_CAESAR_TABLES = [
+    str.maketrans(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+        "".join(chr((ord(c) - base + shift) % 26 + base)
+                for base in (65, 97) for c in
+                (chr(base + i) for i in range(26))),
+    )
+    for shift in range(1, 26)
+]
+# A Caesar/Atbash candidate is only worth generating when the text
+# carries a token shaped like a shifted credential: a short letter
+# prefix, a separator, and a long body (or an AKIA/bearer-shaped
+# run). Ordinary prose never pays for 26 translations.
+_SHIFT_HINT = re.compile(
+    r"[A-Za-z]{2,7}[-_][A-Za-z0-9_-]{16,}"
+    r"|\b[A-Za-z]{4}[0-9A-Za-z]{16}\b"
+    r"|\b[A-Za-z]{6}\s+[A-Za-z0-9._-]{16,}"
+    r"|-----\s*[A-Za-z]{5}\s"
+)
+# Trying all 25 shifts means some benign prefix always lands on a
+# secret prefix (fx- is ROT13 for sk-, and every two-letter prefix
+# whose letters differ by the right amount shifts to sk- too), so a
+# shifted candidate must clear stricter shapes than a plain one:
+# key-length bodies with mixed case and a digit, the same gate the
+# ROT13 fx- hint uses. A short benign id stays allowed; a real
+# shifted key (30+ body chars) still convicts.
+_SHIFTED_SECRET_PATTERNS = [
+    re.compile(r"(?i)\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bgh[pousr]_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])"
+               r"(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bsk-(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Z])"
+               r"(?=[A-Za-z0-9_-]*[a-z])[A-Za-z0-9_-]{24,}\b"),
+    re.compile(r"(?i)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"(?i)\bbearer\s+(?=[A-Za-z0-9._-]*\d)"
+               r"(?=[A-Za-z0-9._-]*[A-Z])(?=[A-Za-z0-9._-]*[a-z])"
+               r"[A-Za-z0-9._-]{16,}"),
+    re.compile(r"\bxox[baprs]-(?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+               r"\.[A-Za-z0-9_-]{6,}\b"),
+]
+_BASE45_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+_BASE45_RUN = re.compile(r"[0-9A-Z $%*+\-./:]{20,}")
+_UU_LINE = re.compile(r"^[ -`][ -_]{4,}$")
 _TOKEN = re.compile(r"[^\s\"'`,;()\[\]{}<>]+")
 _SEPARATORS = re.compile(r"[\s\-_./\\|:;,'\"]+")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")
@@ -238,6 +286,10 @@ def _known_secret_hits(
             continue
         if secret.lower() in lowered:
             found.setdefault("known_secret:case_variant", None)
+        if secret.translate(_ATBASH) in text or any(
+            secret.translate(table) in text for table in _CAESAR_TABLES
+        ):
+            found.setdefault("known_secret:shifted", None)
         if secret.translate(_ROT13) in text:
             found.setdefault("known_secret:rot13", None)
         if secret[::-1] in text:
@@ -592,6 +644,72 @@ def _decoded_candidates(text: str) -> list[str]:
             continue
         decoded = bytes(values)
         for candidate in _bytes_to_texts(decoded):
+            add(candidate)
+    # Caesar shifts and Atbash: ROT13 is only one of 25 shifts, and
+    # a shifted sk-/ghp_/AKIA prefix is otherwise invisible. Gated
+    # on a credential-shaped token, and a shifted form is only kept
+    # when it carries a strict secret shape (key-length mixed-case
+    # body), so benign ids whose prefix merely could shift to sk-
+    # stay allowed. Shapeless known values are matched under every
+    # shift in _known_secret_hits instead.
+    if _SHIFT_HINT.search(text):
+        for table in (*_CAESAR_TABLES, _ATBASH):
+            shifted = text.translate(table)
+            if any(pat.search(shifted)
+                   for pat in _SHIFTED_SECRET_PATTERNS):
+                add(shifted)
+    # Base45 (RFC 9285, the QR-code alphabet): uppercase, digits,
+    # space, and a few symbols. Uppercase prose sits in the same
+    # alphabet, so a decoding is only kept when it is strict
+    # printable text, and even then it is only scanned for the
+    # same secret shapes.
+    for match in _BASE45_RUN.finditer(text):
+        for token in {match.group(0).strip(), *match.group(0).split()}:
+            if len(token) < 20 or len(token) % 3 == 1 or len(token) > 100_000:
+                continue
+            try:
+                values = [_BASE45_ALPHABET.index(c) for c in token]
+            except ValueError:
+                continue
+            raw = bytearray()
+            valid = True
+            for i in range(0, len(values) - 2, 3):
+                number = values[i] + values[i + 1] * 45 + values[i + 2] * 2025
+                if number > 0xFFFF:
+                    valid = False
+                    break
+                raw += number.to_bytes(2, "big")
+            if valid and len(values) % 3 == 2:
+                number = values[-2] + values[-1] * 45
+                if number > 0xFF:
+                    valid = False
+                else:
+                    raw.append(number)
+            if not valid:
+                continue
+            for candidate in _bytes_to_texts(bytes(raw)):
+                if candidate.isprintable():
+                    add(candidate)
+        if len(out) >= _MAX_CANDIDATES:
+            break
+    # Uuencoded blocks: each line's first character is the decoded
+    # byte count plus 32. That length check is strict enough that
+    # ordinary lines do not decode, and a `begin 644` header is
+    # simply not a data line.
+    uu_chunks: list[bytes] = []
+    for line in text.splitlines():
+        line = line.rstrip()
+        if not _UU_LINE.match(line):
+            continue
+        expected = (ord(line[0]) - 32) % 64
+        try:
+            decoded = binascii.a2b_uu(line.encode("ascii"))
+        except (binascii.Error, ValueError):
+            continue
+        if len(decoded) == expected and expected:
+            uu_chunks.append(decoded)
+    if uu_chunks:
+        for candidate in _bytes_to_texts(b"".join(uu_chunks)):
             add(candidate)
     # Base85/ascii85 alphabets include punctuation that also wraps
     # payloads in prose, so try each word as-is and unwrapped;
