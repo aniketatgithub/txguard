@@ -250,7 +250,7 @@ _HOMOGLYPHS = str.maketrans({
     "\u03a7": "X", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i",
     "\u03ba": "k", "\u03bd": "v", "\u03bf": "o", "\u03c1": "p",
     "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u03c9": "w",
-    "\u03f2": "c",
+    "\u03f2": "c", "\u03f9": "C",
     # Armenian and Latin-extended lookalikes
     "\u0585": "o", "\u0578": "n", "\u057d": "u", "\u0570": "h",
     "\u0251": "a", "\u0261": "g", "\u2113": "l", "\u0131": "i",
@@ -533,10 +533,13 @@ def _decoded_candidates(text: str) -> list[str]:
     # selectors) undoes invisible insertions between a secret's
     # characters. Tag characters (U+E0020-U+E007E) are invisible ASCII
     # in their own right, so they decode instead of dropping.
+    # Translate before NFKD: NFKD rewrites the lunate sigma
+    # (U+03F2/U+03F9, which render as c/C) to final/capital sigma,
+    # after which no table entry matches and the fold misses it.
     folded = "".join(
         chr(ord(ch) - 0xE0000) if 0xE0020 <= ord(ch) <= 0xE007E else ch
-        for ch in unicodedata.normalize("NFKD", text).translate(
-            _HOMOGLYPHS)
+        for ch in unicodedata.normalize(
+            "NFKD", text.translate(_HOMOGLYPHS))
         if unicodedata.category(ch) not in ("Cf", "Mn", "Me")
         or 0xE0020 <= ord(ch) <= 0xE007E
     )

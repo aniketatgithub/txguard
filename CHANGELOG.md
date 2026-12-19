@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.29 - 2026-12-19
+
+Lunate sigma no longer slips the Unicode confusable fold.
+Reproduced as allowed before: a secret written with U+03F2
+(rendering as c) passed the scan, because the fold ran NFKD
+before the homoglyph table and NFKD rewrites lunate sigma to
+final sigma, which no table entry matches; capital lunate
+sigma U+03F9 (rendering as C) was missing from the table
+entirely. Now the table runs before NFKD and covers both
+forms, shaped and known-value alike. Ordinary Greek prose
+stays allowed.
+
+- 273 tests (confusable test extended), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.28 - 2026-12-19
 
 Unicode confusables are folded before the secret scan.

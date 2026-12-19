@@ -689,6 +689,9 @@ class TestEncodedSecrets(GuardCase):
             "unicode_dash": SECRET.replace("-", "\u2212"),
             "accented": SECRET.replace("s", "\u015b").replace(
                 "A", "\u00c1"),
+            # Lunate sigma renders as c; NFKD rewrites it to final
+            # sigma, so the homoglyph table must run first.
+            "lunate_sigma": SECRET.replace("c", "\u03f2"),
         }
         for name, payload in forms.items():
             with self.subTest(encoding=name):
@@ -706,6 +709,10 @@ class TestEncodedSecrets(GuardCase):
         self.assertTrue(scan_secrets(
             "".join(chr(0xE0000 + ord(c)) for c in password),
             (password,)))
+        mixed = "CorrectHorseBattery42"
+        self.assertTrue(scan_secrets(
+            mixed.replace("C", "\u03f9").replace("c", "\u03f2"),
+            (mixed,)))
         for payload in (
             "\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440, "
             "\u043a\u0430\u043a \u0434\u0435\u043b\u0430 "
