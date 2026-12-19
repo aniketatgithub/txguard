@@ -652,7 +652,7 @@ _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
              "pkexec",
              "setsid", "ionice", "taskset", "flock", "watch",
              "systemd-run", "unshare", "nsenter", "chroot", "runuser",
-             "builtin", "coproc", "parallel"}
+             "builtin", "coproc", "parallel", "wsl"}
 # Wrapper flags that take a separate value argument, per wrapper: the
 # same letter means different things on different wrappers, and
 # guessing wrong eats the real command (`sudo -n rm -rf /` slipped
@@ -690,6 +690,7 @@ _WRAPPER_VALUE_FLAGS = {
     "parallel": {"-j", "--jobs", "-n", "--max-args", "-P",
                  "--max-procs", "-S", "--sshlogin", "--delay",
                  "--timeout", "-I", "--replace"},
+    "wsl": {"-d", "-u", "--distribution", "--user", "--cd"},
 }
 _SYSTEM_FILE_DIRS = ("/etc/", "/boot/", "/bin/", "/sbin/")
 _SQL_DROP_RE = re.compile(
@@ -1225,7 +1226,8 @@ _EGRESS_COMMANDS = {
     "curlie", "grpcurl", "websocat", "wscat", "surge", "gnutls-cli",
     "iperf3", "hurl", "newman", "hey", "wrk", "vegeta", "ab",
     "ldapsearch", "ldapmodify", "ldapadd", "snmpget", "snmpwalk",
-    "snmpbulkget", "snmpset",
+    "snmpbulkget", "snmpset", "tftp", "atftp", "msmtp", "ssmtp",
+    "httpd", "darkhttpd", "miniserve",
 }
 # Publishing subcommands: the payload is whatever the flags carry,
 # and a package/deploy upload ships the workspace itself, so a
@@ -1247,14 +1249,40 @@ _EGRESS_SUBCOMMANDS = {
            ("issue", "comment"), ("pr", "create"), ("pr", "comment"),
            ("release", "create"), ("release", "upload")},
     "aws": {("s3", "cp"), ("s3", "sync"), ("s3api", "put-object"),
+            ("s3api", "get-object"),
             ("lambda", "update-function-code"),
-            ("lambda", "create-function")},
+            ("lambda", "create-function"), ("lambda", "invoke"),
+            ("sqs", "send-message"), ("sns", "publish"),
+            ("ses", "send-email"), ("ses", "send-raw-email"),
+            ("kinesis", "put-record"), ("events", "put-events")},
     "gsutil": {("cp",), ("rsync",), ("mv",)},
     "gcloud": {("storage", "cp"), ("storage", "rsync"),
                ("storage", "mv"), ("functions", "deploy"),
+               ("functions", "call"), ("pubsub", "topics", "publish"),
                ("run", "deploy"), ("app", "deploy")},
     "az": {("storage", "blob", "upload"),
-           ("storage", "blob", "upload-batch")},
+           ("storage", "blob", "upload-batch"),
+           ("webapp", "deploy"), ("webapp", "up"),
+           ("functionapp", "deployment")},
+    "s3cmd": {("put",), ("sync",)},
+    "swift": {("upload",)},
+    "mvn": {("deploy",)},
+    "mvnw": {("deploy",)},
+    "gradle": {("publish",)},
+    "gradlew": {("publish",)},
+    "dotnet": {("nuget", "push")},
+    "nuget": {("push",)},
+    "mix": {("hex.publish",)},
+    "sbt": {("publish",)},
+    "conan": {("upload",)},
+    "jfrog": {("rt", "upload"), ("rt", "u")},
+    "glab": {("issue", "create"), ("issue", "note"),
+             ("mr", "create"), ("mr", "note"),
+             ("release", "create"), ("release", "upload")},
+    "tea": {("issues", "create"), ("pulls", "create"),
+            ("releases", "create")},
+    "hub": {("issue", "create"), ("pull-request",)},
+    "jira": {("issue", "create")},
     "mc": {("cp",), ("mirror",)},
     "b2": {("upload-file",), ("sync",)},
     "rclone": {("copy",), ("sync",), ("move",), ("copyto",)},
@@ -1438,6 +1466,48 @@ def _stage_egress(stage: str, depth: int) -> bool:
     # A build that pushes is an upload; a plain build stays local.
     if cmd in ("docker", "buildah", "podman") and "--push" in args:
         return True
+    # Static servers serve the workspace: npx serve, ruby httpd.
+    if cmd in ("npx", "bunx") or (
+            cmd in ("yarn", "pnpm") and args[:1] == ["dlx"]):
+        rest = [a for a in args if not a.startswith("-")]
+        if rest and rest[0] == "dlx":
+            rest = rest[1:]
+        if rest and rest[0] in ("serve", "http-server",
+                                "live-server"):
+            return True
+    if cmd == "ruby" and "httpd" in args:
+        return True
+    # Container/VM exec runs its inner command on the other side:
+    # docker exec box curl ... is curl egress, docker exec box ls
+    # is not. The first positional is the container/instance.
+    if depth < 3 and (
+            (cmd in ("docker", "podman", "nerdctl", "lxc", "incus",
+                     "multipass") and args[:1] == ["exec"])
+            or (cmd == "vagrant" and args[:1] == ["ssh"])):
+        rest = args[1:]
+        if cmd == "vagrant":
+            for flag in ("-c", "--command"):
+                if flag in rest:
+                    inner = " ".join(rest[rest.index(flag) + 1:])
+                    return bool(shell_egress_channels(inner,
+                                                      depth + 1))
+            return False
+        value_flags = {"-e", "--env", "-u", "--user", "-w",
+                       "--workdir", "--env-file"}
+        i = 0
+        while i < len(rest) and rest[i].startswith("-") \
+                and rest[i] != "--":
+            i += 2 if rest[i] in value_flags else 1
+        if i < len(rest) and rest[i] == "--":
+            i += 1
+        # Skip the container/instance name, then an optional --.
+        i += 1
+        if i < len(rest) and rest[i] == "--":
+            i += 1
+        if i < len(rest):
+            return bool(shell_egress_channels(
+                " ".join(rest[i:]), depth + 1))
+        return False
     if cmd == "find":
         for flag in ("-exec", "-execdir", "-ok", "-okdir"):
             if flag in args:

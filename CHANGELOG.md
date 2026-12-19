@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.24 - 2026-12-18
+
+Cloud publish, container exec, and static-server egress shapes.
+Reproduced as allowed before: `aws sqs send-message` / `sns
+publish` / `lambda invoke`, `gcloud pubsub topics publish`,
+artifact publish (`mvn deploy`, `gradle publish`, `dotnet nuget
+push`, `mix hex.publish`, `conan upload`, `jfrog rt upload`),
+forge CLIs (`glab issue create`, `tea issues create`), `docker
+exec box curl ...` (and podman/lxc/incus/multipass/vagrant/wsl
+forms), `msmtp`/`tftp`, and static servers (`npx serve`, `ruby
+-run -e httpd`, `busybox httpd`) all skipped the secret scan,
+split-secret coverage, and lethal trifecta. Now those publish,
+message, and upload subcommands count as egress, container/VM
+exec recurses into its inner command, and static-server runners
+count as serving the workspace. List/package/build/test forms,
+`publishToMavenLocal`/`publishLocal`, and `docker exec box ls`
+stay local.
+
+- 269 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.23 - 2026-12-18
 
 Fetching from a named remote is egress too. Reproduced as allowed
