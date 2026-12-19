@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.57 - 2026-12-19
+
+Fix a regression from 0.21.54: sequence publication capture
+asked pg_publication for puballsequences on Postgres 15+,
+but sequences join publications only in Postgres 19 (FOR
+SEQUENCE / FOR ALL SEQUENCES). On an older server canonical()
+errored for every table with a sequence (serial / identity
+included), and the live postgres:16 CI job has been red since.
+Capture is now gated on Postgres 19; the shim models PG19
+catalogs so the logic stays covered, and the live test skips
+below 19. Table rules from 0.21.56 are unchanged.
+
+- 340 tests, bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.56 - 2026-12-19
 
 Postgres drop-undo now restores table rules. A DO INSTEAD rule

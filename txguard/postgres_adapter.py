@@ -92,7 +92,8 @@ Honest limits, wider than SQLite's:
     needs ownership of the publication as well as the table;
     where the adapter lacks it, the table stays unpublished and
     the mismatch is reported. A captured sequence's own
-    publication membership (Postgres 15+) is captured the same
+    publication membership (Postgres 19+, where sequences can
+    join publications at all) is captured the same
     way: an owned sequence dies with its table and is re-added
     when recreated, a shared sequence that survived the drop
     keeps whatever a human did to its membership (reported as
@@ -681,10 +682,13 @@ class PostgresAdapter:
         # set_table): a shared sequence that survived the drop
         # keeps whatever a human did to its membership, reported
         # as a mismatch. FOR ALL SEQUENCES membership rejoins by
-        # itself and captures for the hash only. Sequences joined
-        # publications in Postgres 15; before it there is
-        # nothing to capture.
-        if sequences and self._server_version_num() >= 150000:
+        # itself and captures for the hash only. Sequences join
+        # publications only in Postgres 19 (FOR SEQUENCE / FOR
+        # ALL SEQUENCES, pg_publication.puballsequences); before
+        # it there is nothing to capture, and asking the catalog
+        # for puballsequences on an older server errors out of
+        # canonical() for every table with a sequence.
+        if sequences and self._server_version_num() >= 190000:
             implicit_seq_rows = self._fetchall(
                 "SELECT p.pubname FROM pg_publication p "
                 "WHERE p.puballsequences ORDER BY p.pubname"

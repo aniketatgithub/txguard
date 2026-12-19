@@ -1084,7 +1084,10 @@ class _ShimCursor:
                 if p["name"] == params[1] and p["is_partition"]
             ]
         elif "server_version_num" in sql:
-            self._rows = [("160004",)]
+            # The shim models Postgres 19 catalogs, where sequences
+            # can join publications; the live job runs postgres:16
+            # and skips that one test there.
+            self._rows = [("190000",)]
         elif "puballsequences" in sql:
             self._rows = [
                 (p["publication"],)
@@ -3106,7 +3109,11 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         # An owned sequence explicitly added to a publication
         # dies with its table; drop-undo re-adds the recreated
         # sequence, or its values silently stop replicating.
+        # Sequences join publications only in Postgres 19.
         with self.raw.cursor() as cur:
+            cur.execute("SELECT current_setting('server_version_num')")
+            if int(cur.fetchone()[0]) < 190000:
+                self.skipTest("sequences in publications need Postgres 19")
             cur.execute(
                 "CREATE TABLE scratch (id BIGSERIAL PRIMARY KEY, "
                 "body TEXT)"

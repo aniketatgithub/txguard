@@ -395,7 +395,8 @@ hashes, and the before-image blobs undo needs.
   concurrent publication change reports a mismatch; a
   captured sequence's own membership is re-added when
   rollback recreates the sequence, FOR ALL SEQUENCES
-  membership rejoins on its own, and a surviving shared
+  membership rejoins on its own (Postgres 19+, where sequences
+  can join publications at all), and a surviving shared
   sequence keeps whatever a human did to its membership),
   row security (enabled / forced
   and every policy), and table and column grants are recreated
