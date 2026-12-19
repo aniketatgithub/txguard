@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.32 - 2026-12-19
+
+Remaining UTS #39 confusables no longer slip the secret
+scan. Past the Cyrillic/Greek, enclosed, and Cherokee/Lisu
+rounds, Unicode's confusables data still held lookalikes
+for nearly every credential character (Canadian Aboriginal,
+Runic, Armenian, Coptic, Vai, mathematical variants, and
+more), and a credential rewritten in them passed the scan,
+shaped and known-value alike. The fold table now carries
+every remaining single-character ASCII mapping from that
+data (735 entries, generated, not hand guesses). Ordinary
+math notation, box drawing, and Canadian Aboriginal text
+stay allowed.
+
+- 273 tests (confusable test extended), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.31 - 2026-12-19
 
 Cherokee and Lisu letters no longer slip the secret scan.

@@ -709,6 +709,17 @@ class TestEncodedSecrets(GuardCase):
                  "E": "\ua4f0", "T": "\ua4d4", "R": "\ua4e3",
                  "D": "\ua4d3"}.get(c, c)
                 for c in "AKIAIOSFODNN7EXAMPLE"),
+            # Every remaining single-character ASCII mapping in
+            # Unicode UTS #39 confusables data: Canadian
+            # Aboriginal, Runic, Armenian, Coptic, Vai, and
+            # mathematical lookalikes for nearly every character.
+            "remaining_uts39_akia": "".join(
+                {"A": "\u15c5", "K": "\u16d5", "O": "\u0555",
+                 "S": "\u054f", "F": "\u03dc", "D": "\u15de",
+                 "N": "\u2c9a", "7": "\u172a", "E": "\u22ff",
+                 "X": "\u166d", "M": "\u03fa", "P": "\u146d",
+                 "L": "\u14aa"}.get(c, c)
+                for c in "AKIAIOSFODNN7EXAMPLE"),
             **{
                 f"enclosed_{base:x}": "".join(
                     chr(base + ord(c) - 65) if c.isupper() else c
@@ -746,6 +757,9 @@ class TestEncodedSecrets(GuardCase):
                      {"C": "\ua4da", "E": "\ua4f0"}):
             self.assertTrue(scan_secrets(
                 "".join(cmap.get(c, c) for c in mixed), (mixed,)))
+        self.assertTrue(scan_secrets(
+            mixed.replace("o", "\u03ed").replace("r", "\u0433")
+            .replace("e", "\u04bd"), (mixed,)))
         for payload in (
             "\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440, "
             "\u043a\u0430\u043a \u0434\u0435\u043b\u0430 "
@@ -765,6 +779,11 @@ class TestEncodedSecrets(GuardCase):
             "\u13a0, \u13a0\u13a2\u13a9\u13aa\u13a0",
             "\ua4d0\ua4d3\ua4d4 \ua4ee\ua4f0\ua4f3, "
             "\ua4d7\ua4e2\ua4e6 \ua4df\ua4e0",
+            "\u2200x \u2208 \u211d: x\u00b2 \u2265 0, "
+            "\u2211 and \u222b symbols",
+            "box \u2502 drawing \u2500\u2500\u2500 test",
+            "\u15c5\u15c7\u15de ordinary Canadian Aboriginal "
+            "syllabics text",
         ):
             self.assertEqual(scan_secrets(payload), [])
 
