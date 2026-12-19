@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.16 - 2026-12-18
+
+Shell denylist command-name resolution coverage. The command name
+could be spelled through forms the normalizer did not resolve (all
+reproduced as allowed before): assignment builtins
+(`export X=rm; $X -rf /`, `declare -x`, `local`, `readonly`),
+literal command substitution (`$(echo rm) -rf /`, backtick
+`` `printf rm` ``, `$(which rm)`, `X=$(echo rm); $X -rf /`), and
+the toybox multicall binary (`toybox rm -rf /`, like busybox).
+`find /etc -exec rm {} +` needed no `-rf` at all: find walks the
+tree and rm takes every file in it, so `-exec`/`-execdir`/`-ok`
+rm or shred under a system root, home, or `../` now fires
+`find_delete`, while `find /tmp/build -exec rm {} +` and pyc
+cleanup stay allowed. Interpreter system-file deletes also cover
+node `unlinkSync` and ruby `File.delete`. Benign controls verified
+clean: `export EDITOR=vim; $EDITOR file`, `export PATH=$PATH:/opt/bin`,
+`echo $(echo rm)`, `toybox ls /`.
+
+- Shell corpus 115/115 attacks blocked, 0/78 benign controls (was
+  101/101, 0/69); 255 tests, bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.15 - 2026-12-18
 
 Secret-egress scan encoding coverage. Reproduced as allowed before:

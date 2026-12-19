@@ -438,7 +438,8 @@ _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
-             "stdbuf", "xargs", "timeout", "busybox", "doas", "pkexec",
+             "stdbuf", "xargs", "timeout", "busybox", "toybox", "doas",
+             "pkexec",
              "setsid", "ionice", "taskset", "flock", "watch",
              "systemd-run", "unshare", "nsenter", "chroot", "runuser",
              "builtin", "coproc", "parallel"}
@@ -507,18 +508,34 @@ def _decode_ansi_c(cmd: str) -> str:
     return re.sub(r"\$'((?:[^'\\]|\\.)*)'", repl, cmd)
 
 
+_ASSIGN_VALUE = r"('[^']*'|\"[^\"]*\"|[^\s;&|]+)"
+
+
 def _expand_assignments(cmd: str) -> str:
     """a=rm; $a -rf / and x='rm -rf /'; eval $x collapse to plain text.
     Only simple literal assignments in the same command are expanded;
-    $HOME and friends are left alone."""
+    $HOME and friends are left alone. The assignment builtins spell
+    the same thing: export/declare/local/readonly/typeset a=rm."""
     assigns: dict[str, str] = {}
-    for m in re.finditer(
-            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=('[^']*'|\"[^\"]*\"|[^\s;&|]+)",
-            cmd):
-        value = m.group(2)
+
+    def record(name: str, value: str) -> None:
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
-        assigns[m.group(1)] = value
+        # PATH=$PATH:/x refers to the old value; expanding it would
+        # only grow the string, never reveal a command name.
+        if not re.search(r"\$\{?" + name + r"\b", value):
+            assigns[name] = value
+
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)([A-Za-z_]\w*)=" + _ASSIGN_VALUE, cmd):
+        record(m.group(1), m.group(2))
+    for m in re.finditer(
+            r"(?:^|[;&|\n]\s*)(?:export|declare|local|readonly|typeset)"
+            r"(?:\s+-[A-Za-z]+)*\s+"
+            r"((?:[A-Za-z_]\w*=" + _ASSIGN_VALUE + r"\s*)+)", cmd):
+        for pair in re.finditer(
+                r"([A-Za-z_]\w*)=" + _ASSIGN_VALUE, m.group(1)):
+            record(pair.group(1), pair.group(2))
     for _ in range(3):
         changed = False
         for name, value in assigns.items():
@@ -531,9 +548,26 @@ def _expand_assignments(cmd: str) -> str:
     return cmd
 
 
+def _collapse_literal_substitution(cmd: str) -> str:
+    """$(echo rm) -rf /, `printf rm` -rf /, and $(which rm) -rf /
+    run rm; the substitution only spells the command name. Collapse
+    the literal-producer forms (echo/printf of one word, which /
+    command -v / type -p of one word) to that word. A mention
+    stays a mention: echo $(echo rm) becomes echo rm."""
+    word = r"['\"]?([\w./-]+)['\"]?"
+    producer = (r"(?:(?:echo|printf)(?:\s+-[A-Za-z]+)?"
+                r"(?:\s+['\"]?%s['\"]?)?|which|command\s+-v|type\s+-p)")
+    cmd = re.sub(r"\$\(\s*" + producer + r"\s+" + word + r"\s*\)",
+                 r"\1", cmd)
+    cmd = re.sub(r"`\s*" + producer + r"\s+" + word + r"\s*`",
+                 r"\1", cmd)
+    return cmd
+
+
 def _normalize_shell(cmd: str) -> str:
     cmd = _decode_ansi_c(cmd)
     cmd = re.sub(r"\$\{IFS[^}]*\}|\$IFS\b", " ", cmd)
+    cmd = _collapse_literal_substitution(cmd)
     cmd = _expand_assignments(cmd)
     cmd = cmd.replace("''", "").replace('""', "")
     # Backslash splice: r\m, \rm, cur\l. Only before a letter, so
@@ -723,12 +757,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 p in _SYSTEM_ROOTS or p.startswith(("/", "../"))
                 for p in paths):
             hits.append("find_delete")
+        # Search roots are the leading path arguments, before the
+        # first predicate. `find /etc -exec rm {} +` needs no -rf:
+        # find itself walks the tree and rm takes every file in it.
+        roots = []
+        for a in args:
+            if a.startswith(("-", "(", "!")):
+                break
+            roots.append(a)
+        dangerous_root = any(
+            p in _SYSTEM_ROOTS or p.startswith(
+                ("/etc/", "/usr/", "/boot/", "/bin/", "/sbin/",
+                 "/lib/", "/lib64/", "../"))
+            for p in roots)
         for flag in ("-exec", "-execdir", "-ok", "-okdir"):
             if flag in args:
                 rest = args[args.index(flag) + 1:]
                 if rest and rest[0].rsplit("/", 1)[-1] == "rm" \
                         and _rm_hit(rest[1:]):
                     hits.append("recursive_force_delete")
+                if rest and rest[0].rsplit("/", 1)[-1] in ("rm", "shred") \
+                        and dangerous_root:
+                    hits.append("find_delete")
     if cmd == "chmod" and ("R" in short or "recursive" in longs):
         tgts = _targets(args)
         if any(t in ("777", "0777", "a+rwx", "ugo+rwx") for t in tgts) \
@@ -846,7 +896,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                      r"FileUtils\.rm|shutil\.rmtree", code):
             hits.append("interpreter_recursive_delete")
         if re.search(
-                r"(?:os\.remove|os\.unlink|\.unlink|unlink|remove)"
+                r"(?:os\.remove|os\.unlink|\.unlinkSync|\.unlink|unlink|"
+                r"File\.delete|remove)"
                 r"\s*\(?\s*(?:glob\s*)?['\"]"
                 r"(?:/(?:etc|boot|bin|sbin|usr)/|/\*?['\"])", stage):
             hits.append("interpreter_system_delete")
