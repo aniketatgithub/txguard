@@ -3981,8 +3981,10 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
             cur.execute("INSERT INTO events VALUES (1, 'keep me')")
             cur.execute(
+                # Unique on a partitioned table must include
+                # the partition key.
                 "CREATE UNIQUE INDEX events_body_idx "
-                "ON events (body)"
+                "ON events (body, id)"
             )
         self.raw.commit()
         with self.guard.transaction() as tx:
