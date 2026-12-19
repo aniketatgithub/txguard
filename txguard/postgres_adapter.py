@@ -81,7 +81,18 @@ Honest limits, wider than SQLite's:
     its partitions reattached before its rows are restored (so
     they route), and a concurrent human attach / detach /
     inherit change reports a hash mismatch instead of being
-    silently reversed.
+    silently reversed. Publication membership is captured too:
+    a table explicitly added to a logical-replication
+    publication (row filter and column list included, on
+    Postgres 15+) is re-added after a drop-undo, or the
+    recreated table would silently stop replicating; implicit
+    membership through FOR ALL TABLES or FOR TABLES IN SCHEMA
+    rejoins on its own and is captured only so a concurrent
+    human publication change reports a hash mismatch. Re-adding
+    needs ownership of the publication as well as the table;
+    where the adapter lacks it, the table stays unpublished and
+    the mismatch is reported. A sequence's own publication
+    membership is not captured.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -228,6 +239,7 @@ class PostgresAdapter:
         # nulled).
         self._cascade_undo: dict[str, list[tuple[str, list[dict], list[dict]]]] = {}
         self._write_depth = 0
+        self._version_num: Optional[int] = None
 
     # ------------------------------------------------ plumbing
 
@@ -259,6 +271,17 @@ class PostgresAdapter:
                 # do not block another connection's DDL. Inside a
                 # mutation the write's own commit ends it instead.
                 self._conn.commit()
+
+    def _server_version_num(self) -> int:
+        # Cached: publication row filters / column lists and
+        # FOR TABLES IN SCHEMA arrived in Postgres 15, and the
+        # catalog columns for them do not exist before it.
+        if self._version_num is None:
+            rows = self._fetchall(
+                "SELECT current_setting('server_version_num')"
+            )
+            self._version_num = int(rows[0][0]) if rows else 0
+        return self._version_num
 
     # ------------------------------------------------ introspection
 
@@ -669,6 +692,126 @@ class PostgresAdapter:
                     f"ALTER TABLE {self._q(table)} "
                     f"INHERIT {qualified_parent}"
                 )
+        # Publication membership dies with the table too: a table
+        # explicitly added to a logical-replication publication
+        # recreated without re-adding it silently stops
+        # replicating, while rollback claimed hash-identical, and
+        # a human ADD / DROP TABLE on a publication changed no
+        # rows, so canonical() called the schema identical. The
+        # row filter and column list (Postgres 15+) ride along:
+        # re-adding without them would widen what replicates.
+        # Implicit membership (FOR ALL TABLES, FOR TABLES IN
+        # SCHEMA) rejoins by itself when the table is recreated,
+        # so it captures for the hash only, with no replay; a
+        # human dropping such a publication concurrently is then
+        # a hash mismatch, never silently reversed. Unlogged and
+        # temporary tables cannot replicate, so implicit
+        # membership does not claim them.
+        if self._server_version_num() >= 150000:
+            publication_rows = self._fetchall(
+                "SELECT p.pubname, "
+                "pg_get_expr(pr.prqual, pr.prrelid), "
+                "(SELECT array_agg(a.attname ORDER BY a.attnum) "
+                "FROM pg_attribute a "
+                "WHERE a.attrelid = pr.prrelid "
+                "AND pr.prattribs IS NOT NULL "
+                "AND a.attnum = ANY ("
+                "string_to_array(pr.prattribs::text, ' ')"
+                "::smallint[])) "
+                "FROM pg_publication_rel pr "
+                "JOIN pg_publication p ON p.oid = pr.prpubid "
+                "JOIN pg_class t ON t.oid = pr.prrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE n.nspname = %s AND t.relname = %s "
+                "ORDER BY p.pubname",
+                (self.schema, table),
+            )
+            implicit_rows = self._fetchall(
+                "SELECT p.pubname, CASE WHEN p.puballtables "
+                "THEN 'all_tables' ELSE 'schema' END "
+                "FROM pg_publication p "
+                "LEFT JOIN pg_publication_namespace pn "
+                "ON pn.pnpubid = p.oid "
+                "LEFT JOIN pg_namespace n ON n.oid = pn.pnnspid "
+                "JOIN pg_class t ON t.relname = %s "
+                "JOIN pg_namespace tn ON tn.oid = t.relnamespace "
+                "AND tn.nspname = %s "
+                "WHERE (p.puballtables OR n.nspname = %s) "
+                "AND t.relkind IN ('r', 'p') "
+                "AND t.relpersistence = 'p' "
+                "ORDER BY p.pubname",
+                (table, self.schema, self.schema),
+            )
+        else:
+            # Before 15 there are no row filters, column lists,
+            # or schema publications to capture.
+            publication_rows = [
+                (row[0], None, None)
+                for row in self._fetchall(
+                    "SELECT p.pubname "
+                    "FROM pg_publication_rel pr "
+                    "JOIN pg_publication p ON p.oid = pr.prpubid "
+                    "JOIN pg_class t ON t.oid = pr.prrelid "
+                    "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                    "WHERE n.nspname = %s AND t.relname = %s "
+                    "ORDER BY p.pubname",
+                    (self.schema, table),
+                )
+            ]
+            implicit_rows = self._fetchall(
+                "SELECT p.pubname, 'all_tables' "
+                "FROM pg_publication p "
+                "JOIN pg_class t ON t.relname = %s "
+                "JOIN pg_namespace tn ON tn.oid = t.relnamespace "
+                "AND tn.nspname = %s "
+                "WHERE p.puballtables "
+                "AND t.relkind IN ('r', 'p') "
+                "AND t.relpersistence = 'p' "
+                "ORDER BY p.pubname",
+                (table, self.schema),
+            )
+        publications = [
+            {
+                "publication": name,
+                "kind": "table",
+                "row_filter": row_filter,
+                "columns": list(columns) if columns else None,
+            }
+            for name, row_filter, columns in publication_rows
+        ]
+        seen = {entry["publication"] for entry in publications}
+        for name, kind in implicit_rows:
+            if name in seen:
+                continue
+            seen.add(name)
+            publications.append(
+                {
+                    "publication": name,
+                    "kind": kind,
+                    "row_filter": None,
+                    "columns": None,
+                }
+            )
+        publications.sort(key=lambda entry: entry["publication"])
+        publication_statements: list[str] = []
+        for entry in publications:
+            if entry["kind"] != "table":
+                continue
+            statement = (
+                f"ALTER PUBLICATION "
+                f"{_quote_ident(entry['publication'])} "
+                f"ADD TABLE {self._q(table)}"
+            )
+            if entry["columns"]:
+                statement += " (" + ", ".join(
+                    _quote_ident(column)
+                    for column in entry["columns"]
+                ) + ")"
+            if entry["row_filter"]:
+                # The catalog's own deparsing, never agent input,
+                # like a policy's USING expression above.
+                statement += f" WHERE ({entry['row_filter']})"
+            publication_statements.append(statement)
         security: list[str] = []
         for name, permissive, roles, cmd, qual, with_check in policy_rows:
             statement = (
@@ -821,6 +964,12 @@ class PostgresAdapter:
         dependents += replica_statements
         dependents += security
         dependents += [r[0] for r in trigger_rows]
+        # Publication re-add last among the structural
+        # dependents, still before the owner handover in
+        # set_table: ADD TABLE needs the adapter to own the
+        # table (and the publication), and a failure is left
+        # for canonical() to report.
+        dependents += publication_statements
         # Comments replay with the dependents, after the rows:
         # nothing depends on them, and canonical() covers them
         # both here and in the captured schema below, so a human
@@ -876,6 +1025,10 @@ class PostgresAdapter:
             "physical": physical,
             "comment": table_comment,
             "inheritance": inheritance,
+            # In canonical(), so a human publication add / drop
+            # (or a restore that could not re-add the table) is
+            # a hash mismatch, never silently reversed or claimed.
+            "publications": publications,
             # Replayed separately from dependents: a partitioned
             # parent's partitions must reattach before its rows
             # are restored (they route), while a dropped child's

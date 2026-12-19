@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.53 - 2026-12-19
+
+Postgres drop-undo now restores publication membership. A
+table explicitly added to a logical-replication publication
+while rollback claimed hash-identical, and a human ADD or
+DROP TABLE on a publication changed no rows, so canonical()
+called the schema identical. Explicit membership joins the
+captured schema with its row filter and column list (Postgres
+15+), so re-adding never widens what replicates; implicit
+membership through FOR ALL TABLES or FOR TABLES IN SCHEMA
+rejoins on its own and is captured only so a concurrent
+human publication change is a hash mismatch. Re-adding needs
+ownership of the publication as well as the table; where the
+adapter lacks it, the mismatch is reported instead of
+claimed. A sequence's own publication membership is not
+captured.
+
+- 329 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.52 - 2026-12-19
 
 Postgres drop-undo now restores inheritance and partitioning.
@@ -12,7 +32,6 @@ Parents with their partition bounds, the table's own partition
 key, and its partition children join the captured schema, so a
 concurrent human attach / detach / inherit change is a hash
 mismatch. A dropped child reattaches after its rows and before
-its indexes; a dropped partitioned table is recreated with its
 partition key and its partitions (captured before the drop,
 subpartitions included) reattach before its rows are restored,
 so they route back where they came from.

@@ -419,6 +419,116 @@ def _parse_inheritance(conn, sql):
     return False
 
 
+def _publication_entry(name, kind, row_filter=None, columns=None):
+    return {
+        "publication": name,
+        "kind": kind,
+        "row_filter": row_filter,
+        "columns": columns,
+    }
+
+
+def _parse_publication(conn, sql):
+    """Intercept publication DDL sqlite cannot run, keeping
+    membership in Python state the catalog queries answer from.
+    Explicit membership is per table and dies with it; implicit
+    (FOR ALL TABLES / FOR TABLES IN SCHEMA) is publication-level
+    and rejoins on recreate. Returns True when handled."""
+    text = " ".join(sql.split())
+    table_m = (
+        r'(?:TABLE )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?'
+        r'(?: \(([^)]*)\))?(?: WHERE \((.+)\))?$'
+    )
+
+    m = re.match(
+        r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"FOR ALL TABLES$",
+        text,
+    )
+    if m:
+        conn._implicit_publications = [
+            p
+            for p in conn._implicit_publications
+            if p["publication"] != m.group(1)
+        ] + [_publication_entry(m.group(1), "all_tables")]
+        return True
+    m = re.match(
+        r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'FOR TABLES IN SCHEMA "?public"?$',
+        text,
+    )
+    if m:
+        conn._implicit_publications = [
+            p
+            for p in conn._implicit_publications
+            if p["publication"] != m.group(1)
+        ] + [_publication_entry(m.group(1), "schema")]
+        return True
+    m = re.match(
+        r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? FOR '
+        + table_m,
+        text,
+    )
+    if m:
+        name, table = m.group(1), m.group(2)
+        columns = None
+        if m.group(3):
+            columns = [
+                c.strip().strip('"') for c in m.group(3).split(",")
+            ]
+        state = conn._publications.setdefault(table, [])
+        conn._publications[table] = [
+            p for p in state if p["publication"] != name
+        ] + [_publication_entry(name, "table", m.group(4), columns)]
+        return True
+    m = re.match(
+        r'ALTER PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"ADD " + table_m,
+        text,
+    )
+    if m:
+        name, table = m.group(1), m.group(2)
+        columns = None
+        if m.group(3):
+            columns = [
+                c.strip().strip('"') for c in m.group(3).split(",")
+            ]
+        state = conn._publications.setdefault(table, [])
+        conn._publications[table] = [
+            p for p in state if p["publication"] != name
+        ] + [_publication_entry(name, "table", m.group(4), columns)]
+        return True
+    m = re.match(
+        r'ALTER PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'DROP TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._publications.get(m.group(2), [])
+        conn._publications[m.group(2)] = [
+            p for p in state if p["publication"] != m.group(1)
+        ]
+        return True
+    m = re.match(
+        r'DROP PUBLICATION (?:IF EXISTS )?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        conn._implicit_publications = [
+            p
+            for p in conn._implicit_publications
+            if p["publication"] != m.group(1)
+        ]
+        for table, state in conn._publications.items():
+            conn._publications[table] = [
+                p for p in state if p["publication"] != m.group(1)
+            ]
+        return True
+    return False
+
+
 def _sequence_state(conn, name):
     return conn._sequences.setdefault(
         name,
@@ -685,6 +795,24 @@ class _ShimCursor:
                 for p in state["parents"]
                 if p["name"] == params[1] and p["is_partition"]
             ]
+        elif "server_version_num" in sql:
+            self._rows = [("160004",)]
+        elif "pg_publication_rel" in sql:
+            self._rows = [
+                (p["publication"], p["row_filter"], p["columns"])
+                for p in sorted(
+                    self._conn._publications.get(params[1], []),
+                    key=lambda p: p["publication"],
+                )
+            ]
+        elif "pg_publication" in sql:
+            self._rows = [
+                (p["publication"], p["kind"])
+                for p in sorted(
+                    self._conn._implicit_publications,
+                    key=lambda p: p["publication"],
+                )
+            ]
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
@@ -728,6 +856,7 @@ class _ShimCursor:
             self._rows = seq_rows
         elif (
             _parse_security(self._conn, sql)
+            or _parse_publication(self._conn, sql)
             or _parse_comment(self._conn, sql)
             or _parse_column_settings(self._conn, sql)
             or _parse_table_settings(self._conn, sql)
@@ -758,6 +887,10 @@ class _ShimCursor:
                 self._conn._table_settings.pop(gone, None)
                 # And inheritance / partition attachment.
                 self._conn._inheritance.pop(gone, None)
+                # Explicit publication membership dies with the
+                # table; implicit membership is publication-level
+                # and rejoins when the table is recreated.
+                self._conn._publications.pop(gone, None)
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
@@ -858,6 +991,8 @@ class _ShimConnection:
         self._column_settings = {}
         self._table_settings = {}
         self._inheritance = {}
+        self._publications = {}
+        self._implicit_publications = []
         self.commits = 0
 
     def cursor(self):
@@ -1641,6 +1776,77 @@ class PostgresAdapterShimTests(unittest.TestCase):
             "n",
         )
 
+    def test_drop_rollback_restores_publication_membership(self):
+        # Explicit publication membership dies with the table on
+        # DROP; recreated without re-adding it, the table
+        # silently stops replicating while rollback claimed
+        # hash-identical. The row filter and column list ride
+        # along, or re-adding would widen what replicates.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE PUBLICATION notes_pub FOR TABLE notes "
+            "(id, body) WHERE (id > 0)"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.conn._publications["notes"],
+            [
+                {
+                    "publication": "notes_pub",
+                    "kind": "table",
+                    "row_filter": "id > 0",
+                    "columns": ["id", "body"],
+                }
+            ],
+        )
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_publication_change_is_hash_mismatch(self):
+        # Membership is part of the captured schema, so a
+        # concurrent human DROP TABLE on the publication
+        # surfaces instead of being silently reversed.
+        cur = self.conn.cursor()
+        cur.execute("CREATE PUBLICATION notes_pub FOR TABLE notes")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute(
+            "ALTER PUBLICATION notes_pub DROP TABLE notes"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.conn._publications["notes"], [])
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_implicit_publication_rejoins_and_drop_mismatches(self):
+        # FOR ALL TABLES membership rejoins by itself when a
+        # dropped table is recreated, so drop-undo stays
+        # hash-identical with no replay; but the membership is
+        # captured, so a human dropping the publication
+        # concurrently is a mismatch, not invisible.
+        cur = self.conn.cursor()
+        cur.execute("CREATE PUBLICATION all_pub FOR ALL TABLES")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute("DROP PUBLICATION all_pub")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+
     def _seed_partition(self):
         cur = self.conn.cursor()
         cur.execute(
@@ -1776,6 +1982,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
+            cur.execute("DROP PUBLICATION IF EXISTS notes_pub")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
             cur.execute("DROP ROLE IF EXISTS txguard_owner")
             _seed(cur.execute)
@@ -1796,6 +2003,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
+            cur.execute("DROP PUBLICATION IF EXISTS notes_pub")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
             cur.execute("DROP ROLE IF EXISTS txguard_owner")
         self.raw.commit()
@@ -2316,6 +2524,32 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], "RANGE (id)")
         self.raw.commit()
+
+    def test_drop_rollback_restores_publication_membership(self):
+        # Explicit publication membership dies with the table;
+        # drop-undo re-adds it with its row filter and column
+        # list, or the recreated table silently stops
+        # replicating (or replicates more than it did).
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE PUBLICATION notes_pub FOR TABLE notes "
+                "(id, body) WHERE (id > 0)"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT attnames, rowfilter "
+                "FROM pg_publication_tables "
+                "WHERE pubname = 'notes_pub' AND tablename = 'notes'"
+            )
+            attnames, rowfilter = cur.fetchone()
+        self.raw.commit()
+        self.assertEqual(sorted(attnames), ["body", "id"])
+        self.assertIn("id > 0", rowfilter)
 
 
 if __name__ == "__main__":
