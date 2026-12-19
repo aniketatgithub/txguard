@@ -59,17 +59,18 @@ Honest limits, wider than SQLite's:
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
-  - Sequences owned by a column (serial / identity) die with the
-    table on DROP, so they are captured with the schema and
-    recreated before the table, or its ``nextval(...)`` default
-    would fail to recreate at all. Rollback never rewinds a
-    sequence (future auto-assigned ids may skip values the agent
-    consumed), but it does advance one past the largest restored
-    value in its column, so re-inserting a deleted row with an
-    explicit id cannot leave the next default insert colliding
-    with it. A ``nextval(...)`` default pointing at a sequence the
-    column does not own is not captured; if that sequence is gone,
-    recreating the table still fails.
+  - Sequences a column defaults from are captured with the schema.
+    Owned ones (serial / identity) die with the table on DROP and
+    are recreated before it, or its ``nextval(...)`` default would
+    fail to recreate at all; a sequence the column does not own
+    (a shared or hand-rolled one) survives the drop, is recreated
+    only if it is gone by rollback time, and is never claimed as
+    owned, so a later DROP TABLE cannot destroy it for the other
+    tables sharing it. Rollback never rewinds a sequence (future
+    auto-assigned ids may skip values the agent consumed), but it
+    does advance one past the largest restored value in its
+    column, so re-inserting a deleted row with an explicit id
+    cannot leave the next default insert colliding with it.
   - Row values come back as the driver returns them (datetime,
     Decimal, UUID, ...). Snapshot comparison uses those values
     directly; ``canonical()`` stringifies for hashing.
@@ -325,28 +326,39 @@ class PostgresAdapter:
             "ORDER BY 1 NULLS FIRST, 2 NULLS FIRST, 3",
             (self.schema, table, self.schema, table),
         )
-        # Sequences owned by a column (serial / identity, pg_depend
-        # deptype 'a' / 'i') are dropped with the table, and the
-        # column default that references one then cannot recreate.
-        # Capture their definition and position with the schema.
+        # Sequences a column defaults from: owned ones (serial /
+        # identity, pg_depend deptype 'a' / 'i') are dropped with
+        # the table, and the column default that references one
+        # then cannot recreate; a non-owned one (deptype 'n', a
+        # shared or hand-rolled sequence) survives the drop but can
+        # be dropped itself once the table is gone, and restoring
+        # an explicit id can leave it behind the data either way.
+        # Capture definition and position for both with the schema.
         # The position is volatile (every default insert moves it),
         # so canonical() excludes it; the definition stays in, so a
         # sequence a human dropped or redefined concurrently is a
         # hash mismatch, not a silent reversal.
+        # The pg_depend direction flips by kind: an owned sequence
+        # depends on its column ('a' / 'i', sequence is objid),
+        # while a column defaulting from a shared sequence depends
+        # on the sequence ('n', table is objid).
         sequence_rows = self._fetchall(
             "SELECT a.attname, sn.nspname, s.relname, ps.data_type, "
             "ps.start_value, ps.min_value, ps.max_value, "
             "ps.increment_by, ps.cycle, ps.cache_size, d.deptype "
-            "FROM pg_class s "
-            "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
-            "JOIN pg_depend d ON d.objid = s.oid "
-            "AND d.classid = 'pg_class'::regclass "
-            "AND d.refclassid = 'pg_class'::regclass "
-            "AND d.deptype IN ('a', 'i') "
-            "JOIN pg_class t ON t.oid = d.refobjid "
+            "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = t.oid "
-            "AND a.attnum = d.refobjsubid "
+            "JOIN pg_depend d "
+            "ON d.classid = 'pg_class'::regclass "
+            "AND d.refclassid = 'pg_class'::regclass "
+            "AND ((d.refobjid = t.oid AND d.refobjsubid = a.attnum "
+            "AND d.deptype IN ('a', 'i')) "
+            "OR (d.objid = t.oid AND d.objsubid = a.attnum "
+            "AND d.deptype = 'n')) "
+            "JOIN pg_class s ON s.oid = CASE WHEN d.deptype = 'n' "
+            "THEN d.refobjid ELSE d.objid END "
+            "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
             "JOIN pg_sequences ps ON ps.schemaname = sn.nspname "
             "AND ps.sequencename = s.relname "
             "WHERE n.nspname = %s AND t.relname = %s "
@@ -729,10 +741,13 @@ class PostgresAdapter:
         self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(cols)})')
 
     def _recreate_sequences(self, sequences: list[dict]) -> None:
-        """Recreate owned sequences a DROP TABLE destroyed, before
-        the table whose column default references them. Best-effort
-        under savepoints: one that cannot be created leaves the
-        table recreate to fail loudly rather than silently."""
+        """Recreate sequences that are gone, before the table whose
+        column default references them: owned ones a DROP TABLE
+        destroyed, and non-owned ones dropped after the table was.
+        IF NOT EXISTS leaves a surviving shared sequence (and its
+        position) untouched. Best-effort under savepoints: one that
+        cannot be created leaves the table recreate to fail loudly
+        rather than silently."""
         for seq in sequences:
             if seq.get("deptype") == "i":
                 # An identity column recreates its own sequence.
@@ -752,9 +767,13 @@ class PostgresAdapter:
     def _own_sequences(self, table: str, sequences: list[dict]) -> None:
         """Relink recreated serial sequences to their column, so a
         later DROP TABLE takes them with it again and canonical()
-        sees the same owned sequence it captured."""
+        sees the same owned sequence it captured. Only sequences
+        that were owned ('a') are relinked: claiming a shared
+        sequence ('n') would let a later DROP TABLE destroy it
+        for every other table defaulting from it, and identity
+        sequences ('i') are recreated by the column itself."""
         for seq in sequences:
-            if seq.get("deptype") == "i":
+            if seq.get("deptype") != "a":
                 continue
             self._try_execute(
                 "ALTER SEQUENCE "
@@ -765,7 +784,7 @@ class PostgresAdapter:
     def _advance_sequences(
         self, sequences: list[dict], rows: list[dict]
     ) -> None:
-        """Move each owned sequence past the restored rows, never
+        """Move each captured sequence past the restored rows, never
         backwards. Restoring a deleted row with an explicit id does
         not move its sequence, so without this the next default
         insert can collide with the row rollback just brought back.

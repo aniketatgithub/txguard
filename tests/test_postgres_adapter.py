@@ -181,6 +181,7 @@ def _parse_sequence(conn, sql, params):
     if m:
         state = _sequence_state(conn, m.group(1))
         state["table"], state["column"] = m.group(2), m.group(3)
+        state["deptype"] = "a"
         return []
     m = re.match(
         r'SELECT last_value, is_called FROM (?:"public"\.)?'
@@ -261,6 +262,9 @@ class _ShimCursor:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
         elif "pg_sequences" in sql:
+            # Honor the adapter's deptype filter, as pg_depend would:
+            # a sequence type the query does not ask for is invisible.
+            deptypes = set(re.findall(r"'([ainep])'", sql))
             self._rows = [
                 (
                     state["column"],
@@ -277,6 +281,7 @@ class _ShimCursor:
                 )
                 for name, state in sorted(self._conn._sequences.items())
                 if state["table"] == params[1]
+                and state["deptype"] in deptypes
             ]
         elif "aclexplode" in sql:
             state = _security_state(self._conn, params[1])
@@ -307,12 +312,31 @@ class _ShimCursor:
             )
             if drop_m or create_m:
                 self._conn._security.pop((drop_m or create_m).group(1), None)
+            if create_m:
+                # A nextval default links its sequence to the column
+                # with a normal ('n') dependency unless OWNED BY
+                # later upgrades it to 'a'.
+                for col_m in re.finditer(
+                    r'"([A-Za-z_][A-Za-z0-9_]*)"[^,"]*?'
+                    r"nextval\('([A-Za-z_][A-Za-z0-9_]*)'\)",
+                    sql,
+                ):
+                    state = self._conn._sequences.get(col_m.group(2))
+                    if state is not None:
+                        if state["table"] is None:
+                            state["deptype"] = "n"
+                        state["table"] = create_m.group(1)
+                        state["column"] = col_m.group(1)
             if drop_m:
-                # Owned sequences die with their table.
+                # Owned sequences die with their table; a sequence a
+                # column merely defaults from survives the drop.
                 self._conn._sequences = {
                     name: state
                     for name, state in self._conn._sequences.items()
-                    if state["table"] != drop_m.group(1)
+                    if not (
+                        state["table"] == drop_m.group(1)
+                        and state["deptype"] in ("a", "i")
+                    )
                 }
             translated = sql.replace("%s", "?")
             translated = re.sub(r'"public"\.', "", translated)
@@ -675,6 +699,69 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertTrue(report.hash_match, report.conflicts)
         self.assertEqual(state["last_value"], 3)
 
+    def _seed_shared_sequence(self, last_value=1):
+        # A sequence the column defaults from but does not own
+        # (deptype 'n'): shared sequences, hand-rolled serials.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE scratch (id INTEGER PRIMARY KEY "
+            "DEFAULT (nextval('shared_seq')), body TEXT)"
+        )
+        for i in (1, 2, 3):
+            cur.execute(f"INSERT INTO scratch VALUES ({i}, 'row {i}')")
+        self.conn.commit()
+        state = _sequence_state(self.conn, "shared_seq")
+        state.update(
+            table="scratch",
+            column="id",
+            deptype="n",
+            last_value=last_value,
+            is_called=True,
+        )
+        return state
+
+    def test_delete_rollback_advances_non_owned_sequence(self):
+        # Same collision as the owned case: the restored explicit id
+        # must not be handed out again by the shared sequence.
+        state = self._seed_shared_sequence(last_value=1)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="scratch", where_key="id", where_value=3
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(state["last_value"], 3)
+
+    def test_drop_rollback_keeps_non_owned_sequence_unowned(self):
+        self._seed_shared_sequence(last_value=3)
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            # Not owned: the sequence survives the table drop.
+            self.assertIn("shared_seq", self.conn._sequences)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = self.conn._sequences["shared_seq"]
+        # Rollback must not claim ownership of a shared sequence:
+        # a later DROP TABLE would then destroy it for everyone.
+        self.assertEqual(state["deptype"], "n")
+        self.assertEqual((state["last_value"], state["is_called"]), (3, True))
+
+    def test_drop_rollback_recreates_dropped_non_owned_sequence(self):
+        self._seed_shared_sequence(last_value=3)
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            # Once the table is gone nothing stops DROP SEQUENCE;
+            # recreating the table then hits a missing default.
+            del self.conn._sequences["shared_seq"]
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("scratch")], [1, 2, 3]
+        )
+        state = self.conn._sequences["shared_seq"]
+        self.assertEqual(state["deptype"], "n")
+        self.assertEqual((state["last_value"], state["is_called"]), (3, True))
+
     def test_created_table_rollback_drops_it(self):
         with self.guard.transaction() as tx:
             tx.call("db_insert", table="scratch", row={"id": 1, "note": "tmp"})
@@ -948,6 +1035,51 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "INSERT INTO audit (note) VALUES ('y') RETURNING id"
             )
             self.assertEqual(cur.fetchone()[0], 2)
+        self.raw.commit()
+
+    def test_non_owned_sequence_advance_and_drop_rollback(self):
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE SEQUENCE shared_seq")
+            cur.execute(
+                "CREATE TABLE scratch (id BIGINT PRIMARY KEY "
+                "DEFAULT nextval('shared_seq'), body TEXT)"
+            )
+            # Explicit ids leave the sequence behind the data.
+            cur.execute(
+                "INSERT INTO scratch VALUES (1, 'a'), (2, 'b'), (3, 'c')"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="scratch", where_key="id", where_value=3
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            with self.raw.cursor() as cur:
+                # Not owned: the sequence survives the table drop,
+                # and nothing then stops dropping it too.
+                cur.execute("DROP SEQUENCE shared_seq")
+            self.raw.commit()
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("scratch")], [1, 2, 3]
+        )
+        with self.raw.cursor() as cur:
+            # Recreated but still not owned by the column, and
+            # positioned past the restored rows.
+            cur.execute(
+                "SELECT d.deptype FROM pg_depend d "
+                "JOIN pg_class s ON s.oid = d.refobjid "
+                "WHERE s.relname = 'shared_seq'"
+            )
+            self.assertEqual(cur.fetchall(), [("n",)])
+            cur.execute(
+                "INSERT INTO scratch (body) VALUES ('d') RETURNING id"
+            )
+            self.assertEqual(cur.fetchone()[0], 4)
         self.raw.commit()
 
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.44 - 2026-12-19
+
+Postgres rollback now covers sequences a column defaults from but
+does not own (a shared or hand-rolled sequence, pg_depend deptype
+'n', where the dependency direction flips: the column depends on
+the sequence). Before, restoring a deleted row under an explicit
+id left such a sequence behind the data, so the next default
+insert could collide with the restored row, and dropping the
+table then the sequence left rollback recreating a table whose
+`nextval(...)` default pointed at a sequence that no longer
+existed. Non-owned sequences are now captured with the schema,
+recreated only if gone by rollback time, advanced past the
+largest restored value like owned ones, and never claimed as
+owned, so a later DROP TABLE cannot destroy a shared sequence
+for the other tables defaulting from it.
+
+- 299 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.43 - 2026-12-19
 
 Postgres drop-undo now restores owned sequences. A serial or
