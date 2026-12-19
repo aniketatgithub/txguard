@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.43 - 2026-12-19
+
+Postgres drop-undo now restores owned sequences. A serial or
+identity column's sequence dies with its table, so rollback
+recreating the table hit a `nextval(...)` default pointing at a
+sequence that no longer existed and failed; an identity column
+also came back as a plain integer with no generation at all, and
+restoring a deleted row under an explicit id left its sequence
+behind the data, so the next default insert could collide with
+the restored row. Owned sequences (definition and position) and
+identity generation are now captured whenever a table is seen;
+drop-undo recreates the sequence before the table and relinks it
+to its column, and every restore advances a sequence past the
+largest restored value in its column, never backwards. The
+sequence definition is part of canonical state, the volatile
+position is not, so a sequence a human dropped or redefined
+concurrently reports a hash mismatch while ordinary default
+inserts do not.
+
+- 295 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.42 - 2026-12-19
 
 Postgres drop-undo now restores row security and grants, the last

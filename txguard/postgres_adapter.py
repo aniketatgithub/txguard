@@ -58,14 +58,18 @@ Honest limits, wider than SQLite's:
     connection's role, so owner-implicit privileges follow it.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
-    owner see are not in the snapshot. A ``nextval(...)`` default
-    whose sequence was dropped with the table will fail to
-    recreate.
-  - Sequences are not rewound by rollback: restored rows are
-    hash-identical, but future auto-assigned ids may skip values the
-    agent consumed (and re-inserting a deleted row with an explicit
-    id does not advance the sequence, so a later default insert can
-    collide until the sequence catches up).
+    owner see are not in the snapshot.
+  - Sequences owned by a column (serial / identity) die with the
+    table on DROP, so they are captured with the schema and
+    recreated before the table, or its ``nextval(...)`` default
+    would fail to recreate at all. Rollback never rewinds a
+    sequence (future auto-assigned ids may skip values the agent
+    consumed), but it does advance one past the largest restored
+    value in its column, so re-inserting a deleted row with an
+    explicit id cannot leave the next default insert colliding
+    with it. A ``nextval(...)`` default pointing at a sequence the
+    column does not own is not captured; if that sequence is gone,
+    recreating the table still fails.
   - Row values come back as the driver returns them (datetime,
     Decimal, UUID, ...). Snapshot comparison uses those values
     directly; ``canonical()`` stringifies for hashing.
@@ -212,7 +216,8 @@ class PostgresAdapter:
         """Captured schema for a table, or None if it does not exist."""
         rows = self._fetchall(
             "SELECT column_name, data_type, character_maximum_length, "
-            "numeric_precision, numeric_scale, is_nullable, column_default "
+            "numeric_precision, numeric_scale, is_nullable, column_default, "
+            "is_identity, identity_generation "
             "FROM information_schema.columns "
             "WHERE table_schema = %s AND table_name = %s "
             "ORDER BY ordinal_position",
@@ -320,6 +325,71 @@ class PostgresAdapter:
             "ORDER BY 1 NULLS FIRST, 2 NULLS FIRST, 3",
             (self.schema, table, self.schema, table),
         )
+        # Sequences owned by a column (serial / identity, pg_depend
+        # deptype 'a' / 'i') are dropped with the table, and the
+        # column default that references one then cannot recreate.
+        # Capture their definition and position with the schema.
+        # The position is volatile (every default insert moves it),
+        # so canonical() excludes it; the definition stays in, so a
+        # sequence a human dropped or redefined concurrently is a
+        # hash mismatch, not a silent reversal.
+        sequence_rows = self._fetchall(
+            "SELECT a.attname, sn.nspname, s.relname, ps.data_type, "
+            "ps.start_value, ps.min_value, ps.max_value, "
+            "ps.increment_by, ps.cycle, ps.cache_size, d.deptype "
+            "FROM pg_class s "
+            "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
+            "JOIN pg_depend d ON d.objid = s.oid "
+            "AND d.classid = 'pg_class'::regclass "
+            "AND d.refclassid = 'pg_class'::regclass "
+            "AND d.deptype IN ('a', 'i') "
+            "JOIN pg_class t ON t.oid = d.refobjid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = t.oid "
+            "AND a.attnum = d.refobjsubid "
+            "JOIN pg_sequences ps ON ps.schemaname = sn.nspname "
+            "AND ps.sequencename = s.relname "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "AND s.relkind = 'S' "
+            "ORDER BY a.attname",
+            (self.schema, table),
+        )
+        sequences = []
+        for (
+            column,
+            seq_schema,
+            seq_name,
+            data_type,
+            start,
+            minimum,
+            maximum,
+            increment,
+            cycle,
+            cache,
+            deptype,
+        ) in sequence_rows:
+            position = self._fetchall(
+                "SELECT last_value, is_called FROM "
+                f"{_quote_ident(seq_schema)}.{_quote_ident(seq_name)}"
+            )
+            last_value, is_called = position[0] if position else (None, False)
+            sequences.append(
+                {
+                    "column": column,
+                    "schema": seq_schema,
+                    "name": seq_name,
+                    "data_type": data_type,
+                    "start": start,
+                    "min": minimum,
+                    "max": maximum,
+                    "increment": increment,
+                    "cycle": bool(cycle),
+                    "cache": cache,
+                    "deptype": deptype,
+                    "last_value": last_value,
+                    "is_called": bool(is_called),
+                }
+            )
         security: list[str] = []
         for name, permissive, roles, cmd, qual, with_check in policy_rows:
             statement = (
@@ -390,10 +460,13 @@ class PostgresAdapter:
                     "scale": r[4],
                     "nullable": r[5] == "YES",
                     "default": r[6],
+                    "is_identity": r[7] == "YES",
+                    "identity_generation": r[8],
                 }
                 for r in rows
             ],
             "primary_key": [r[0] for r in pk_rows],
+            "sequences": sequences,
         }
         self._dropped_schemas[table] = meta
         return meta
@@ -428,7 +501,26 @@ class PostgresAdapter:
         return {name: self.get_table(name) or [] for name in self.table_names()}
 
     def canonical(self) -> str:
-        schemas = {name: self._columns_meta(name) for name in self.table_names()}
+        schemas = {}
+        for name in self.table_names():
+            meta = self._columns_meta(name)
+            if meta is not None:
+                # A sequence position moves on every default insert,
+                # including the agent's own; hashing it would report
+                # a mismatch after a perfect rollback. The sequence
+                # definition is hashed, the position is not.
+                meta = {
+                    **meta,
+                    "sequences": [
+                        {
+                            key: value
+                            for key, value in seq.items()
+                            if key not in ("last_value", "is_called")
+                        }
+                        for seq in meta.get("sequences", [])
+                    ],
+                }
+            schemas[name] = meta
         return json.dumps(
             {"schemas": schemas, "tables": self.tables},
             sort_keys=True,
@@ -636,6 +728,80 @@ class PostgresAdapter:
                 cols.append(f'"{key}" {_infer_type(value)}')
         self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(cols)})')
 
+    def _recreate_sequences(self, sequences: list[dict]) -> None:
+        """Recreate owned sequences a DROP TABLE destroyed, before
+        the table whose column default references them. Best-effort
+        under savepoints: one that cannot be created leaves the
+        table recreate to fail loudly rather than silently."""
+        for seq in sequences:
+            if seq.get("deptype") == "i":
+                # An identity column recreates its own sequence.
+                continue
+            statement = (
+                "CREATE SEQUENCE IF NOT EXISTS "
+                f"{_quote_ident(seq['schema'])}.{_quote_ident(seq['name'])} "
+                f"AS {seq['data_type']} START WITH {int(seq['start'])} "
+                f"INCREMENT BY {int(seq['increment'])} "
+                f"MINVALUE {int(seq['min'])} MAXVALUE {int(seq['max'])} "
+                f"CACHE {int(seq['cache'])}"
+            )
+            if seq["cycle"]:
+                statement += " CYCLE"
+            self._try_execute(statement)
+
+    def _own_sequences(self, table: str, sequences: list[dict]) -> None:
+        """Relink recreated serial sequences to their column, so a
+        later DROP TABLE takes them with it again and canonical()
+        sees the same owned sequence it captured."""
+        for seq in sequences:
+            if seq.get("deptype") == "i":
+                continue
+            self._try_execute(
+                "ALTER SEQUENCE "
+                f"{_quote_ident(seq['schema'])}.{_quote_ident(seq['name'])} "
+                f"OWNED BY {self._q(table)}.{_quote_ident(seq['column'])}"
+            )
+
+    def _advance_sequences(
+        self, sequences: list[dict], rows: list[dict]
+    ) -> None:
+        """Move each owned sequence past the restored rows, never
+        backwards. Restoring a deleted row with an explicit id does
+        not move its sequence, so without this the next default
+        insert can collide with the row rollback just brought back.
+        A sequence already ahead (values the agent consumed, rows a
+        human inserted meanwhile) is left alone: gaps are harmless,
+        rewinding could hand out an id that is already in use."""
+        for seq in sequences:
+            if int(seq["increment"]) <= 0:
+                continue
+            candidates = [
+                row[seq["column"]]
+                for row in rows
+                if isinstance(row.get(seq["column"]), int)
+                and not isinstance(row.get(seq["column"]), bool)
+            ]
+            if seq.get("is_called") and seq.get("last_value") is not None:
+                candidates.append(int(seq["last_value"]))
+            if not candidates:
+                continue
+            target = max(candidates)
+            qualified = (
+                f"{_quote_ident(seq['schema'])}.{_quote_ident(seq['name'])}"
+            )
+            try:
+                current = self._fetchall(
+                    f"SELECT last_value, is_called FROM {qualified}"
+                )
+            except Exception:
+                continue
+            if current and current[0][1] and int(current[0][0]) >= target:
+                continue
+            self._try_execute(
+                "SELECT setval(%s::regclass, %s, true)",
+                (qualified, target),
+            )
+
     def _recreate_table(self, table: str, meta: dict) -> None:
         defs = []
         for col in meta["columns"]:
@@ -649,7 +815,12 @@ class PostgresAdapter:
             elif col["data_type"] == "numeric" and col["precision"]:
                 type_sql += f'({col["precision"]},{col["scale"] or 0})'
             definition = f'"{col["name"]}" {type_sql}'
-            if col["default"] is not None:
+            if col.get("is_identity"):
+                generation = col.get("identity_generation") or "BY DEFAULT"
+                if generation not in ("ALWAYS", "BY DEFAULT"):
+                    generation = "BY DEFAULT"
+                definition += f" GENERATED {generation} AS IDENTITY"
+            elif col["default"] is not None:
                 definition += f' DEFAULT {col["default"]}'
             if not col["nullable"]:
                 definition += " NOT NULL"
@@ -738,11 +909,17 @@ class PostgresAdapter:
         that actually change."""
         _check_ident(table)
         dependents: list[str] = []
+        sequences: list[dict] = []
         meta = self._columns_meta(table)
+        if meta is not None:
+            sequences = meta.get("sequences", [])
         if meta is None:
             captured = self._dropped_schemas.pop(table, None)
             if captured is not None:
+                sequences = captured.get("sequences", [])
+                self._recreate_sequences(sequences)
                 self._recreate_table(table, captured)
+                self._own_sequences(table, sequences)
                 dependents = captured.get("dependents", [])
             elif rows:
                 self._create_table(table, rows[0])
@@ -782,6 +959,7 @@ class PostgresAdapter:
         # without rolling back the restored rows.
         for statement in dependents:
             self._try_execute(statement)
+        self._advance_sequences(sequences, rows)
         # Commit the parent restore before undoing cascades: a child
         # write that fails must not roll the parent rows back with
         # it (savepoints in _try_execute confine each failure).

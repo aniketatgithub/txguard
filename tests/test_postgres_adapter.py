@@ -126,6 +126,80 @@ def _parse_security(conn, sql):
     return False
 
 
+def _sequence_state(conn, name):
+    return conn._sequences.setdefault(
+        name,
+        {
+            "table": None,
+            "column": None,
+            "data_type": "bigint",
+            "start": 1,
+            "min": 1,
+            "max": 9223372036854775807,
+            "increment": 1,
+            "cycle": False,
+            "cache": 1,
+            "deptype": "a",
+            "last_value": 1,
+            "is_called": False,
+        },
+    )
+
+
+def _parse_sequence(conn, sql, params):
+    """Intercept sequence DDL sqlite cannot run. Returns rows when
+    handled, else None."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE SEQUENCE IF NOT EXISTS (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"AS (\w+) START WITH (-?\d+) INCREMENT BY (-?\d+) "
+        r"MINVALUE (-?\d+) MAXVALUE (-?\d+) CACHE (\d+)( CYCLE)?$",
+        text,
+    )
+    if m:
+        name = m.group(1)
+        if name not in conn._sequences:
+            state = _sequence_state(conn, name)
+            state.update(
+                data_type=m.group(2),
+                start=int(m.group(3)),
+                increment=int(m.group(4)),
+                min=int(m.group(5)),
+                max=int(m.group(6)),
+                cache=int(m.group(7)),
+                cycle=bool(m.group(8)),
+                last_value=int(m.group(3)),
+                is_called=False,
+            )
+        return []
+    m = re.match(
+        r'ALTER SEQUENCE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'OWNED BY (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?\.'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = _sequence_state(conn, m.group(1))
+        state["table"], state["column"] = m.group(2), m.group(3)
+        return []
+    m = re.match(
+        r'SELECT last_value, is_called FROM (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._sequences.get(m.group(1))
+        if state is None:
+            raise Exception(f'relation "{m.group(1)}" does not exist')
+        return [(state["last_value"], state["is_called"])]
+    if "setval(" in text:
+        name = params[0].split(".")[-1].strip('"')
+        state = _sequence_state(conn, name)
+        state["last_value"], state["is_called"] = int(params[1]), True
+        return [(state["last_value"],)]
+    return None
+
+
 class _ShimCursor:
     def __init__(self, conn):
         self._conn = conn
@@ -153,6 +227,8 @@ class _ShimCursor:
                     None,
                     "NO" if notnull or pk else "YES",
                     default,
+                    "NO",
+                    None,
                 )
                 for _cid, name, decl, notnull, default, pk in self._cur.fetchall()
             ]
@@ -184,6 +260,24 @@ class _ShimCursor:
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
+        elif "pg_sequences" in sql:
+            self._rows = [
+                (
+                    state["column"],
+                    "public",
+                    name,
+                    state["data_type"],
+                    state["start"],
+                    state["min"],
+                    state["max"],
+                    state["increment"],
+                    state["cycle"],
+                    state["cache"],
+                    state["deptype"],
+                )
+                for name, state in sorted(self._conn._sequences.items())
+                if state["table"] == params[1]
+            ]
         elif "aclexplode" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["grants"])
@@ -198,6 +292,8 @@ class _ShimCursor:
                 (r[5], r[1]) for r in self._cur.fetchall() if r[5]
             )
             self._rows = [(name,) for _pos, name in pk]
+        elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
+            self._rows = seq_rows
         elif _parse_security(self._conn, sql):
             self._rows = []
         else:
@@ -211,6 +307,13 @@ class _ShimCursor:
             )
             if drop_m or create_m:
                 self._conn._security.pop((drop_m or create_m).group(1), None)
+            if drop_m:
+                # Owned sequences die with their table.
+                self._conn._sequences = {
+                    name: state
+                    for name, state in self._conn._sequences.items()
+                    if state["table"] != drop_m.group(1)
+                }
             translated = sql.replace("%s", "?")
             translated = re.sub(r'"public"\.', "", translated)
             translated = translated.replace("ctid", "rowid")
@@ -218,6 +321,10 @@ class _ShimCursor:
             translated = translated.replace("BOOLEAN", "INTEGER")
             translated = translated.replace("BYTEA", "BLOB")
             translated = translated.replace("BIGINT", "INTEGER")
+            # sqlite wants expression defaults parenthesized.
+            translated = re.sub(
+                r"DEFAULT (nextval\('[^']*'\))", r"DEFAULT (\1)", translated
+            )
             self._cur.execute(translated, params)
             self._rows = (
                 self._cur.fetchall() if self._cur.description else []
@@ -244,6 +351,7 @@ class _ShimConnection:
         # ON DELETE CASCADE / SET NULL behave as they would live.
         self._sqlite.execute("PRAGMA foreign_keys=ON")
         self._security = {}
+        self._sequences = {}
 
     def cursor(self):
         return _ShimCursor(self)
@@ -520,6 +628,53 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual([p[0] for p in state["policies"]], ["notes_write"])
         self.assertNotIn((None, "app_writer", "UPDATE", False), state["grants"])
 
+    def _seed_serial(self, last_value=3):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE scratch (id INTEGER PRIMARY KEY "
+            "DEFAULT (nextval('scratch_id_seq')), body TEXT)"
+        )
+        for i in (1, 2, 3):
+            cur.execute(f"INSERT INTO scratch VALUES ({i}, 'row {i}')")
+        self.conn.commit()
+        state = _sequence_state(self.conn, "scratch_id_seq")
+        state.update(
+            table="scratch",
+            column="id",
+            last_value=last_value,
+            is_called=True,
+        )
+        return state
+
+    def test_drop_rollback_recreates_owned_sequence(self):
+        self._seed_serial()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            self.assertNotIn("scratch_id_seq", self.conn._sequences)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("scratch")], [1, 2, 3]
+        )
+        state = self.conn._sequences["scratch_id_seq"]
+        # Recreated, relinked to the column, and positioned past the
+        # restored rows so the next default insert cannot collide.
+        self.assertEqual((state["table"], state["column"]), ("scratch", "id"))
+        self.assertEqual((state["last_value"], state["is_called"]), (3, True))
+
+    def test_delete_rollback_advances_sequence_past_restored_id(self):
+        # Sequence behind the data (explicit-id inserts): restoring
+        # the deleted row must not leave the next default insert
+        # colliding with it.
+        state = self._seed_serial(last_value=1)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="scratch", where_key="id", where_value=3
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(state["last_value"], 3)
+
     def test_created_table_rollback_drops_it(self):
         with self.guard.transaction() as tx:
             tx.call("db_insert", table="scratch", row={"id": 1, "note": "tmp"})
@@ -760,6 +915,40 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "'notes', 'body', 'SELECT')"
             )
             self.assertEqual(cur.fetchone(), (True, True, True))
+
+    def test_drop_rollback_recreates_serial_and_identity(self):
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE scratch (id BIGSERIAL PRIMARY KEY, body TEXT)"
+            )
+            cur.execute("INSERT INTO scratch (body) VALUES ('a'), ('b')")
+            cur.execute(
+                "CREATE TABLE audit (id BIGINT GENERATED BY DEFAULT "
+                "AS IDENTITY PRIMARY KEY, note TEXT)"
+            )
+            cur.execute("INSERT INTO audit (note) VALUES ('x')")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            tx.call("db_drop_table", table="audit")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("scratch"),
+            [{"id": 1, "body": "a"}, {"id": 2, "body": "b"}],
+        )
+        # Both sequences came back positioned past the restored
+        # rows: default inserts continue instead of colliding.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "INSERT INTO scratch (body) VALUES ('c') RETURNING id"
+            )
+            self.assertEqual(cur.fetchone()[0], 3)
+            cur.execute(
+                "INSERT INTO audit (note) VALUES ('y') RETURNING id"
+            )
+            self.assertEqual(cur.fetchone()[0], 2)
+        self.raw.commit()
 
 
 if __name__ == "__main__":

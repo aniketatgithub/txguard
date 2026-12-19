@@ -236,7 +236,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted; parallel calls of one tool match their pending snapshots by tool-use id or target paths, never by session and tool alone, so one call's post hook cannot consume another's snapshot and leave its edit unrecorded, and a duplicate post hook cannot double-record |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 292 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 295 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -388,10 +388,15 @@ hashes, and the before-image blobs undo needs.
   referenced parent is still missing), or one a human dropped
   concurrently, is left absent and reported as a hash mismatch,
   never silently reversed; the grantor of a grant is not preserved
-  and the recreated owner is the adapter connection's role. A
-  `nextval(...)` default whose sequence died
-  with the table will fail to recreate. Sequences are not rewound, and re-inserting
-  a deleted row with an explicit id does not advance its sequence.
+  and the recreated owner is the adapter connection's role.
+  Sequences owned by a column (serial / identity) are captured and
+  recreated with the table, identity generation included, and
+  rollback advances a sequence past the largest restored value in
+  its column so the next default insert cannot collide with a row
+  restored under an explicit id; sequences are never rewound, so
+  future ids may skip values the agent consumed. A `nextval(...)`
+  default pointing at a sequence the column does not own is not
+  captured.
   Child rows a foreign-key cascade removed or rewrote on delete
   (ON DELETE CASCADE / SET NULL / SET DEFAULT, transitively) are
   restored with the parent, same as SQLite; a concurrent human
