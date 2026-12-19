@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.48 - 2026-12-19
+
+Postgres drop-undo now restores table and column comments. They
+die with the table on DROP, and the recreated table came back
+undocumented while rollback claimed a hash-identical restore;
+schema documentation is often the only place a column's meaning
+is written down. Comments are captured with the schema (so a
+concurrent human comment edit is a hash mismatch, never silently
+reversed) and replayed with the dependents after the rows.
+
+- 312 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.47 - 2026-12-19
 
 Postgres drop-undo now restores exact column types. The captured

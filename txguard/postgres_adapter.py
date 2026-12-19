@@ -65,7 +65,10 @@ Honest limits, wider than SQLite's:
     ownership over needs membership in that role (or superuser),
     and where the adapter cannot, the table stays adapter-owned
     and the owner in the captured schema reports a hash mismatch
-    instead of a silent claim.
+    instead of a silent claim. Table and column comments are
+    captured and recreated the same way, so schema documentation
+    survives a drop-undo and a concurrent human comment edit
+    reports a hash mismatch instead of being silently reversed.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -116,6 +119,15 @@ def _check_ident(name: Any, kind: str = "table") -> str:
 
 def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+def _quote_literal(text: str) -> str:
+    # COMMENT ON takes a string literal, not a bound parameter, in
+    # the statement form the dependents replay uses. The text is
+    # the database's own captured comment, never agent input;
+    # doubling single quotes is the whole escape under
+    # standard_conforming_strings (the default since Postgres 9.1).
+    return "'" + text.replace("'", "''") + "'"
 
 
 def _role_sql(name: Optional[str]) -> str:
@@ -271,9 +283,15 @@ class PostgresAdapter:
         # it, arrays and user types included. A non-default
         # collation rides along: losing it silently changes
         # comparison semantics on the recreated table.
+        # Table and column comments ride the same query: they die
+        # with the table on DROP, and documentation a team wrote
+        # into the schema (what a column means, why a table exists)
+        # is exactly what a recreated table silently losing hurts,
+        # while rollback claimed hash-identical.
         type_rows = self._fetchall(
             "SELECT a.attname, format_type(a.atttypid, a.atttypmod), "
-            "cn.nspname, c.collname "
+            "cn.nspname, c.collname, "
+            "col_description(t.oid, a.attnum), obj_description(t.oid) "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = t.oid "
@@ -287,9 +305,21 @@ class PostgresAdapter:
             (self.schema, table),
         )
         exact_types = {
-            name: (type_sql, [coll_schema, coll_name] if coll_name else None)
-            for name, type_sql, coll_schema, coll_name in type_rows
+            name: (
+                type_sql,
+                [coll_schema, coll_name] if coll_name else None,
+                column_comment,
+            )
+            for (
+                name,
+                type_sql,
+                coll_schema,
+                coll_name,
+                column_comment,
+                _table_comment,
+            ) in type_rows
         }
+        table_comment = type_rows[0][5] if type_rows else None
         pk_rows = self._fetchall(
             "SELECT kcu.column_name "
             "FROM information_schema.table_constraints tc "
@@ -544,11 +574,32 @@ class PostgresAdapter:
         ]
         dependents += security
         dependents += [r[0] for r in trigger_rows]
+        # Comments replay with the dependents, after the rows:
+        # nothing depends on them, and canonical() covers them
+        # both here and in the captured schema below, so a human
+        # comment edit is a hash mismatch, never silently
+        # reversed, and a drop-undo that cannot put one back
+        # cannot claim an exact restore.
+        if table_comment is not None:
+            dependents.append(
+                f"COMMENT ON TABLE {self._q(table)} "
+                f"IS {_quote_literal(table_comment)}"
+            )
+        for name, (_type, _collation, column_comment) in sorted(
+            exact_types.items()
+        ):
+            if column_comment is not None:
+                dependents.append(
+                    f"COMMENT ON COLUMN {self._q(table)}."
+                    f"{_quote_ident(name)} "
+                    f"IS {_quote_literal(column_comment)}"
+                )
         meta = {
             # In canonical(), so a human owner change (or a restore
             # that could not hand ownership back) is a hash
             # mismatch, never silently reversed or claimed.
             "owner": owner,
+            "comment": table_comment,
             "dependents": dependents,
             "columns": [
                 {
@@ -573,8 +624,9 @@ class PostgresAdapter:
                     # canonical(), so a human type or collation
                     # change is a hash mismatch, never silently
                     # reversed or claimed restored.
-                    "type_sql": exact_types.get(r[0], (None, None))[0],
-                    "collation": exact_types.get(r[0], (None, None))[1],
+                    "type_sql": exact_types.get(r[0], (None, None, None))[0],
+                    "collation": exact_types.get(r[0], (None, None, None))[1],
+                    "comment": exact_types.get(r[0], (None, None, None))[2],
                 }
                 for r in rows
             ],

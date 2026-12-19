@@ -166,6 +166,36 @@ def _parse_security(conn, sql):
     return False
 
 
+def _comment_state(conn, table):
+    return conn._comments.setdefault(table, {"table": None, "columns": {}})
+
+
+def _parse_comment(conn, sql):
+    """Intercept COMMENT ON, which sqlite cannot run, keeping the
+    text in Python state the catalog query answers from. Returns
+    True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'COMMENT ON (TABLE|COLUMN) (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?'
+        r'(?:\."?([A-Za-z_][A-Za-z0-9_]*)"?)? '
+        r"IS (NULL|'(?:[^']|'')*')$",
+        text,
+    )
+    if not m:
+        return False
+    kind, table, column, literal = m.groups()
+    value = None if literal == "NULL" else literal[1:-1].replace("''", "'")
+    state = _comment_state(conn, table)
+    if kind == "TABLE":
+        state["table"] = value
+    elif value is None:
+        state["columns"].pop(column, None)
+    else:
+        state["columns"][column] = value
+    return True
+
+
 def _sequence_state(conn, name):
     return conn._sequences.setdefault(
         name,
@@ -316,9 +346,17 @@ class _ShimCursor:
             # type is the closest stand-in (collation always
             # default in the shim).
             table = params[1]
+            comments = _comment_state(self._conn, table)
             self._cur.execute(f'PRAGMA table_xinfo("{table}")')
             self._rows = [
-                (name, decl or "text", None, None)
+                (
+                    name,
+                    decl or "text",
+                    None,
+                    None,
+                    comments["columns"].get(name),
+                    comments["table"],
+                )
                 for _cid, name, decl, _nn, _d, _pk, hidden in (
                     self._cur.fetchall()
                 )
@@ -390,7 +428,9 @@ class _ShimCursor:
             self._rows = [(name,) for _pos, name in pk]
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
-        elif _parse_security(self._conn, sql):
+        elif _parse_security(self._conn, sql) or _parse_comment(
+            self._conn, sql
+        ):
             self._rows = []
         else:
             drop_m = re.match(
@@ -403,6 +443,8 @@ class _ShimCursor:
             )
             if drop_m or create_m:
                 self._conn._security.pop((drop_m or create_m).group(1), None)
+                # Comments die with the table, like row security.
+                self._conn._comments.pop((drop_m or create_m).group(1), None)
             if create_m:
                 # A nextval default links its sequence to the column
                 # with a normal ('n') dependency unless OWNED BY
@@ -467,6 +509,7 @@ class _ShimConnection:
         self._sqlite.execute("PRAGMA foreign_keys=ON")
         self._security = {}
         self._sequences = {}
+        self._comments = {}
         self.commits = 0
 
     def cursor(self):
@@ -1044,6 +1087,51 @@ class PostgresAdapterShimTests(unittest.TestCase):
         )
         self.assertEqual(_security_state(self.conn, "notes")["owner"], "app_owner")
 
+    def test_drop_rollback_restores_table_and_column_comments(self):
+        # Comments die with the table on DROP; the recreated table
+        # used to come back undocumented while rollback claimed
+        # hash-identical. They are captured with the schema and
+        # replayed with the dependents, quotes and all.
+        cur = self.conn.cursor()
+        cur.execute(
+            "COMMENT ON TABLE notes IS 'scratch notes, do not drop'"
+        )
+        cur.execute(
+            "COMMENT ON COLUMN notes.body IS 'the note''s text'"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = _comment_state(self.conn, "notes")
+        self.assertEqual(state["table"], "scratch notes, do not drop")
+        self.assertEqual(state["columns"], {"body": "the note's text"})
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_comment_change_is_hash_mismatch(self):
+        # A comment is part of the captured schema, so a concurrent
+        # human edit to one surfaces instead of being silently
+        # reversed by rollback.
+        cur = self.conn.cursor()
+        cur.execute("COMMENT ON TABLE notes IS 'original'")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute("COMMENT ON TABLE notes IS 'human rewrote this'")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            _comment_state(self.conn, "notes")["table"],
+            "human rewrote this",
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -1440,6 +1528,32 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertEqual(types["code"][0], "character varying(10)")
         self.assertEqual(types["at"][0], "timestamp(3) with time zone")
         self.assertEqual(types["name"], ("text", "C"))
+
+    def test_drop_rollback_restores_comments(self):
+        # Table and column comments die with the table on DROP;
+        # drop-undo recreates them with the dependents.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "COMMENT ON TABLE notes IS 'scratch notes, do not drop'"
+            )
+            cur.execute(
+                "COMMENT ON COLUMN notes.body IS 'the note''s text'"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT obj_description('notes'::regclass), "
+                "col_description('notes'::regclass, 2)"
+            )
+            self.assertEqual(
+                cur.fetchone(),
+                ("scratch notes, do not drop", "the note's text"),
+            )
+        self.raw.commit()
 
 
 if __name__ == "__main__":
