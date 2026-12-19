@@ -44,8 +44,10 @@ Safety rules:
     undo; the same diffing wraps it for symmetry.)
 
 Honest limits, wider than SQLite's:
-  - A dropped table is recreated from captured column name/type/
-    length/precision, NOT NULL, column defaults, and the primary key,
+  - A dropped table is recreated from captured column names, exact
+    deparsed types (arrays, enums, domains, and precision included,
+    via pg_catalog's format_type) and non-default collations,
+    NOT NULL, column defaults, and the primary key,
     and its indexes, foreign-key / check / unique / exclusion
     constraints, and triggers are recreated after its rows (so a
     trigger does not fire on the restore itself). A dependent that
@@ -258,6 +260,36 @@ class PostgresAdapter:
         )
         if not rows:
             return None
+        # The exact column type, deparsed by pg_catalog.
+        # information_schema's data_type is not DDL: an array
+        # column reports 'ARRAY' and an enum / domain / composite
+        # column reports 'USER-DEFINED', so recreating from it
+        # emitted CREATE TABLE ... (tags ARRAY, mood USER-DEFINED)
+        # and drop-undo of any such table failed outright. It also
+        # drops precision data_type never carries (timestamp(3),
+        # interval fields, bit(n)). format_type preserves all of
+        # it, arrays and user types included. A non-default
+        # collation rides along: losing it silently changes
+        # comparison semantics on the recreated table.
+        type_rows = self._fetchall(
+            "SELECT a.attname, format_type(a.atttypid, a.atttypmod), "
+            "cn.nspname, c.collname "
+            "FROM pg_class t "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = t.oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped "
+            "JOIN pg_type ty ON ty.oid = a.atttypid "
+            "LEFT JOIN pg_collation c ON c.oid = a.attcollation "
+            "AND a.attcollation <> ty.typcollation "
+            "LEFT JOIN pg_namespace cn ON cn.oid = c.collnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "ORDER BY a.attnum",
+            (self.schema, table),
+        )
+        exact_types = {
+            name: (type_sql, [coll_schema, coll_name] if coll_name else None)
+            for name, type_sql, coll_schema, coll_name in type_rows
+        }
         pk_rows = self._fetchall(
             "SELECT kcu.column_name "
             "FROM information_schema.table_constraints tc "
@@ -536,6 +568,13 @@ class PostgresAdapter:
                     # captured schema, so canonical() covers it.
                     "is_generated": r[9] == "ALWAYS",
                     "generation_expression": r[10],
+                    # Exact deparsed type + non-default collation
+                    # (see the format_type query above); both join
+                    # canonical(), so a human type or collation
+                    # change is a hash mismatch, never silently
+                    # reversed or claimed restored.
+                    "type_sql": exact_types.get(r[0], (None, None))[0],
+                    "collation": exact_types.get(r[0], (None, None))[1],
                 }
                 for r in rows
             ],
@@ -901,15 +940,25 @@ class PostgresAdapter:
         defs = []
         for col in meta["columns"]:
             _check_ident(col["name"], "column")
-            # data_type / lengths come from information_schema, never
-            # from the agent; the default expression is the database's
-            # own captured text.
-            type_sql = col["data_type"]
-            if col["char_length"]:
-                type_sql += f'({col["char_length"]})'
-            elif col["data_type"] == "numeric" and col["precision"]:
-                type_sql += f'({col["precision"]},{col["scale"] or 0})'
+            # The exact type comes from pg_catalog's format_type,
+            # never from the agent; the default expression is the
+            # database's own captured text. The information_schema
+            # fallback only covers a column format_type somehow
+            # missed, and cannot spell arrays or user types.
+            type_sql = col.get("type_sql")
+            if not type_sql:
+                type_sql = col["data_type"]
+                if col["char_length"]:
+                    type_sql += f'({col["char_length"]})'
+                elif col["data_type"] == "numeric" and col["precision"]:
+                    type_sql += f'({col["precision"]},{col["scale"] or 0})'
             definition = f'"{col["name"]}" {type_sql}'
+            if col.get("collation"):
+                coll_schema, coll_name = col["collation"]
+                definition += (
+                    f" COLLATE {_quote_ident(coll_schema)}."
+                    f"{_quote_ident(coll_name)}"
+                )
             if col.get("is_generated") and col.get("generation_expression"):
                 definition += (
                     " GENERATED ALWAYS AS "

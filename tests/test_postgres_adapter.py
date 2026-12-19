@@ -20,6 +20,31 @@ from pathlib import Path
 
 from txguard import Guard, PostgresAdapter, register_builtins
 
+# Types information_schema reports under their own name; anything
+# else is a user type and reports USER-DEFINED.
+_PG_BUILTIN_TYPES = {
+    "bigint",
+    "integer",
+    "smallint",
+    "text",
+    "boolean",
+    "real",
+    "double precision",
+    "numeric",
+    "character varying",
+    "character",
+    "date",
+    "timestamp without time zone",
+    "timestamp with time zone",
+    "time without time zone",
+    "time with time zone",
+    "interval",
+    "bytea",
+    "uuid",
+    "json",
+    "jsonb",
+}
+
 
 def _security_state(conn, table):
     return conn._security.setdefault(
@@ -259,10 +284,22 @@ class _ShimCursor:
                         create_sql,
                     )
                     expr = m.group(1) if m else None
+                # information_schema.data_type is not DDL: arrays
+                # report ARRAY, user types (enum/domain) report
+                # USER-DEFINED. Mirror that, or the shim hides the
+                # exact recreate bug format_type exists to fix.
+                decl_lower = (decl or "text").lower()
+                base = re.sub(r"\(.*\)$", "", decl_lower).strip()
+                if decl_lower.endswith("[]"):
+                    data_type = "ARRAY"
+                elif base in _PG_BUILTIN_TYPES:
+                    data_type = base
+                else:
+                    data_type = "USER-DEFINED"
                 self._rows.append(
                     (
                         name,
-                        (decl or "text").lower(),
+                        data_type,
                         None,
                         None,
                         None,
@@ -274,6 +311,19 @@ class _ShimCursor:
                         expr,
                     )
                 )
+        elif "format_type" in sql:
+            # Exact deparsed type per column; sqlite's declared
+            # type is the closest stand-in (collation always
+            # default in the shim).
+            table = params[1]
+            self._cur.execute(f'PRAGMA table_xinfo("{table}")')
+            self._rows = [
+                (name, decl or "text", None, None)
+                for _cid, name, decl, _nn, _d, _pk, hidden in (
+                    self._cur.fetchall()
+                )
+                if hidden in (0, 2, 3)
+            ]
         elif "constraint_column_usage" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
@@ -907,6 +957,60 @@ class PostgresAdapterShimTests(unittest.TestCase):
             [{"id": 1, "qty": 21, "total": 42}],
         )
 
+    def test_drop_rollback_restores_array_and_user_type_columns(self):
+        # information_schema reports an array column as ARRAY and
+        # an enum/domain column as USER-DEFINED, neither of which
+        # is DDL: drop-undo used to emit CREATE TABLE ... (tags
+        # ARRAY, mood USER-DEFINED) and fail outright on real
+        # Postgres. The exact type is captured via format_type.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE items (id BIGINT PRIMARY KEY, "
+            "tags TEXT[], mood mood, amount positive_int)"
+        )
+        cur.execute("INSERT INTO items VALUES (1, '{a,b}', 'happy', 3)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="items")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("items"),
+            [{"id": 1, "tags": "{a,b}", "mood": "happy", "amount": 3}],
+        )
+        # The declared types themselves came back, not ARRAY /
+        # USER-DEFINED placeholders.
+        decls = {
+            r[1]: r[2]
+            for r in cur.execute('PRAGMA table_info("items")').fetchall()
+        }
+        self.assertEqual(decls["tags"], "TEXT[]")
+        self.assertEqual(decls["mood"], "mood")
+        self.assertEqual(decls["amount"], "positive_int")
+
+    def test_human_type_change_is_hash_mismatch(self):
+        # The exact type joins the captured schema, so a human
+        # retyping a column concurrently surfaces instead of
+        # being silently reversed by rollback.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur = self.conn.cursor()
+        cur.execute("CREATE TABLE notes_new (id BIGINT PRIMARY KEY, body mood)")
+        cur.execute("INSERT INTO notes_new SELECT * FROM notes")
+        cur.execute("DROP TABLE notes")
+        cur.execute("ALTER TABLE notes_new RENAME TO notes")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        decls = {
+            r[1]: r[2]
+            for r in cur.execute('PRAGMA table_info("notes")').fetchall()
+        }
+        self.assertEqual(decls["body"], "mood")
+
     def test_drop_rollback_restores_table_owner(self):
         # A recreated table used to come back owned by the adapter
         # connection's role, so owner-implicit privileges silently
@@ -970,7 +1074,12 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "ws"
         self.raw = psycopg.connect(os.environ["TXGUARD_TEST_PG_DSN"])
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute(
+                "DROP TABLE IF EXISTS users, notes, scratch, orders, "
+                "profiles, audit, items, priced CASCADE"
+            )
+            cur.execute("DROP TYPE IF EXISTS mood CASCADE")
+            cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
@@ -984,7 +1093,12 @@ class PostgresAdapterLiveTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         with self.raw.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
+            cur.execute(
+                "DROP TABLE IF EXISTS users, notes, scratch, orders, "
+                "profiles, audit, items, priced CASCADE"
+            )
+            cur.execute("DROP TYPE IF EXISTS mood CASCADE")
+            cur.execute("DROP DOMAIN IF EXISTS positive_int CASCADE")
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
@@ -1272,6 +1386,60 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], 10)
         self.raw.commit()
+
+    def test_drop_rollback_restores_exact_column_types(self):
+        # Array / enum / domain columns report ARRAY /
+        # USER-DEFINED in information_schema, which is not DDL:
+        # drop-undo used to fail outright. Exact types (and a
+        # non-default collation) now come from format_type.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE TYPE mood AS ENUM ('happy', 'sad')")
+            cur.execute(
+                "CREATE DOMAIN positive_int AS integer "
+                "CHECK (VALUE > 0)"
+            )
+            cur.execute(
+                "CREATE TABLE items (id BIGINT PRIMARY KEY, "
+                "tags TEXT[], state mood, amount positive_int, "
+                "code VARCHAR(10), "
+                "at TIMESTAMP(3) WITH TIME ZONE, "
+                'name TEXT COLLATE "C")'
+            )
+            cur.execute(
+                "INSERT INTO items VALUES (1, '{a,b}', 'happy', 3, "
+                "'x', '2026-12-19 10:00:00+00', 'ada')"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="items")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        rows = self.db.get_table("items")
+        self.assertEqual(rows[0]["tags"], ["a", "b"])
+        self.assertEqual(rows[0]["state"], "happy")
+        self.assertEqual(rows[0]["amount"], 3)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT a.attname, format_type(a.atttypid, a.atttypmod), "
+                "c.collname FROM pg_attribute a "
+                "JOIN pg_class t ON t.oid = a.attrelid "
+                "LEFT JOIN pg_collation c ON c.oid = a.attcollation "
+                "WHERE t.relname = 'items' AND a.attnum > 0 "
+                "ORDER BY a.attnum"
+            )
+            types = {name: (typ, coll) for name, typ, coll in cur.fetchall()}
+            # The domain check is enforced again, not just the name.
+            with self.assertRaises(Exception):
+                cur.execute(
+                    "INSERT INTO items (id, amount) VALUES (2, -1)"
+                )
+        self.raw.rollback()
+        self.assertEqual(types["tags"][0], "text[]")
+        self.assertEqual(types["state"][0], "mood")
+        self.assertEqual(types["amount"][0], "positive_int")
+        self.assertEqual(types["code"][0], "character varying(10)")
+        self.assertEqual(types["at"][0], "timestamp(3) with time zone")
+        self.assertEqual(types["name"], ("text", "C"))
 
 
 if __name__ == "__main__":

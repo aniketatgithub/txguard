@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.47 - 2026-12-19
+
+Postgres drop-undo now restores exact column types. The captured
+schema took its type from information_schema, whose data_type is
+not DDL: an array column reports ARRAY and an enum, domain, or
+composite column reports USER-DEFINED, so recreating a dropped
+table emitted CREATE TABLE ... (tags ARRAY, mood USER-DEFINED)
+and rollback of any such table failed outright. It also dropped
+precision data_type never carries (timestamp(3), interval
+fields, bit(n)). The exact type is now captured from
+pg_catalog's format_type, non-default collations included, and
+joins the captured schema, so a concurrent human type or
+collation change is a hash mismatch, never silently reversed.
+
+- 309 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.46 - 2026-12-19
 
 Postgres drop-undo now restores generated columns. The captured
