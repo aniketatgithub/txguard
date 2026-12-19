@@ -23,7 +23,14 @@ from txguard import Guard, PostgresAdapter, register_builtins
 
 def _security_state(conn, table):
     return conn._security.setdefault(
-        table, {"enabled": False, "forced": False, "policies": [], "grants": []}
+        table,
+        {
+            "enabled": False,
+            "forced": False,
+            "policies": [],
+            "grants": [],
+            "owner": "postgres",
+        },
     )
 
 
@@ -92,6 +99,14 @@ def _parse_security(conn, sql):
             state["forced"] = True
         else:
             state["forced"] = False
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'OWNER TO "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _security_state(conn, m.group(1))["owner"] = m.group(2)
         return True
     m = re.match(
         r"(GRANT|REVOKE) (.+?) ON TABLE "
@@ -257,7 +272,7 @@ class _ShimCursor:
             self._rows = self._cur.fetchall()
         elif "relrowsecurity" in sql:
             state = _security_state(self._conn, params[1])
-            self._rows = [(state["enabled"], state["forced"])]
+            self._rows = [(state["enabled"], state["forced"], state["owner"])]
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
@@ -820,6 +835,39 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.db.insert_row("users", {"id": 9, "name": "ok", "score": 1.0})
         self.assertEqual(self.conn.commits, before + 1)
 
+    def test_drop_rollback_restores_table_owner(self):
+        # A recreated table used to come back owned by the adapter
+        # connection's role, so owner-implicit privileges silently
+        # moved to whoever ran txguard. The owner is captured with
+        # the schema and handed back after the dependents.
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes OWNER TO app_owner")
+        cur.execute("GRANT SELECT ON TABLE notes TO reader_role")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = _security_state(self.conn, "notes")
+        self.assertEqual(state["owner"], "app_owner")
+        self.assertIn((None, "reader_role", "SELECT", False), state["grants"])
+
+    def test_owner_change_by_human_is_hash_mismatch(self):
+        # The owner is part of the captured schema, so a concurrent
+        # human owner change surfaces instead of being silently
+        # reversed by rollback.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes OWNER TO app_owner")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(_security_state(self.conn, "notes")["owner"], "app_owner")
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -854,6 +902,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
+            cur.execute("DROP ROLE IF EXISTS txguard_owner")
             _seed(cur.execute)
         self.raw.commit()
         self.db = PostgresAdapter(os.environ["TXGUARD_TEST_PG_DSN"])
@@ -867,6 +916,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP SEQUENCE IF EXISTS shared_seq")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
+            cur.execute("DROP ROLE IF EXISTS txguard_owner")
         self.raw.commit()
         self.raw.close()
         self.tmp.cleanup()
@@ -1019,6 +1069,30 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "'notes', 'body', 'SELECT')"
             )
             self.assertEqual(cur.fetchone(), (True, True, True))
+
+    def test_drop_rollback_restores_table_owner(self):
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_owner NOLOGIN")
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute("ALTER TABLE notes OWNER TO txguard_owner")
+            cur.execute("GRANT SELECT ON TABLE notes TO txguard_reader")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT o.rolname FROM pg_class t "
+                "JOIN pg_roles o ON o.oid = t.relowner "
+                "WHERE t.relname = 'notes'"
+            )
+            self.assertEqual(cur.fetchone()[0], "txguard_owner")
+            cur.execute(
+                "SELECT has_table_privilege('txguard_reader', 'notes', 'SELECT')"
+            )
+            self.assertEqual(cur.fetchone()[0], True)
 
     def test_drop_rollback_recreates_serial_and_identity(self):
         with self.raw.cursor() as cur:

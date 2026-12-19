@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.45 - 2026-12-19
+
+Postgres drop-undo now restores the table owner. A recreated
+table used to come back owned by the adapter connection's role,
+so owner-implicit privileges silently moved to whoever ran
+txguard, and rollback still claimed a hash-identical restore.
+The owner is captured with the schema (so a concurrent human
+owner change is a hash mismatch, never silently reversed) and
+handed back after the dependents and sequence advance, which
+need the adapter to still own the table. Handing ownership over
+needs membership in the owner role or superuser; where the
+adapter cannot, the table stays adapter-owned and the mismatch
+is reported instead of claimed.
+
+- 303 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.44 - 2026-12-19
 
 Postgres rollback now covers sequences a column defaults from but

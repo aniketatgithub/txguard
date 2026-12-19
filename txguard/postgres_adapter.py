@@ -57,8 +57,13 @@ Honest limits, wider than SQLite's:
     recreated the same way, after the rows, so a forced policy
     cannot filter the restore itself; the grantor of a grant is
     not preserved (recreated grants are granted by the adapter's
-    connection), and the recreated table's owner is that
-    connection's role, so owner-implicit privileges follow it.
+    connection). The table's owner is captured too and handed
+    back after the dependents, so owner-implicit privileges
+    follow the original owner, not the adapter's role; handing
+    ownership over needs membership in that role (or superuser),
+    and where the adapter cannot, the table stays adapter-owned
+    and the owner in the captured schema reports a hash mismatch
+    instead of a silent claim.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -320,9 +325,10 @@ class PostgresAdapter:
         # rows, like triggers: a forced policy must not filter the
         # restore itself.
         rls_rows = self._fetchall(
-            "SELECT t.relrowsecurity, t.relforcerowsecurity "
+            "SELECT t.relrowsecurity, t.relforcerowsecurity, o.rolname "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_roles o ON o.oid = t.relowner "
             "WHERE n.nspname = %s AND t.relname = %s",
             (self.schema, table),
         )
@@ -464,8 +470,9 @@ class PostgresAdapter:
             if with_check:
                 statement += f" WITH CHECK ({with_check})"
             security.append(statement)
+        owner = None
         if rls_rows:
-            enabled, forced = rls_rows[0]
+            enabled, forced, owner = rls_rows[0]
             if enabled:
                 security.append(
                     f"ALTER TABLE {self._q(table)} "
@@ -505,6 +512,10 @@ class PostgresAdapter:
         dependents += security
         dependents += [r[0] for r in trigger_rows]
         meta = {
+            # In canonical(), so a human owner change (or a restore
+            # that could not hand ownership back) is a hash
+            # mismatch, never silently reversed or claimed.
+            "owner": owner,
             "dependents": dependents,
             "columns": [
                 {
@@ -976,6 +987,7 @@ class PostgresAdapter:
         _check_ident(table)
         dependents: list[str] = []
         sequences: list[dict] = []
+        owner: Optional[str] = None
         meta = self._columns_meta(table)
         if meta is not None:
             sequences = meta.get("sequences", [])
@@ -983,6 +995,7 @@ class PostgresAdapter:
             captured = self._dropped_schemas.pop(table, None)
             if captured is not None:
                 sequences = captured.get("sequences", [])
+                owner = captured.get("owner")
                 self._recreate_sequences(sequences)
                 self._recreate_table(table, captured)
                 self._own_sequences(table, sequences)
@@ -1026,6 +1039,18 @@ class PostgresAdapter:
         for statement in dependents:
             self._try_execute(statement)
         self._advance_sequences(sequences, rows)
+        if owner:
+            # Hand ownership back last: the dependents above need
+            # the adapter to still own the table, and advancing a
+            # sequence needs its privileges before an owned
+            # sequence follows the table to the original owner.
+            # Best-effort under a savepoint like the dependents:
+            # without membership in the owner role the handover
+            # fails and canonical() reports the owner mismatch.
+            self._try_execute(
+                f"ALTER TABLE {self._q(table)} "
+                f"OWNER TO {_quote_ident(owner)}"
+            )
         # Commit the parent restore before undoing cascades: a child
         # write that fails must not roll the parent rows back with
         # it (savepoints in _try_execute confine each failure).
