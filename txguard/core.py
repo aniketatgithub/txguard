@@ -19,9 +19,11 @@ Model:
     reported as a conflict instead of being silently clobbered.
   - Egress payloads are scanned for secret shapes and for concrete
     secret values seen in earlier tool results, under base64, base32,
-    hex, URL-encoding, reversal, separator splitting, case folding,
-    ROT13, HTML entities, \\u escapes, and Unicode lookalikes
-    (fullwidth forms, zero-width insertions).
+    base85/ascii85, hex, URL-encoding, reversal, separator splitting,
+    case folding, ROT13, HTML entities, \\u and octal escapes,
+    Unicode lookalikes (fullwidth forms, zero-width insertions),
+    UTF-16, and compression (gzip/zlib/deflate/bz2/lzma) under an
+    encoding, nested up to three layers.
   - preview() renders a dry-run diff of a mutation without applying it.
   - A per-task Budget is a hard kill-switch: calls, estimated tokens,
     and cost. Exceeding any limit blocks the call before it runs.
@@ -33,11 +35,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import bz2
 import copy
 import difflib
 import hashlib
 import html
 import json
+import lzma
 import os
 import re
 import shlex
@@ -45,6 +49,7 @@ import stat
 import subprocess
 import time
 import unicodedata
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,6 +145,7 @@ _B64_CANDIDATE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}|[A-Za-z0-9_-]{16,}={0,2}"
 _HEX_CANDIDATE = re.compile(r"[0-9a-fA-F]{32,}")
 _HEX_BYTE_RUN = re.compile(r"(?:\b[0-9a-fA-F]{2}[\s:,\-]){15,}[0-9a-fA-F]{2}\b")
 _HEX_ESCAPE_RUN = re.compile(r"(?:\\x[0-9a-fA-F]{2}){8,}")
+_OCTAL_ESCAPE_RUN = re.compile(r"(?:\\[0-7]{3}){8,}")
 _B32_CANDIDATE = re.compile(r"[A-Za-z2-7]{16,}={0,6}")
 _UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})")
 # ROT13 is only decoded when a ROT13'd secret prefix is present
@@ -165,9 +171,12 @@ _ENV_VALUE = re.compile(
 )
 _MAX_SCAN_CHARS = 262_144
 _MAX_CANDIDATES = 64
-# Two decoding layers: base64-of-hex and split-then-reversed are caught,
-# triple encoding is not. That limit is documented, not hidden.
-_MAX_DECODE_DEPTH = 2
+# Three decoding layers: triple base64 and split-then-reversed are
+# caught, quadruple nesting is not. That limit is documented, not
+# hidden. Decompression output is capped so a zip bomb in an egress
+# payload cannot expand without bound inside the scan.
+_MAX_DECODE_DEPTH = 3
+_MAX_DECOMPRESSED = 1 << 20
 
 
 def _extract_secret_values(text: str) -> set[str]:
@@ -237,6 +246,50 @@ def _known_secret_hits(
             found.setdefault("known_secret:split", None)
 
 
+def _bytes_to_texts(raw: bytes) -> list[str]:
+    """Text forms of decoded bytes: UTF-8, UTF-16 when NULs say so,
+    and decompressed text when the bytes are a compressed layer
+    (``gzip | base64`` is a standard exfiltration shape, and the
+    compressed bytes contain no readable secret). Strict decoding
+    only: a candidate that is not real text is not scanned, so
+    benign binary payloads do not turn into garbage candidates."""
+    out: list[str] = []
+
+    def add_text(data: bytes) -> None:
+        try:
+            out.append(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            pass
+        if b"\x00" in data:
+            for encoding in ("utf-16-le", "utf-16-be"):
+                try:
+                    text = data.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+                if text.isprintable() or "\n" in text:
+                    out.append(text)
+
+    add_text(raw)
+    # wbits: 31 = gzip, 15 = zlib, -15 = raw deflate.
+    for wbits in (31, 15, -15):
+        try:
+            data = zlib.decompressobj(wbits).decompress(
+                raw, _MAX_DECOMPRESSED)
+        except zlib.error:
+            continue
+        if data:
+            add_text(data)
+    for decompressor in (bz2.BZ2Decompressor, lzma.LZMADecompressor):
+        try:
+            data = decompressor().decompress(raw, _MAX_DECOMPRESSED)
+        except (OSError, lzma.LZMAError):
+            continue
+        if data:
+            add_text(data)
+    return out
+
+
+
 def _decoded_candidates(text: str) -> list[str]:
     """One layer of plausible decodings of text: URL-decoding, reversed
     tokens, whitespace removal (split/chunked payloads), and base64 / hex
@@ -289,18 +342,21 @@ def _decoded_candidates(text: str) -> list[str]:
                 decoded = base64.b64decode(
                     padded.translate(str.maketrans("-_", "+/")), validate=False
                 )
-                add(decoded.decode("utf-8"))
-            except (binascii.Error, ValueError, UnicodeDecodeError):
+            except (binascii.Error, ValueError):
                 continue
+            for text in _bytes_to_texts(decoded):
+                add(text)
             if len(out) >= _MAX_CANDIDATES:
                 break
         for match in _HEX_CANDIDATE.finditer(source):
             token = match.group(0)
             token = token[: len(token) - (len(token) % 2)]
             try:
-                add(bytes.fromhex(token).decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
+                decoded = bytes.fromhex(token)
+            except ValueError:
                 continue
+            for text in _bytes_to_texts(decoded):
+                add(text)
             if len(out) >= _MAX_CANDIDATES:
                 break
     for match in _B32_CANDIDATE.finditer(no_space):
@@ -311,21 +367,54 @@ def _decoded_candidates(text: str) -> list[str]:
             continue
         padded = token.upper() + "=" * (-len(token) % 8)
         try:
-            add(base64.b32decode(padded).decode("utf-8"))
-        except (binascii.Error, ValueError, UnicodeDecodeError):
+            decoded = base64.b32decode(padded)
+        except (binascii.Error, ValueError):
             continue
+        for text in _bytes_to_texts(decoded):
+            add(text)
         if len(out) >= _MAX_CANDIDATES:
             break
     for match in _HEX_BYTE_RUN.finditer(text):
         try:
-            add(bytes.fromhex(_NON_ALNUM.sub("", match.group(0))).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+            decoded = bytes.fromhex(_NON_ALNUM.sub("", match.group(0)))
+        except ValueError:
             continue
+        for candidate in _bytes_to_texts(decoded):
+            add(candidate)
     for match in _HEX_ESCAPE_RUN.finditer(text):
         try:
-            add(bytes.fromhex(match.group(0).replace("\\x", "")).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+            decoded = bytes.fromhex(match.group(0).replace("\\x", ""))
+        except ValueError:
             continue
+        for candidate in _bytes_to_texts(decoded):
+            add(candidate)
+    for match in _OCTAL_ESCAPE_RUN.finditer(text):
+        values = [int(part, 8)
+                  for part in match.group(0).split("\\") if part]
+        if any(value > 255 for value in values):
+            continue
+        decoded = bytes(values)
+        for candidate in _bytes_to_texts(decoded):
+            add(candidate)
+    # Base85/ascii85 alphabets include punctuation that also wraps
+    # payloads in prose, so try each word as-is and unwrapped;
+    # stripping alone would eat a leading character of the encoding.
+    # Strict text decoding in _bytes_to_texts keeps ordinary words
+    # that happen to fit the alphabet from becoming candidates.
+    for word in text.split():
+        if len(word) < 20 or len(out) >= _MAX_CANDIDATES:
+            continue
+        for candidate in {word, word.strip("\"'`([{<)]}>,;")}:
+            if len(candidate) < 20:
+                continue
+            for decoder in (base64.b85decode, base64.a85decode):
+                try:
+                    decoded = decoder(candidate)
+                except (ValueError, binascii.Error):
+                    continue
+                for text_form in _bytes_to_texts(decoded):
+                    if text_form.isprintable():
+                        add(text_form)
     return out
 
 

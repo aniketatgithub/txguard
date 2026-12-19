@@ -229,7 +229,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted; parallel calls of one tool match their pending snapshots by tool-use id or target paths, never by session and tool alone, so one call's post hook cannot consume another's snapshot and leave its edit unrecorded, and a duplicate post hook cannot double-record |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 255 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 256 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -278,10 +278,12 @@ hashes, and the before-image blobs undo needs.
      scanned for secret patterns (cloud keys, tokens, private key
      blocks, env-style assignments) and for concrete secret values seen
      in earlier tool results, such as a private file read. Both are
-     checked under base64, base32, hex, URL-encoding, reversal,
-     separator splitting, case folding, ROT13, HTML entities,
-     \\u escapes, and Unicode lookalikes (fullwidth forms,
-     zero-width insertions), with up to two decoding layers.
+     checked under base64, base32, base85/ascii85, hex, URL-encoding,
+     reversal, separator splitting, case folding, ROT13, HTML
+     entities, \\u and octal escapes, Unicode lookalikes (fullwidth
+     forms, zero-width insertions), UTF-16, and compression
+     (gzip/zlib/deflate/bz2/lzma) under an encoding, with up to three
+     decoding layers and capped decompression.
      Values are never echoed in verdicts.
    - *Enforced freeze, blast-radius caps, shell denylist, workspace
      path confinement.*

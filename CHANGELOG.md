@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.17 - 2026-12-18
+
+Secret-egress scan layered-encoding coverage. Reproduced as allowed
+before: a secret compressed then encoded (`gzip | base64`, zlib,
+raw deflate, bz2, lzma, gzip hex), base85/ascii85-encoded, written
+as octal escapes, UTF-16-encoded under base64/hex, or triple-base64
+passed the egress scan in both shape and known-value form, because
+decoded bytes that were not plain UTF-8 were dropped and decoding
+stopped at two layers. Decoded bytes now also yield UTF-16 text and
+capped decompression (1 MiB, so a zip bomb cannot expand without
+bound inside the scan), base85/ascii85 words and octal escape runs
+are decoded, and nesting goes three layers. Strict text decoding
+keeps benign binary, compressed-log, and base85 payloads allowed.
+
+- 256 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.16 - 2026-12-18
 
 Shell denylist command-name resolution coverage. The command name
