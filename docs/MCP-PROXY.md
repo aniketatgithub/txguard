@@ -96,6 +96,8 @@ Flags: `mutating`, `egress`, `private`, `untrusted`, `irreversible`.
 - Server-initiated requests and notifications pass through
   untouched. Malformed client lines are dropped, never forwarded.
 - Secret detection has the same hard limits as the core scanner:
-  encryption, chunking across calls, or a novel secret shape never
-  read through a tool result can pass. The lethal-trifecta rule is
+  encryption, chunking a known secret into fragments under 8
+  characters per call, or a novel secret shape never read through a
+  tool result can pass. Larger fragments of a known secret are
+  tracked across calls and the completing call is blocked. The lethal-trifecta rule is
   the backstop.

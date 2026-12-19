@@ -192,7 +192,8 @@ description change (the MCP rug pull) or a newly appearing tool
 blocks calls to it until a human reviews and re-pins. Every
 `tools/call` is checked before forwarding: freeze, irreversible
 gating, secret-egress scan including encoded forms of secrets seen
-in earlier results, lethal-trifecta taint, and a session budget.
+in earlier results and fragments of a known secret split across
+calls, lethal-trifecta taint, and a session budget.
 Blocked calls never reach the server; the client gets a JSON-RPC
 error naming the rules. Tool flags come from MCP annotations
 (`readOnlyHint`, `openWorldHint`) with per-tool overrides in a JSON
@@ -229,7 +230,7 @@ are from that version and its test suite. Reproduce with
 | Journal tamper evidence | hash-chained records, `txguard doctor` names the first broken line, and `undo`/`prune` refuse to act on a broken chain (`--force` does not override), so a forged record cannot aim undo at unrelated files and prune cannot re-chain an edit into a verifying journal; journal tree 0700/0600 on POSIX; appends and prune rewrites hold a cross-process lock, so parallel hook processes cannot fork the chain or drop each other's entries (8 writers x 25 appends verified in tests); the recorder never journals its own state, so a tool call aimed at the journal root records no change and undo refuses legacy entries naming recorder files; each change records where its parent directory resolved, so a parent swapped for a symlink after recording cannot aim the restore or delete outside the workspace (`--force` does not override), while edits through a parent symlink that was already there still undo; a symlink planted inside the journal tree itself (`journal.jsonl`, `blobs/`, `pending/`, lock) is never followed, recording/undo/prune refuse naming it and `doctor` fails on it, and blob references are only the content hashes txguard minted; parallel calls of one tool match their pending snapshots by tool-use id or target paths, never by session and tool alone, so one call's post hook cannot consume another's snapshot and leave its edit unrecorded, and a duplicate post hook cannot double-record |
 | Audit export | JSONL (`export_audit` / `Guard(audit_path=...)`, outside workspace, 0600), planted-secret test greps raw + base64 + reversed forms out; `txguard audit PATH` counts verdicts/rules, corrupt lines counted |
 | Git journal backend (edit + create + delete, tracked + untracked) | hash-identical rollback, HEAD and index untouched, committed blobs deduplicated |
-| Unit tests | 256 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
+| Unit tests | 257 (incl. seeded rollback property tests), CI on Python 3.10 to 3.13 (Linux full matrix; macOS/Windows 3.10 + 3.13), plus a postgres:16 service job for the live adapter tests |
 
 ## Architecture
 
@@ -356,9 +357,12 @@ hashes, and the before-image blobs undo needs.
   a deleted row with an explicit id does not advance its sequence.
 - **Secret detection has hard limits.** Known encodings of known
   shapes and of secret values seen in tool results are blocked, but
-  encryption, a secret chunked across separate calls, nesting deeper
-  than two decoding layers, or a novel secret shape that was never
-  read through a tool result can still pass. The lethal-trifecta rule
+  encryption, nesting deeper than three decoding layers, a secret
+  chunked into fragments under 8 characters per call, or a novel
+  secret shape that was never read through a tool result can still
+  pass. Fragments of 8+ characters of a known secret are tracked
+  across egress calls, plain or encoded, and the call that would
+  complete the secret is blocked. The lethal-trifecta rule
   is the backstop: after private data plus untrusted content, egress
   stops regardless of payload. Known secret values are held in memory
   only and never logged, but they do live in the Guard process.

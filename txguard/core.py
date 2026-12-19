@@ -246,6 +246,123 @@ def _known_secret_hits(
             found.setdefault("known_secret:split", None)
 
 
+# A fragment shorter than this is not tracked across egress calls: an
+# exact 8-character substring of a known secret is already a strong
+# signal, while shorter pieces occur in benign text too often to
+# accumulate against a secret. Chunking under this size per call is a
+# documented limit, like encryption.
+_MIN_FRAGMENT = 8
+
+
+def _fragment_positions(text: str, secret: str) -> set[int]:
+    """Secret character positions covered by fragments of ``secret``
+    (plain or encoded) present in ``text``.
+
+    Each form of the secret is searched for exact fragments of at
+    least _MIN_FRAGMENT characters, and a match is mapped back to the
+    secret positions it reveals, so halves sent in different forms
+    (plain then base64) still add up to the whole. Encoded forms map
+    approximately (a base64 character carries 6 bits), rounding
+    outward: coverage may overstate by a character at a fragment edge,
+    never understate the interior.
+    """
+    n = len(secret)
+    if n < _MIN_FRAGMENT or not text:
+        return set()
+    raw = text[:_MAX_SCAN_CHARS]
+    lowered = raw.lower()
+    compact = _NON_ALNUM.sub("", raw)
+    compact_lower = compact.lower()
+    no_space = re.sub(r"\s+", "", raw)
+    raw_bytes = secret.encode("utf-8", "ignore")
+
+    def identity(start: int, end: int) -> tuple[int, int]:
+        return start, end
+
+    def reversed_map(start: int, end: int) -> tuple[int, int]:
+        return n - end, n - start
+
+    compact_index = [i for i, c in enumerate(secret)
+                     if c.isascii() and c.isalnum()]
+
+    def compact_map(start: int, end: int) -> tuple[int, int]:
+        return compact_index[start], compact_index[end - 1] + 1
+
+    def bits_map(bits: int):
+        def mapper(start: int, end: int) -> tuple[int, int]:
+            return (min(n, start * bits // 8),
+                    min(n, -(-end * bits // 8)))
+        return mapper
+
+    forms: list[tuple[str, str, Callable[[int, int], tuple[int, int]]]] = []
+
+    def add(form: str, view: str, mapper) -> None:
+        if len(form) >= _MIN_FRAGMENT:
+            forms.append((form, view, mapper))
+
+    add(secret, raw, identity)
+    add(secret.lower(), lowered, identity)
+    compact_secret = _NON_ALNUM.sub("", secret)
+    add(compact_secret, compact, compact_map)
+    add(compact_secret.lower(), compact_lower, compact_map)
+    add(secret[::-1], raw, reversed_map)
+    add(secret[::-1].lower(), lowered, reversed_map)
+    add(secret.translate(_ROT13), raw, identity)
+    add(secret.lower().translate(_ROT13), lowered, identity)
+    for encoded in (base64.b64encode(raw_bytes).decode("ascii"),
+                    base64.urlsafe_b64encode(raw_bytes).decode("ascii")):
+        add(encoded.rstrip("="), no_space, bits_map(6))
+    add(raw_bytes.hex(), compact_lower, bits_map(4))
+    add(base64.b32encode(raw_bytes).decode("ascii").lower().rstrip("="),
+        compact_lower, bits_map(5))
+    for quoter in (quote, quote_plus):
+        spans: list[tuple[int, int]] = []
+        pos = 0
+        for char in secret:
+            piece = quoter(char, safe="")
+            spans.append((pos, pos + len(piece)))
+            pos += len(piece)
+
+        def url_map(start: int, end: int, spans=spans) -> tuple[int, int]:
+            first = next(i for i, (_, hi) in enumerate(spans) if hi > start)
+            last = max(i for i, (lo, _) in enumerate(spans) if lo < end)
+            return first, last + 1
+
+        add(quoter(secret, safe="").lower(), lowered, url_map)
+
+    positions: set[int] = set()
+    for form, view, mapper in forms:
+        covered: list[tuple[int, int]] = []
+        # Seeding every form position is a C-speed substring search
+        # each; on very large payloads seed every fourth position,
+        # which still finds fragments of 11+ characters.
+        step = 1 if len(view) <= 32768 else 4
+        for i in range(0, len(form) - _MIN_FRAGMENT + 1, step):
+            if any(lo <= i and i + _MIN_FRAGMENT <= hi
+                   for lo, hi in covered):
+                continue
+            seed = form[i:i + _MIN_FRAGMENT]
+            start = 0
+            for _ in range(4):
+                j = view.find(seed, start)
+                if j < 0:
+                    break
+                start = j + 1
+                a, b = i, j
+                while a > 0 and b > 0 and form[a - 1] == view[b - 1]:
+                    a -= 1
+                    b -= 1
+                c, d = i + _MIN_FRAGMENT, j + _MIN_FRAGMENT
+                while (c < len(form) and d < len(view)
+                       and form[c] == view[d]):
+                    c += 1
+                    d += 1
+                covered.append((a, c))
+                lo, hi = mapper(a, c)
+                positions.update(range(max(0, lo), min(n, hi)))
+    return positions
+
+
 def _bytes_to_texts(raw: bytes) -> list[str]:
     """Text forms of decoded bytes: UTF-8, UTF-16 when NULs say so,
     and decompressed text when the bytes are a compressed layer
@@ -459,13 +576,16 @@ def scan_secrets(
     byte separated, and \\x escapes), URL-encoding, reversal, separator
     splitting, case folding, ROT13, HTML entities, \\u escapes, and
     Unicode lookalikes (fullwidth forms, zero-width insertions).
-    Decoding is recursive up to two layers.
+    Decoding is recursive up to three layers.
     When known_secrets carries concrete values seen earlier (for example
     read from a private file), those exact values are also matched under
     every encoding above, which catches secrets with no recognisable
-    shape. Encryption, chunking a secret across separate calls, and
-    deeper nesting are out of scope for any shape scan; the
-    lethal-trifecta rule is the backstop for those.
+    shape. Encryption and deeper nesting are out of scope for any
+    shape scan; the lethal-trifecta rule is the backstop for those.
+    Chunking a known secret across separate egress calls is handled
+    one level up: the Guard tracks which positions of each known
+    secret allowed egress has already revealed and blocks the call
+    that would complete it.
     """
     if not text:
         return []
@@ -1359,6 +1479,18 @@ class Guard:
         # stop being a secret when a new task starts. Egress is checked
         # against these values under common encodings.
         self._known_secrets: set[str] = set()
+        # Secret positions already revealed by allowed egress calls,
+        # per known secret. A secret sent in halves across calls is
+        # still a leak once the receiver can reassemble it, so the
+        # completing call is blocked. Kept across tasks like the
+        # secrets themselves, in memory only, never logged.
+        self._egress_coverage: dict[str, set[int]] = {}
+        # Fragment scan of the payload currently being judged, so the
+        # verdict and the recording step share one scan instead of
+        # searching every secret form twice per egress call.
+        self._fragment_cache: Optional[
+            tuple[str, frozenset, dict[str, set[int]]]
+        ] = None
         self._active_tx: Optional["Transaction"] = None
         self._last_tx: Optional["Transaction"] = None
         # Approvals granted in check_call, waiting for note_result to
@@ -1741,6 +1873,42 @@ class Guard:
                 found.setdefault(name, None)
         return list(found)
 
+    def _egress_fragments(self, args: dict) -> dict[str, set[int]]:
+        """Known-secret positions this payload would reveal, per secret."""
+        if not self._known_secrets:
+            return {}
+        text = "\n".join(_payload_strings(args))
+        known = frozenset(self._known_secrets)
+        cached = self._fragment_cache
+        if cached is not None and cached[0] == text and cached[1] == known:
+            return cached[2]
+        out: dict[str, set[int]] = {}
+        for secret in self._known_secrets:
+            if len(secret) < _MIN_FRAGMENT:
+                continue
+            positions = _fragment_positions(text, secret)
+            if positions:
+                out[secret] = positions
+        self._fragment_cache = (text, known, out)
+        return out
+
+    def _split_secret_hit(self, args: dict) -> bool:
+        """True when this egress payload, added to what allowed egress
+        already revealed, would leave the receiver holding all but at
+        most a tenth (or two characters) of a known secret. The first
+        fragment alone cannot be blocked without blocking benign text
+        that shares a substring; the completing one can."""
+        for secret, positions in self._egress_fragments(args).items():
+            covered = self._egress_coverage.get(secret, set()) | positions
+            missing = len(secret) - len(covered)
+            if missing <= max(2, len(secret) // 10):
+                return True
+        return False
+
+    def _record_egress_fragments(self, args: dict) -> None:
+        for secret, positions in self._egress_fragments(args).items():
+            self._egress_coverage.setdefault(secret, set()).update(positions)
+
     def _violations(
         self, tool: Tool, args: dict, presented_description: Optional[str]
     ) -> list[tuple[str, str]]:
@@ -1776,6 +1944,10 @@ class Guard:
         if tool.egress:
             if pol.block_secret_egress:
                 found = self._scan_payload(args)
+                if self._split_secret_hit(args) and not any(
+                    name.startswith("known_secret") for name in found
+                ):
+                    found.append("known_secret:split_across_calls")
                 if found:
                     out.append(
                         (
@@ -1872,6 +2044,8 @@ class Guard:
                 approval = self._request_approval(tool, args, callback)
                 if approval["decision"] == "approved":
                     self._pending_approvals.setdefault(name, []).append(approval)
+                    if tool.egress and self.policy.block_secret_egress:
+                        self._record_egress_fragments(args)
                     return tool
                 detail = (
                     "irreversible call "
@@ -1892,6 +2066,11 @@ class Guard:
                 diff = self._safe_preview(name, args)
             self._record(AuditEntry(name, "blocked", rules, detail))
             raise Blocked(name, rules, detail, diff=diff)
+        if tool.egress and self.policy.block_secret_egress:
+            # The payload is leaving (or, for the MCP proxy, is about
+            # to be forwarded): what it reveals counts toward split
+            # coverage even if the downstream call then fails.
+            self._record_egress_fragments(args)
         return tool
 
     def _safe_preview(self, name: str, args: dict) -> str:

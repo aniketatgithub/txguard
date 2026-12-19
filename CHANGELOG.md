@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.18 - 2026-12-18
+
+Known secrets split across egress calls. Reproduced as allowed
+before: half of a password read from a private file sent in one
+egress call and the other half in the next passed both times, in
+plain, base64, hex, and mixed forms, because each payload was
+scanned alone. The Guard now tracks which positions of each known
+secret allowed egress has already revealed (fragments of 8+
+characters, plain, reversed, ROT13, base64, hex, base32,
+URL-encoded, and separator-stripped forms mapped back to secret
+positions) and blocks the call that would leave the receiver
+holding all but at most a tenth of the secret. A lone fragment and
+benign text stay allowed; fragments under 8 characters per call
+remain a documented limit, like encryption. Coverage is in memory
+only, never logged, and kept across tasks like the secrets
+themselves.
+
+- 257 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.17 - 2026-12-18
 
 Secret-egress scan layered-encoding coverage. Reproduced as allowed
