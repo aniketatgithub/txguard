@@ -443,6 +443,54 @@ def _parse_publication(conn, sql):
 
     m = re.match(
         r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"FOR ALL SEQUENCES$",
+        text,
+    )
+    if m:
+        conn._implicit_sequence_publications = [
+            p
+            for p in conn._implicit_sequence_publications
+            if p["publication"] != m.group(1)
+        ] + [_publication_entry(m.group(1), "all_sequences")]
+        return True
+    m = re.match(
+        r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'FOR SEQUENCE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._sequence_publications.setdefault(m.group(2), [])
+        conn._sequence_publications[m.group(2)] = [
+            p for p in state if p["publication"] != m.group(1)
+        ] + [_publication_entry(m.group(1), "sequence")]
+        return True
+    m = re.match(
+        r'ALTER PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ADD SEQUENCE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._sequence_publications.setdefault(m.group(2), [])
+        conn._sequence_publications[m.group(2)] = [
+            p for p in state if p["publication"] != m.group(1)
+        ] + [_publication_entry(m.group(1), "sequence")]
+        return True
+    m = re.match(
+        r'ALTER PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'DROP SEQUENCE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._sequence_publications.get(m.group(2), [])
+        conn._sequence_publications[m.group(2)] = [
+            p for p in state if p["publication"] != m.group(1)
+        ]
+        return True
+    m = re.match(
+        r'CREATE PUBLICATION "?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"FOR ALL TABLES$",
         text,
     )
@@ -521,8 +569,17 @@ def _parse_publication(conn, sql):
             for p in conn._implicit_publications
             if p["publication"] != m.group(1)
         ]
+        conn._implicit_sequence_publications = [
+            p
+            for p in conn._implicit_sequence_publications
+            if p["publication"] != m.group(1)
+        ]
         for table, state in conn._publications.items():
             conn._publications[table] = [
+                p for p in state if p["publication"] != m.group(1)
+            ]
+        for seq, state in conn._sequence_publications.items():
+            conn._sequence_publications[seq] = [
                 p for p in state if p["publication"] != m.group(1)
             ]
         return True
@@ -797,6 +854,24 @@ class _ShimCursor:
             ]
         elif "server_version_num" in sql:
             self._rows = [("160004",)]
+        elif "puballsequences" in sql:
+            self._rows = [
+                (p["publication"],)
+                for p in sorted(
+                    self._conn._implicit_sequence_publications,
+                    key=lambda p: p["publication"],
+                )
+            ]
+        elif "pg_publication_rel" in sql and "relkind = 'S'" in sql:
+            self._rows = [
+                (p["publication"],)
+                for p in sorted(
+                    self._conn._sequence_publications.get(params[1], []),
+                    key=lambda p: p["publication"],
+                )
+            ]
+        elif "SELECT 1 FROM pg_class" in sql:
+            self._rows = [(1,)] if params[1] in self._conn._sequences else []
         elif "pg_publication_rel" in sql:
             self._rows = [
                 (p["publication"], p["row_filter"], p["columns"])
@@ -941,6 +1016,14 @@ class _ShimCursor:
                     self._conn._table_settings.pop(child, None)
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
+                for name, state in list(self._conn._sequences.items()):
+                    if (
+                        state["table"] == drop_m.group(1)
+                        and state["deptype"] in ("a", "i")
+                    ):
+                        # Explicit publication membership dies
+                        # with the sequence.
+                        self._conn._sequence_publications.pop(name, None)
                 self._conn._sequences = {
                     name: state
                     for name, state in self._conn._sequences.items()
@@ -993,6 +1076,8 @@ class _ShimConnection:
         self._inheritance = {}
         self._publications = {}
         self._implicit_publications = []
+        self._sequence_publications = {}
+        self._implicit_sequence_publications = []
         self.commits = 0
 
     def cursor(self):
@@ -1847,6 +1932,84 @@ class PostgresAdapterShimTests(unittest.TestCase):
         report = tx.rollback()
         self.assertFalse(report.hash_match)
 
+    def test_drop_rollback_restores_sequence_publication(self):
+        # An owned sequence explicitly added to a publication
+        # dies with its table; recreated without re-adding it,
+        # its values silently stop replicating while rollback
+        # claimed hash-identical.
+        self._seed_serial()
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE PUBLICATION seq_pub FOR SEQUENCE scratch_id_seq"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            self.assertNotIn(
+                "scratch_id_seq", self.conn._sequence_publications
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.conn._sequence_publications["scratch_id_seq"],
+            [{"publication": "seq_pub", "kind": "sequence",
+              "row_filter": None, "columns": None}],
+        )
+
+    def test_shared_sequence_publication_human_change_kept(self):
+        # A shared sequence survives the table drop, so its
+        # membership is the human's to change meanwhile: a
+        # concurrent DROP SEQUENCE on the publication surfaces
+        # as a mismatch instead of being silently reversed by
+        # the drop-undo re-adding it.
+        self._seed_shared_sequence(last_value=3)
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE PUBLICATION seq_pub FOR SEQUENCE shared_seq"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        cur.execute(
+            "ALTER PUBLICATION seq_pub DROP SEQUENCE shared_seq"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.conn._sequence_publications["shared_seq"], []
+        )
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("scratch")], [1, 2, 3]
+        )
+
+    def test_implicit_sequence_publication_rejoins(self):
+        # FOR ALL SEQUENCES membership rejoins by itself when a
+        # dropped owned sequence is recreated, so drop-undo
+        # stays hash-identical with no replay; but it is
+        # captured, so a human dropping the publication
+        # concurrently is a mismatch, not invisible.
+        self._seed_serial()
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE PUBLICATION all_seq_pub FOR ALL SEQUENCES"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="scratch",
+                row={"id": 4, "body": "tmp"},
+            )
+        cur.execute("DROP PUBLICATION all_seq_pub")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+
     def _seed_partition(self):
         cur = self.conn.cursor()
         cur.execute(
@@ -2550,6 +2713,35 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.raw.commit()
         self.assertEqual(sorted(attnames), ["body", "id"])
         self.assertIn("id > 0", rowfilter)
+
+    def test_drop_rollback_restores_sequence_publication(self):
+        # An owned sequence explicitly added to a publication
+        # dies with its table; drop-undo re-adds the recreated
+        # sequence, or its values silently stop replicating.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE scratch (id BIGSERIAL PRIMARY KEY, "
+                "body TEXT)"
+            )
+            cur.execute("INSERT INTO scratch (body) VALUES ('keep me')")
+            cur.execute(
+                "CREATE PUBLICATION seq_pub "
+                "FOR SEQUENCE scratch_id_seq"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT sequencename FROM pg_publication_sequences "
+                "WHERE pubname = 'seq_pub'"
+            )
+            self.assertEqual(
+                [r[0] for r in cur.fetchall()], ["scratch_id_seq"]
+            )
+        self.raw.commit()
 
 
 if __name__ == "__main__":

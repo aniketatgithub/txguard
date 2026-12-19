@@ -91,8 +91,13 @@ Honest limits, wider than SQLite's:
     human publication change reports a hash mismatch. Re-adding
     needs ownership of the publication as well as the table;
     where the adapter lacks it, the table stays unpublished and
-    the mismatch is reported. A sequence's own publication
-    membership is not captured.
+    the mismatch is reported. A captured sequence's own
+    publication membership (Postgres 15+) is captured the same
+    way: an owned sequence dies with its table and is re-added
+    when recreated, a shared sequence that survived the drop
+    keeps whatever a human did to its membership (reported as
+    a mismatch, never silently reversed), and FOR ALL
+    SEQUENCES membership rejoins on its own.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -603,6 +608,57 @@ class PostgresAdapter:
             ):
                 deduped[key] = seq
         sequences = [deduped[key] for key in sorted(deduped)]
+        # A sequence's own publication membership dies with the
+        # sequence: an owned (serial / identity) sequence added
+        # to a publication for logical replication of its values
+        # came back unpublished on drop-undo while rollback
+        # claimed hash-identical, and a human ADD / DROP SEQUENCE
+        # on a publication changed no rows, so canonical() called
+        # the schema identical. Explicit membership replays only
+        # for a sequence rollback actually recreates (see
+        # set_table): a shared sequence that survived the drop
+        # keeps whatever a human did to its membership, reported
+        # as a mismatch. FOR ALL SEQUENCES membership rejoins by
+        # itself and captures for the hash only. Sequences joined
+        # publications in Postgres 15; before it there is
+        # nothing to capture.
+        if sequences and self._server_version_num() >= 150000:
+            implicit_seq_rows = self._fetchall(
+                "SELECT p.pubname FROM pg_publication p "
+                "WHERE p.puballsequences ORDER BY p.pubname"
+            )
+            for seq in sequences:
+                explicit_seq_rows = self._fetchall(
+                    "SELECT p.pubname "
+                    "FROM pg_publication_rel pr "
+                    "JOIN pg_publication p ON p.oid = pr.prpubid "
+                    "JOIN pg_class s ON s.oid = pr.prrelid "
+                    "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
+                    "WHERE sn.nspname = %s AND s.relname = %s "
+                    "AND s.relkind = 'S' "
+                    "ORDER BY p.pubname",
+                    (seq["schema"], seq["name"]),
+                )
+                entries = [
+                    {"publication": name, "kind": "sequence"}
+                    for (name,) in explicit_seq_rows
+                ]
+                seen_seq = {e["publication"] for e in entries}
+                for (name,) in implicit_seq_rows:
+                    if name in seen_seq:
+                        continue
+                    seen_seq.add(name)
+                    entries.append(
+                        {
+                            "publication": name,
+                            "kind": "all_sequences",
+                        }
+                    )
+                entries.sort(key=lambda e: e["publication"])
+                seq["publications"] = entries
+        else:
+            for seq in sequences:
+                seq["publications"] = []
         # Inheritance and partitioning die with the table too. A
         # partition or inheritance child recreated plain keeps its
         # rows but leaves its parent: parent queries stop seeing
@@ -1348,15 +1404,35 @@ class PostgresAdapter:
                 cols.append(f'"{key}" {_infer_type(value)}')
         self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(cols)})')
 
-    def _recreate_sequences(self, sequences: list[dict]) -> None:
+    def _recreate_sequences(
+        self, sequences: list[dict]
+    ) -> set[tuple[str, str]]:
         """Recreate sequences that are gone, before the table whose
         column default references them: owned ones a DROP TABLE
         destroyed, and non-owned ones dropped after the table was.
         IF NOT EXISTS leaves a surviving shared sequence (and its
         position) untouched. Best-effort under savepoints: one that
         cannot be created leaves the table recreate to fail loudly
-        rather than silently."""
+        rather than silently. Returns the (schema, name) pairs that
+        were gone, identity sequences included (the column
+        recreates those): only a recreated sequence lost its
+        publication membership with it, so only those are
+        re-added; a surviving shared sequence keeps whatever a
+        human did to its membership meanwhile."""
+        gone: set[tuple[str, str]] = set()
         for seq in sequences:
+            try:
+                present = self._fetchall(
+                    "SELECT 1 FROM pg_class s "
+                    "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
+                    "WHERE sn.nspname = %s AND s.relname = %s "
+                    "AND s.relkind = 'S'",
+                    (seq["schema"], seq["name"]),
+                )
+            except Exception:
+                present = [(1,)]
+            if not present:
+                gone.add((seq["schema"], seq["name"]))
             if seq.get("deptype") == "i":
                 # An identity column recreates its own sequence.
                 continue
@@ -1371,6 +1447,33 @@ class PostgresAdapter:
             if seq["cycle"]:
                 statement += " CYCLE"
             self._try_execute(statement)
+        return gone
+
+    def _sequence_publication_statements(
+        self,
+        sequences: list[dict],
+        gone: set[tuple[str, str]],
+    ) -> list[str]:
+        """ADD SEQUENCE statements for explicit publication
+        membership a recreated sequence lost with itself. Runs
+        with the dependents, before the owner handover: adding
+        needs ownership of the sequence (and the publication),
+        and a failure is left for canonical() to report."""
+        statements: list[str] = []
+        for seq in sequences:
+            if (seq["schema"], seq["name"]) not in gone:
+                continue
+            for entry in seq.get("publications", []):
+                if entry["kind"] != "sequence":
+                    continue
+                statements.append(
+                    "ALTER PUBLICATION "
+                    f"{_quote_ident(entry['publication'])} "
+                    "ADD SEQUENCE "
+                    f"{_quote_ident(seq['schema'])}."
+                    f"{_quote_ident(seq['name'])}"
+                )
+        return statements
 
     def _own_sequences(self, table: str, sequences: list[dict]) -> None:
         """Relink recreated serial sequences to their column, so a
@@ -1581,7 +1684,7 @@ class PostgresAdapter:
             if captured is None:
                 continue
             sequences = captured.get("sequences", [])
-            self._recreate_sequences(sequences)
+            gone = self._recreate_sequences(sequences)
             self._recreate_table(child, captured)
             self._own_sequences(child, sequences)
             self._recreate_partitions(child, captured, queue)
@@ -1592,7 +1695,10 @@ class PostgresAdapter:
             queue.append(
                 (
                     child,
-                    captured.get("dependents", []),
+                    captured.get("dependents", [])
+                    + self._sequence_publication_statements(
+                        sequences, gone
+                    ),
                     sequences,
                     captured.get("owner"),
                 )
@@ -1627,6 +1733,7 @@ class PostgresAdapter:
         that actually change."""
         _check_ident(table)
         dependents: list[str] = []
+        sequence_publication_statements: list[str] = []
         inheritance_statements: list[str] = []
         partition_queue: list = []
         sequences: list[dict] = []
@@ -1639,7 +1746,12 @@ class PostgresAdapter:
             if captured is not None:
                 sequences = captured.get("sequences", [])
                 owner = captured.get("owner")
-                self._recreate_sequences(sequences)
+                gone = self._recreate_sequences(sequences)
+                sequence_publication_statements = (
+                    self._sequence_publication_statements(
+                        sequences, gone
+                    )
+                )
                 self._recreate_table(table, captured)
                 self._own_sequences(table, sequences)
                 # Partitions reattach before the rows below: a
@@ -1700,6 +1812,10 @@ class PostgresAdapter:
         for statement in inheritance_statements:
             self._try_execute(statement)
         for statement in dependents:
+            self._try_execute(statement)
+        # Re-add recreated sequences to their publications with
+        # the dependents, before the owner handover below.
+        for statement in sequence_publication_statements:
             self._try_execute(statement)
         for child, child_dependents, child_sequences, child_owner in (
             partition_queue

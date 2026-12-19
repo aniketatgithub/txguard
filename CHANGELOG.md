@@ -1,10 +1,33 @@
 # Changelog
 
+## 0.21.54 - 2026-12-19
+
+Postgres drop-undo now restores a captured sequence's own
+publication membership. An owned (serial / identity) sequence
+explicitly added to a logical-replication publication died
+with its table and came back unpublished while rollback
+claimed hash-identical, and a human ADD or DROP SEQUENCE on a
+publication changed no rows, so canonical() called the schema
+identical. Explicit membership (Postgres 15+) joins the
+captured sequence and is re-added only when rollback actually
+recreates the sequence: a shared sequence that survived the
+drop keeps whatever a human did to its membership meanwhile,
+reported as a hash mismatch instead of silently reversed.
+FOR ALL SEQUENCES membership rejoins on its own and is
+captured only so a concurrent human publication change is a
+mismatch. Re-adding needs ownership of the publication as
+well as the sequence; where the adapter lacks it, the
+mismatch is reported instead of claimed.
+
+- 333 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.53 - 2026-12-19
 
 Postgres drop-undo now restores publication membership. A
 table explicitly added to a logical-replication publication
-while rollback claimed hash-identical, and a human ADD or
+came back unpublished on drop-undo while rollback claimed
+hash-identical, and a human ADD or
 DROP TABLE on a publication changed no rows, so canonical()
 called the schema identical. Explicit membership joins the
 captured schema with its row filter and column list (Postgres
