@@ -49,9 +49,18 @@ Honest limits, wider than SQLite's:
     cannot be recreated (concurrent rows now violate a unique index,
     a referenced parent is still missing), or one a human dropped
     concurrently, is left absent and reported as a hash mismatch,
-    never silently reversed. Row security and grants are NOT
-    restored. A ``nextval(...)`` default whose sequence was dropped
-    with the table will fail to recreate.
+    never silently reversed. Row security (enabled / forced, and
+    every policy) and table and column grants are captured and
+    recreated the same way, after the rows, so a forced policy
+    cannot filter the restore itself; the grantor of a grant is
+    not preserved (recreated grants are granted by the adapter's
+    connection), and the recreated table's owner is that
+    connection's role, so owner-implicit privileges follow it.
+    With row security forced, the adapter's own reads are subject
+    to the policies like any owner's: rows no policy lets the
+    owner see are not in the snapshot. A ``nextval(...)`` default
+    whose sequence was dropped with the table will fail to
+    recreate.
   - Sequences are not rewound by rollback: restored rows are
     hash-identical, but future auto-assigned ids may skip values the
     agent consumed (and re-inserting a deleted row with an explicit
@@ -87,6 +96,18 @@ def _check_ident(name: Any, kind: str = "table") -> str:
             "[A-Za-z_][A-Za-z0-9_]*"
         )
     return name
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _role_sql(name: Optional[str]) -> str:
+    # PUBLIC is a keyword in GRANT / policy role lists, not a role
+    # name; pg_policies spells it lowercase, aclexplode as grantee 0.
+    if name is None or name.lower() == "public":
+        return "PUBLIC"
+    return _quote_ident(name)
 
 
 def _infer_type(value: Any) -> str:
@@ -253,12 +274,110 @@ class PostgresAdapter:
             "ORDER BY tr.tgname",
             (self.schema, table),
         )
+        # Row security and grants die with the table too, and losing
+        # them silently is worse than losing an index: the recreated
+        # table would come back readable by everyone the policy kept
+        # out, with rollback still claiming hash-identical. Policies
+        # come from pg_policies (roles already resolved to names,
+        # PUBLIC spelled out), the enabled / forced flags from
+        # pg_class, and grants from aclexplode over the table and
+        # column ACLs (grantee 0 is PUBLIC). All of it joins
+        # dependents, so canonical() covers it and a human policy
+        # drop / grant revoke / RLS disable reports a hash mismatch
+        # instead of being silently reversed. Recreated after the
+        # rows, like triggers: a forced policy must not filter the
+        # restore itself.
+        rls_rows = self._fetchall(
+            "SELECT t.relrowsecurity, t.relforcerowsecurity "
+            "FROM pg_class t "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = %s AND t.relname = %s",
+            (self.schema, table),
+        )
+        policy_rows = self._fetchall(
+            "SELECT policyname, permissive, roles, cmd, qual, "
+            "with_check FROM pg_policies "
+            "WHERE schemaname = %s AND tablename = %s "
+            "ORDER BY policyname",
+            (self.schema, table),
+        )
+        grant_rows = self._fetchall(
+            "SELECT NULL, g.rolname, ae.privilege_type, "
+            "ae.is_grantable FROM pg_class t "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "CROSS JOIN LATERAL aclexplode(t.relacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "UNION ALL "
+            "SELECT a.attname, g.rolname, ae.privilege_type, "
+            "ae.is_grantable FROM pg_class t "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_attribute a ON a.attrelid = t.oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped "
+            "CROSS JOIN LATERAL aclexplode(a.attacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s AND t.relname = %s "
+            "ORDER BY 1 NULLS FIRST, 2 NULLS FIRST, 3",
+            (self.schema, table, self.schema, table),
+        )
+        security: list[str] = []
+        for name, permissive, roles, cmd, qual, with_check in policy_rows:
+            statement = (
+                f"CREATE POLICY {_quote_ident(name)} "
+                f"ON {self._q(table)}"
+            )
+            if permissive and permissive.upper() == "RESTRICTIVE":
+                statement += " AS RESTRICTIVE"
+            if cmd and cmd.upper() != "ALL":
+                statement += f" FOR {cmd.upper()}"
+            if roles:
+                statement += " TO " + ", ".join(
+                    _role_sql(role) for role in roles
+                )
+            if qual:
+                statement += f" USING ({qual})"
+            if with_check:
+                statement += f" WITH CHECK ({with_check})"
+            security.append(statement)
+        if rls_rows:
+            enabled, forced = rls_rows[0]
+            if enabled:
+                security.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    "ENABLE ROW LEVEL SECURITY"
+                )
+            if forced:
+                security.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    "FORCE ROW LEVEL SECURITY"
+                )
+        grouped: dict[tuple, list[str]] = {}
+        for column, grantee, privilege, grantable in grant_rows:
+            grouped.setdefault((column, grantee, bool(grantable)), []).append(
+                privilege
+            )
+        for (column, grantee, grantable), privileges in grouped.items():
+            if column is None:
+                priv_sql = ", ".join(sorted(privileges))
+            else:
+                priv_sql = ", ".join(
+                    f"{privilege} ({_quote_ident(column)})"
+                    for privilege in sorted(privileges)
+                )
+            statement = (
+                f"GRANT {priv_sql} ON TABLE {self._q(table)} "
+                f"TO {_role_sql(grantee)}"
+            )
+            if grantable:
+                statement += " WITH GRANT OPTION"
+            security.append(statement)
         dependents = [r[0] for r in index_rows]
         dependents += [
             f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
             for name, definition in constraint_rows
         ]
+        dependents += security
         dependents += [r[0] for r in trigger_rows]
         meta = {
             "dependents": dependents,
@@ -652,7 +771,8 @@ class PostgresAdapter:
                 f'VALUES ({", ".join("%s" for _ in cols)})'
             )
             self._execute(sql, [row[c] for c in cols])
-        # Recreate indexes, constraints, and triggers last: a trigger
+        # Recreate indexes, constraints, row security, grants, and
+        # triggers last: a trigger
         # restored before the rows would fire on the restore itself,
         # and a unique index or check constraint restored first could
         # reject rows the merge is about to remove. Each runs under a

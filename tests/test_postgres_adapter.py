@@ -21,6 +21,111 @@ from pathlib import Path
 from txguard import Guard, PostgresAdapter, register_builtins
 
 
+def _security_state(conn, table):
+    return conn._security.setdefault(
+        table, {"enabled": False, "forced": False, "policies": [], "grants": []}
+    )
+
+
+def _parse_security(conn, sql):
+    """Intercept the row-security / grant DDL sqlite cannot run,
+    keeping it in Python state the catalog queries below answer
+    from. Returns True when the statement was handled here."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE POLICY "?([A-Za-z_][A-Za-z0-9_]*)"? ON '
+        r'(?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?(.*)$',
+        text,
+    )
+    if m:
+        name, table, rest = m.groups()
+        permissive = "RESTRICTIVE" if " AS RESTRICTIVE" in rest else "PERMISSIVE"
+        cmd_m = re.search(r" FOR (ALL|SELECT|INSERT|UPDATE|DELETE)", rest)
+        cmd = cmd_m.group(1) if cmd_m else "ALL"
+        roles = ["public"]
+        to_m = re.search(r" TO (.+?)( USING | WITH CHECK |$)", rest)
+        if to_m:
+            roles = [
+                r.strip().strip('"').lower()
+                if r.strip().strip('"').lower() == "public"
+                else r.strip().strip('"')
+                for r in to_m.group(1).split(",")
+            ]
+        using_m = re.search(r" USING \((.*)\)( WITH CHECK |$)", rest)
+        check_m = re.search(r" WITH CHECK \((.*)\)$", rest)
+        state = _security_state(conn, table)
+        state["policies"] = [p for p in state["policies"] if p[0] != name]
+        state["policies"].append(
+            (
+                name,
+                permissive,
+                roles,
+                cmd,
+                using_m.group(1) if using_m else None,
+                check_m.group(1) if check_m else None,
+            )
+        )
+        state["policies"].sort()
+        return True
+    m = re.match(
+        r'DROP POLICY "?([A-Za-z_][A-Za-z0-9_]*)"? ON '
+        r'(?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = _security_state(conn, m.group(2))
+        state["policies"] = [p for p in state["policies"] if p[0] != m.group(1)]
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(ENABLE|DISABLE|FORCE|NO FORCE) ROW LEVEL SECURITY$",
+        text,
+    )
+    if m:
+        state = _security_state(conn, m.group(1))
+        action = m.group(2)
+        if action == "ENABLE":
+            state["enabled"] = True
+        elif action == "DISABLE":
+            state["enabled"] = False
+        elif action == "FORCE":
+            state["forced"] = True
+        else:
+            state["forced"] = False
+        return True
+    m = re.match(
+        r"(GRANT|REVOKE) (.+?) ON TABLE "
+        r'(?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(?:TO|FROM) (.+?)( WITH GRANT OPTION)?$",
+        text,
+    )
+    if m:
+        verb, privs, table, grantee, grant_option = m.groups()
+        grantee = grantee.strip().strip('"')
+        grantee = None if grantee.upper() == "PUBLIC" else grantee
+        state = _security_state(conn, table)
+        for item in privs.split(","):
+            item = item.strip()
+            col_m = re.match(r'([A-Z]+) \("?([A-Za-z_][A-Za-z0-9_]*)"?\)$', item)
+            if col_m:
+                privilege, column = col_m.groups()
+            else:
+                privilege, column = item, None
+            row = (column, grantee, privilege, bool(grant_option))
+            if verb == "GRANT":
+                if row not in state["grants"]:
+                    state["grants"].append(row)
+            else:
+                state["grants"] = [
+                    g
+                    for g in state["grants"]
+                    if not (g[0] == column and g[1] == grantee and g[2] == privilege)
+                ]
+        state["grants"].sort(key=lambda g: (g[0] or "", g[1] or "", g[2]))
+        return True
+    return False
+
+
 class _ShimCursor:
     def __init__(self, conn):
         self._conn = conn
@@ -73,6 +178,15 @@ class _ShimCursor:
                 (params[1], kind),
             )
             self._rows = self._cur.fetchall()
+        elif "relrowsecurity" in sql:
+            state = _security_state(self._conn, params[1])
+            self._rows = [(state["enabled"], state["forced"])]
+        elif "pg_policies" in sql:
+            state = _security_state(self._conn, params[1])
+            self._rows = list(state["policies"])
+        elif "aclexplode" in sql:
+            state = _security_state(self._conn, params[1])
+            self._rows = list(state["grants"])
         elif "pg_get_constraintdef" in sql:
             # sqlite constraints are inline in CREATE TABLE and cannot
             # be re-added with ALTER TABLE; the live tests cover them.
@@ -84,7 +198,19 @@ class _ShimCursor:
                 (r[5], r[1]) for r in self._cur.fetchall() if r[5]
             )
             self._rows = [(name,) for _pos, name in pk]
+        elif _parse_security(self._conn, sql):
+            self._rows = []
         else:
+            drop_m = re.match(
+                r'DROP TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?',
+                " ".join(sql.split()),
+            )
+            create_m = re.match(
+                r'CREATE TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?',
+                " ".join(sql.split()),
+            )
+            if drop_m or create_m:
+                self._conn._security.pop((drop_m or create_m).group(1), None)
             translated = sql.replace("%s", "?")
             translated = re.sub(r'"public"\.', "", translated)
             translated = translated.replace("ctid", "rowid")
@@ -117,6 +243,7 @@ class _ShimConnection:
         # Postgres always enforces foreign keys; mirror that so
         # ON DELETE CASCADE / SET NULL behave as they would live.
         self._sqlite.execute("PRAGMA foreign_keys=ON")
+        self._security = {}
 
     def cursor(self):
         return _ShimCursor(self)
@@ -339,6 +466,60 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
         self.assertEqual(self._dependents("notes"), [("trigger", "notes_audit")])
 
+    def _seed_security(self):
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes ENABLE ROW LEVEL SECURITY")
+        cur.execute("ALTER TABLE notes FORCE ROW LEVEL SECURITY")
+        cur.execute(
+            "CREATE POLICY notes_read ON notes FOR SELECT "
+            "TO app_reader USING (body <> 'secret')"
+        )
+        cur.execute(
+            "CREATE POLICY notes_write ON notes AS RESTRICTIVE "
+            "FOR INSERT TO app_writer, public WITH CHECK (body <> '')"
+        )
+        cur.execute(
+            "GRANT SELECT, INSERT ON TABLE notes TO app_reader "
+            "WITH GRANT OPTION"
+        )
+        cur.execute("GRANT UPDATE ON TABLE notes TO app_writer")
+        cur.execute("GRANT SELECT (body) ON TABLE notes TO public")
+        self.conn.commit()
+        return _security_state(self.conn, "notes")
+
+    def test_drop_rollback_restores_row_security_and_grants(self):
+        before = {
+            k: (list(v) if isinstance(v, list) else v)
+            for k, v in self._seed_security().items()
+        }
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+            self.assertIsNone(self.db.get_table("notes"))
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertEqual(_security_state(self.conn, "notes"), before)
+
+    def test_human_security_change_is_hash_mismatch_not_reversed(self):
+        self._seed_security()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        cur = self.conn.cursor()
+        cur.execute("DROP POLICY notes_read ON notes")
+        cur.execute("REVOKE UPDATE ON TABLE notes FROM app_writer")
+        cur.execute("ALTER TABLE notes DISABLE ROW LEVEL SECURITY")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's security changes stand.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        state = _security_state(self.conn, "notes")
+        self.assertFalse(state["enabled"])
+        self.assertEqual([p[0] for p in state["policies"]], ["notes_write"])
+        self.assertNotIn((None, "app_writer", "UPDATE", False), state["grants"])
+
     def test_created_table_rollback_drops_it(self):
         with self.guard.transaction() as tx:
             tx.call("db_insert", table="scratch", row={"id": 1, "note": "tmp"})
@@ -414,6 +595,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
+            cur.execute("DROP ROLE IF EXISTS txguard_reader")
             _seed(cur.execute)
         self.raw.commit()
         self.db = PostgresAdapter(os.environ["TXGUARD_TEST_PG_DSN"])
@@ -425,6 +607,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS users, notes, scratch, orders, profiles, audit CASCADE")
             cur.execute("DROP FUNCTION IF EXISTS notes_audit_fn() CASCADE")
+            cur.execute("DROP ROLE IF EXISTS txguard_reader")
         self.raw.commit()
         self.raw.close()
         self.tmp.cleanup()
@@ -535,6 +718,48 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.db.insert_row("notes", {"id": 2, "body": "keep me", "user_id": 1})
         with self.assertRaises(Exception):
             self.db.insert_row("notes", {"id": 3, "body": "", "user_id": 1})
+
+    def test_drop_rollback_restores_row_security_and_grants(self):
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute("ALTER TABLE notes ENABLE ROW LEVEL SECURITY")
+            cur.execute(
+                "CREATE POLICY notes_read ON notes FOR SELECT "
+                "TO txguard_reader USING (body <> 'secret')"
+            )
+            cur.execute(
+                "GRANT SELECT, INSERT ON TABLE notes TO txguard_reader "
+                "WITH GRANT OPTION"
+            )
+            cur.execute("GRANT SELECT (body) ON TABLE notes TO public")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT relrowsecurity FROM pg_class "
+                "WHERE relname = 'notes'"
+            )
+            self.assertEqual(cur.fetchone()[0], True)
+            cur.execute(
+                "SELECT policyname, roles, cmd, qual FROM pg_policies "
+                "WHERE tablename = 'notes'"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [("notes_read", ["txguard_reader"], "SELECT",
+                  "(body <> 'secret'::text)")],
+            )
+            cur.execute(
+                "SELECT has_table_privilege('txguard_reader', 'notes', "
+                "'SELECT'), has_table_privilege('txguard_reader', "
+                "'notes', 'INSERT'), has_column_privilege('public', "
+                "'notes', 'body', 'SELECT')"
+            )
+            self.assertEqual(cur.fetchone(), (True, True, True))
 
 
 if __name__ == "__main__":

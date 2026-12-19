@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.42 - 2026-12-19
+
+Postgres drop-undo now restores row security and grants, the last
+named schema gap. Dropping a table destroyed its row-security
+flags, policies, and table and column grants, and rollback
+recreated it readable by everyone the policy kept out while still
+reporting hash-identical; a human policy drop, grant revoke, or
+RLS disable was likewise invisible (both reproduced). Enabled /
+forced flags, every policy (permissive or restrictive, command,
+roles including PUBLIC, USING and WITH CHECK expressions), and
+table and column grants with grant option are now captured from
+pg_catalog whenever a table is seen, are part of the canonical
+state, and are recreated after the rows under savepoints, so a
+forced policy cannot filter the restore itself and a human
+security change reports a hash mismatch instead of being silently
+reversed. The grantor of a grant is not preserved, and the
+recreated table's owner is the adapter connection's role.
+
+- 292 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.41 - 2026-12-19
 
 Postgres drop-undo now restores the table's dependents, closing
