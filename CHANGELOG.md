@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.58 - 2026-12-19
+
+Postgres drop-undo now restores identity sequence options. The
+identity column recreates its own sequence, but plain: a tuned
+identity (START / INCREMENT / bounds / CACHE / CYCLE) came back
+with default options and a renamed identity sequence came back
+under the auto-derived name, while canonical() hashes the
+captured definition, so rollback reported a mismatch it could
+have restored and the next default insert stepped by 1 from 1
+instead of the captured stride. The captured options are now
+spelled into the identity clause and a renamed or moved
+identity sequence is renamed / moved back; a human retune on a
+surviving table remains a hash mismatch, never silently
+reversed.
+
+- 343 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.57 - 2026-12-19
 
 Fix a regression from 0.21.54: sequence publication capture

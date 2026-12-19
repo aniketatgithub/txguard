@@ -130,7 +130,12 @@ Honest limits, wider than SQLite's:
     (a shared or hand-rolled one) survives the drop, is recreated
     only if it is gone by rollback time, and is never claimed as
     owned, so a later DROP TABLE cannot destroy it for the other
-    tables sharing it. Rollback never rewinds a sequence (future
+    tables sharing it. An identity column recreates its own
+    sequence, so its captured options (start, increment, bounds,
+    cache, cycle) are spelled into the identity clause and a
+    renamed or moved identity sequence is renamed / moved back;
+    recreating it plain lost the tuning while canonical() hashed
+    the captured definition. Rollback never rewinds a sequence (future
     auto-assigned ids may skip values the agent consumed), but it
     does advance one past the largest restored value in its
     column, so re-inserting a deleted row with an explicit id
@@ -1601,16 +1606,64 @@ class PostgresAdapter:
         sees the same owned sequence it captured. Only sequences
         that were owned ('a') are relinked: claiming a shared
         sequence ('n') would let a later DROP TABLE destroy it
-        for every other table defaulting from it, and identity
-        sequences ('i') are recreated by the column itself."""
+        for every other table defaulting from it. Identity
+        sequences ('i') are recreated by the column itself, but
+        under the auto-derived name in the table's schema: one
+        that had been renamed (or moved) comes back under the
+        wrong name while canonical() hashes the captured one, so
+        rename / move it back. Best-effort like the relink: a
+        failure is left for canonical() to report."""
         for seq in sequences:
-            if seq.get("deptype") != "a":
-                continue
-            self._try_execute(
-                "ALTER SEQUENCE "
-                f"{_quote_ident(seq['schema'])}.{_quote_ident(seq['name'])} "
-                f"OWNED BY {self._q(table)}.{_quote_ident(seq['column'])}"
-            )
+            if seq.get("deptype") == "a":
+                self._try_execute(
+                    "ALTER SEQUENCE "
+                    f"{_quote_ident(seq['schema'])}."
+                    f"{_quote_ident(seq['name'])} "
+                    f"OWNED BY {self._q(table)}."
+                    f"{_quote_ident(seq['column'])}"
+                )
+            elif seq.get("deptype") == "i":
+                try:
+                    rows = self._fetchall(
+                        "SELECT pg_get_serial_sequence(%s, %s)",
+                        (self._q(table), seq["column"]),
+                    )
+                except Exception:
+                    continue
+                current = rows[0][0] if rows else None
+                if not current:
+                    continue
+                # pg_get_serial_sequence returns a qualified name,
+                # quoted only where the identifiers need it; both
+                # halves are plain identifiers here (the table and
+                # column passed the identifier rule, and a sequence
+                # name needing quotes fails the check below and is
+                # left for canonical() to report).
+                parts = [
+                    part.strip('"')
+                    for part in str(current).rsplit(".", 1)
+                ]
+                if len(parts) != 2 or not all(
+                    _IDENT.match(part) for part in parts
+                ):
+                    continue
+                cur_schema, cur_name = parts
+                if cur_name != seq["name"]:
+                    if not self._try_execute(
+                        "ALTER SEQUENCE "
+                        f"{_quote_ident(cur_schema)}."
+                        f"{_quote_ident(cur_name)} "
+                        f"RENAME TO {_quote_ident(seq['name'])}"
+                    ):
+                        continue
+                    cur_name = seq["name"]
+                if cur_schema != seq["schema"]:
+                    self._try_execute(
+                        "ALTER SEQUENCE "
+                        f"{_quote_ident(cur_schema)}."
+                        f"{_quote_ident(cur_name)} "
+                        f"SET SCHEMA {_quote_ident(seq['schema'])}"
+                    )
 
     def _advance_sequences(
         self, sequences: list[dict], rows: list[dict]
@@ -1697,6 +1750,33 @@ class PostgresAdapter:
                 if generation not in ("ALWAYS", "BY DEFAULT"):
                     generation = "BY DEFAULT"
                 definition += f" GENERATED {generation} AS IDENTITY"
+                # The column recreates its own sequence, but with
+                # default options unless they are spelled here: a
+                # tuned identity (START / INCREMENT / bounds /
+                # CACHE / CYCLE) came back plain while canonical()
+                # hashes the captured definition, so rollback
+                # reported a mismatch it could have restored, and
+                # the next default insert stepped by 1 from 1
+                # instead of the captured stride. The options are
+                # the captured sequence's own numbers.
+                seq = next(
+                    (
+                        s
+                        for s in meta.get("sequences", [])
+                        if s.get("column") == col["name"]
+                        and s.get("deptype") == "i"
+                    ),
+                    None,
+                )
+                if seq is not None:
+                    definition += (
+                        f" (START WITH {int(seq['start'])} "
+                        f"INCREMENT BY {int(seq['increment'])} "
+                        f"MINVALUE {int(seq['min'])} "
+                        f"MAXVALUE {int(seq['max'])} "
+                        f"CACHE {int(seq['cache'])} "
+                        f"{'CYCLE' if seq['cycle'] else 'NO CYCLE'})"
+                    )
             elif col["default"] is not None:
                 definition += f' DEFAULT {col["default"]}'
             if not col["nullable"]:

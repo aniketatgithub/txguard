@@ -871,6 +871,39 @@ def _parse_sequence(conn, sql, params):
         state = _sequence_state(conn, name)
         state["last_value"], state["is_called"] = int(params[1]), True
         return [(state["last_value"],)]
+    if "pg_get_serial_sequence" in text:
+        table = params[0].split(".")[-1].strip('"')
+        for name, state in sorted(conn._sequences.items()):
+            if state["table"] == table and state["column"] == params[1]:
+                return [(f"public.{name}",)]
+        return [(None,)]
+    m = re.match(
+        r'ALTER SEQUENCE (?:"[A-Za-z_][A-Za-z0-9_]*"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'RENAME TO "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = conn._sequences.pop(m.group(1), None)
+        if state is None:
+            raise Exception(f'relation "{m.group(1)}" does not exist')
+        conn._sequences[m.group(2)] = state
+        pubs = conn._sequence_publications.pop(m.group(1), None)
+        if pubs is not None:
+            conn._sequence_publications[m.group(2)] = pubs
+        return []
+    m = re.match(
+        r'ALTER SEQUENCE (?:"[A-Za-z_][A-Za-z0-9_]*"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'SET SCHEMA "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        # The shim models one schema; the move itself is a no-op
+        # here and the live test covers it.
+        if m.group(1) not in conn._sequences:
+            raise Exception(f'relation "{m.group(1)}" does not exist')
+        return []
     return None
 
 
@@ -945,6 +978,16 @@ class _ShimCursor:
                     data_type = base
                 else:
                     data_type = "USER-DEFINED"
+                identity = next(
+                    (
+                        state
+                        for state in self._conn._sequences.values()
+                        if state["table"] == table
+                        and state["column"] == name
+                        and state["deptype"] == "i"
+                    ),
+                    None,
+                )
                 self._rows.append(
                     (
                         name,
@@ -953,9 +996,13 @@ class _ShimCursor:
                         None,
                         None,
                         "NO" if notnull or pk else "YES",
-                        None if generated else default,
-                        "NO",
-                        None,
+                        None if generated or identity else default,
+                        "YES" if identity else "NO",
+                        (
+                            identity.get("identity_generation")
+                            if identity
+                            else None
+                        ),
                         "ALWAYS" if generated else "NEVER",
                         expr,
                     )
@@ -1234,6 +1281,48 @@ class _ShimCursor:
                             state["deptype"] = "n"
                         state["table"] = create_m.group(1)
                         state["column"] = col_m.group(1)
+                # sqlite has no identity columns; record the
+                # auto-created sequence (auto-derived name, the
+                # spelled options or defaults) and strip the
+                # clause before translating.
+                def _identity_repl(m):
+                    column, generation, options = (
+                        m.group(1),
+                        m.group(2),
+                        m.group(3) or "",
+                    )
+                    seq_name = f"{create_m.group(1)}_{column}_seq"
+                    state = _sequence_state(self._conn, seq_name)
+                    state.update(
+                        table=create_m.group(1),
+                        column=column,
+                        deptype="i",
+                        identity_generation=generation,
+                    )
+                    for key, pattern in (
+                        ("start", r"START WITH (-?\d+)"),
+                        ("increment", r"INCREMENT BY (-?\d+)"),
+                        ("min", r"MINVALUE (-?\d+)"),
+                        ("max", r"MAXVALUE (-?\d+)"),
+                        ("cache", r"CACHE (\d+)"),
+                    ):
+                        opt_m = re.search(pattern, options)
+                        if opt_m:
+                            state[key] = int(opt_m.group(1))
+                    if re.search(r"(?<!NO )CYCLE", options):
+                        state["cycle"] = True
+                    state["last_value"] = state["start"]
+                    state["is_called"] = False
+                    return m.group(0).split(" GENERATED")[0]
+
+                sql = re.sub(
+                    r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+'
+                    r"[A-Za-z]+(?:\s+[A-Za-z]+)?\s+"
+                    r"GENERATED (ALWAYS|BY DEFAULT) AS IDENTITY"
+                    r"(?:\s*\(([^)]*)\))?",
+                    _identity_repl,
+                    sql,
+                )
             if drop_m:
                 # Dropping a partitioned table drops its partitions
                 # with it, as Postgres does.
@@ -1674,6 +1763,70 @@ class PostgresAdapterShimTests(unittest.TestCase):
         # restored rows so the next default insert cannot collide.
         self.assertEqual((state["table"], state["column"]), ("scratch", "id"))
         self.assertEqual((state["last_value"], state["is_called"]), (3, True))
+
+    def _seed_identity(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE audit (id BIGINT GENERATED BY DEFAULT "
+            "AS IDENTITY (START WITH 100 INCREMENT BY 10 "
+            "MINVALUE 100 MAXVALUE 100000 CACHE 5 CYCLE) "
+            "PRIMARY KEY, note TEXT)"
+        )
+        cur.execute("INSERT INTO audit VALUES (100, 'x')")
+        cur.execute("INSERT INTO audit VALUES (110, 'y')")
+        self.conn.commit()
+        # Renamed after creation, as a human would: the captured
+        # name is not the auto-derived one a recreate produces.
+        state = self.conn._sequences.pop("audit_id_seq")
+        state.update(last_value=110, is_called=True)
+        self.conn._sequences["audit_ids"] = state
+        return state
+
+    def test_drop_rollback_restores_identity_sequence_options(self):
+        # The identity column recreates its own sequence, but
+        # plain: tuned options and a renamed sequence came back
+        # default while canonical() hashed the captured
+        # definition, so rollback reported a mismatch instead of
+        # restoring, and the next insert stepped by 1 from 1.
+        self._seed_identity()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="audit")
+            self.assertNotIn("audit_ids", self.conn._sequences)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("audit")], [100, 110]
+        )
+        self.assertNotIn("audit_id_seq", self.conn._sequences)
+        state = self.conn._sequences["audit_ids"]
+        self.assertEqual(state["deptype"], "i")
+        self.assertEqual(
+            (
+                state["start"],
+                state["increment"],
+                state["min"],
+                state["max"],
+                state["cache"],
+                state["cycle"],
+            ),
+            (100, 10, 100, 100000, 5, True),
+        )
+        self.assertEqual((state["last_value"], state["is_called"]), (110, True))
+
+    def test_human_identity_sequence_change_is_hash_mismatch(self):
+        state = self._seed_identity()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="audit", row={"id": 120, "note": "agent"}
+            )
+        state["increment"] = 25
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's retune stands.
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("audit")], [100, 110]
+        )
+        self.assertEqual(state["increment"], 25)
 
     def test_delete_rollback_advances_sequence_past_restored_id(self):
         # Sequence behind the data (explicit-id inserts): restoring
@@ -2769,6 +2922,48 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "INSERT INTO audit (note) VALUES ('y') RETURNING id"
             )
             self.assertEqual(cur.fetchone()[0], 2)
+        self.raw.commit()
+
+    def test_drop_rollback_restores_identity_sequence_options(self):
+        # A tuned, renamed identity sequence came back plain and
+        # auto-named on drop-undo: options lost, hash mismatch
+        # reported instead of a restore.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE audit (id BIGINT GENERATED BY DEFAULT "
+                "AS IDENTITY (START WITH 100 INCREMENT BY 10 "
+                "MINVALUE 100 MAXVALUE 100000 CACHE 5 CYCLE) "
+                "PRIMARY KEY, note TEXT)"
+            )
+            cur.execute("ALTER SEQUENCE audit_id_seq RENAME TO audit_ids")
+            cur.execute("INSERT INTO audit (note) VALUES ('x'), ('y')")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="audit")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("audit")], [100, 110]
+        )
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT pg_get_serial_sequence('audit', 'id')"
+            )
+            self.assertEqual(cur.fetchone()[0], "public.audit_ids")
+            cur.execute(
+                "SELECT start_value, increment_by, min_value, "
+                "max_value, cache_size, cycle FROM pg_sequences "
+                "WHERE sequencename = 'audit_ids'"
+            )
+            self.assertEqual(
+                cur.fetchone(), (100, 10, 100, 100000, 5, True)
+            )
+            # Positioned past the restored rows, stepping by the
+            # captured increment.
+            cur.execute(
+                "INSERT INTO audit (note) VALUES ('z') RETURNING id"
+            )
+            self.assertEqual(cur.fetchone()[0], 120)
         self.raw.commit()
 
     def test_non_owned_sequence_advance_and_drop_rollback(self):
