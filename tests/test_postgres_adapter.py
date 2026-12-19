@@ -1690,6 +1690,8 @@ class _ShimCursor:
                         e["contype"],
                         e["validated"],
                         e["parent"],
+                        e["parent"] is None,
+                        0 if e["parent"] is None else 1,
                     )
                     for e in entries
                 ]
@@ -4387,13 +4389,20 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute("INSERT INTO notes VALUES (2, 'keep me')")
         self.raw.commit()
-        with self.raw.cursor() as cur:
-            with self.assertRaises(Exception):
-                cur.execute(
-                    "CREATE UNIQUE INDEX CONCURRENTLY "
-                    "notes_body_uq ON notes (body)"
-                )
-        self.raw.rollback()
+        # CONCURRENTLY cannot run inside a transaction block;
+        # on the transactional connection it errors before
+        # building anything and leaves no invalid index behind.
+        import psycopg
+
+        with psycopg.connect(
+            os.environ["TXGUARD_TEST_PG_DSN"], autocommit=True
+        ) as auto:
+            with auto.cursor() as cur:
+                with self.assertRaises(Exception):
+                    cur.execute(
+                        "CREATE UNIQUE INDEX CONCURRENTLY "
+                        "notes_body_uq ON notes (body)"
+                    )
         with self.raw.cursor() as cur:
             cur.execute(
                 "SELECT idx.indisvalid, idx.indisready "
@@ -4608,14 +4617,18 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         with self.raw.cursor() as cur:
             cur.execute(
                 "SELECT t.relname, c.convalidated, "
-                "c.conparentid <> 0 FROM pg_constraint c "
+                "c.conislocal, c.coninhcount "
+                "FROM pg_constraint c "
                 "JOIN pg_class t ON t.oid = c.conrelid "
                 "WHERE c.conname = 'events_body_nonempty' "
                 "ORDER BY t.relname"
             )
             self.assertEqual(
                 cur.fetchall(),
-                [("events", False, False), ("events_a", True, True)],
+                [
+                    ("events", False, True, 0),
+                    ("events_a", True, False, 1),
+                ],
             )
         self.raw.commit()
 

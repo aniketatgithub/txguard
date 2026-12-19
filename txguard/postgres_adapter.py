@@ -635,7 +635,10 @@ class PostgresAdapter:
             and not primary
             and not constraint_backed
         ]
-        # conparentid marks a partition clone: adding the
+        # conparentid marks a partition clone (check clones
+        # instead carry conislocal false / coninhcount > 0,
+        # inherited from the parent constraint of the same
+        # name): adding the
         # constraint on the partitioned parent (or attaching
         # the partition) recreates the clone, so replaying the
         # clone's own ADD CONSTRAINT collides with it and is
@@ -650,12 +653,21 @@ class PostgresAdapter:
         # canonical() below.
         constraint_rows = self._fetchall(
             "SELECT c.conname, pg_get_constraintdef(c.oid), "
-            "c.contype, c.convalidated, pc.conname "
+            "c.contype, c.convalidated, "
+            "COALESCE("
+            "(SELECT pc.conname FROM pg_constraint pc "
+            "WHERE pc.oid = c.conparentid), "
+            "(SELECT pc.conname FROM pg_constraint pc "
+            "JOIN pg_inherits inh "
+            "ON inh.inhparent = pc.conrelid "
+            "WHERE inh.inhrelid = t.oid "
+            "AND pc.conname = c.conname "
+            "AND c.contype = 'c' AND NOT c.conislocal "
+            "LIMIT 1)), "
+            "c.conislocal, c.coninhcount "
             "FROM pg_constraint c "
             "JOIN pg_class t ON t.oid = c.conrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
-            "LEFT JOIN pg_constraint pc "
-            "ON pc.oid = c.conparentid "
             "WHERE n.nspname = %s AND t.relname = %s "
             "AND c.contype IN ('f', 'c', 'u', 'x') "
             "ORDER BY c.conname",
@@ -668,6 +680,8 @@ class PostgresAdapter:
                 "type": contype,
                 "validated": bool(validated),
                 "parent": parent_name,
+                "local": bool(is_local),
+                "inherited_count": inherited_count,
             }
             for (
                 name,
@@ -675,6 +689,8 @@ class PostgresAdapter:
                 contype,
                 validated,
                 parent_name,
+                is_local,
+                inherited_count,
             ) in constraint_rows
         ]
         constraint_statements: list[str] = []

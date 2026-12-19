@@ -3,7 +3,7 @@
 ## 0.21.65 - 2026-12-19
 
 Postgres partition constraint clones are now captured with
-their parent linkage (conparentid) and validation state.
+their parent linkage and validation state.
 Re-adding a constraint on the partitioned parent recreates
 each partition clone, so replaying a clone's own captured
 definition only collided with it and was swallowed. That
