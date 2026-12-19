@@ -290,8 +290,9 @@ hashes, and the before-image blobs undo needs.
      (decimal/octal/binary/0x), CSS escapes, reversal, separator
      splitting, case folding, ROT13 and every other Caesar shift,
      Atbash, base45, uuencoding, HTML entities, \\u and octal
-     escapes, Unicode lookalikes (fullwidth
-     forms, zero-width insertions), UTF-16, and compression
+     escapes, Unicode lookalikes (fullwidth and
+     Cyrillic/Greek homoglyph forms, zero-width and combining-mark
+     insertions, invisible tag characters), UTF-16, and compression
      (gzip/zlib/deflate/bz2/lzma) under an encoding, with up to three
      decoding layers and capped decompression.
      Values are never echoed in verdicts. A network stage inside

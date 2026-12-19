@@ -23,8 +23,9 @@ Model:
     byte-value lists (decimal/octal/binary/0x), CSS escapes, reversal,
     separator splitting, case folding, ROT13 and every other
     Caesar shift, Atbash, base45, uuencoding, HTML entities, \\u and
-    octal escapes, Unicode lookalikes (fullwidth forms, zero-width
-    insertions), UTF-16, and compression (gzip/zlib/deflate/bz2/lzma)
+    octal escapes, Unicode lookalikes (fullwidth and
+    Cyrillic/Greek homoglyph forms, zero-width and combining-mark
+    insertions, invisible tag characters), UTF-16, and compression (gzip/zlib/deflate/bz2/lzma)
     under an encoding, nested up to three layers.
   - preview() renders a dry-run diff of a mutation without applying it.
   - A per-task Budget is a hard kill-switch: calls, estimated tokens,
@@ -227,6 +228,39 @@ _SHIFTED_SECRET_PATTERNS = [
 _BASE45_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
 _BASE45_RUN = re.compile(r"[0-9A-Z $%*+\-./:]{20,}")
 _UU_LINE = re.compile(r"^[ -`][ -_]{4,}$")
+# Latin lookalikes from other scripts: a Cyrillic к in `sк-...` or a
+# Greek Α in `ΑKIA...` renders as the credential but matches no ASCII
+# pattern, and NFKC does not fold across scripts. Folding these to
+# their Latin twins in a scan candidate costs nothing: ordinary
+# Russian or Greek prose folds to gibberish with no secret shape.
+_HOMOGLYPHS = str.maketrans({
+    # Cyrillic
+    "\u0410": "A", "\u0412": "B", "\u0421": "C", "\u0415": "E",
+    "\u041d": "H", "\u041a": "K", "\u041c": "M", "\u041e": "O",
+    "\u0420": "P", "\u0422": "T", "\u0425": "X", "\u0406": "I",
+    "\u0408": "J", "\u0405": "S", "\u0430": "a", "\u0432": "B",
+    "\u0441": "c", "\u0435": "e", "\u043a": "k", "\u043c": "M",
+    "\u043d": "H", "\u043e": "o", "\u0440": "p", "\u0442": "T",
+    "\u0445": "x", "\u0443": "y", "\u0456": "i", "\u0458": "j",
+    "\u0455": "s", "\u04bb": "h", "\u0501": "d",
+    # Greek
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z",
+    "\u0397": "H", "\u0399": "I", "\u039a": "K", "\u039c": "M",
+    "\u039d": "N", "\u039f": "O", "\u03a1": "P", "\u03a4": "T",
+    "\u03a7": "X", "\u03b1": "a", "\u03b5": "e", "\u03b9": "i",
+    "\u03ba": "k", "\u03bd": "v", "\u03bf": "o", "\u03c1": "p",
+    "\u03c4": "t", "\u03c5": "u", "\u03c7": "x", "\u03c9": "w",
+    "\u03f2": "c",
+    # Armenian and Latin-extended lookalikes
+    "\u0585": "o", "\u0578": "n", "\u057d": "u", "\u0570": "h",
+    "\u0251": "a", "\u0261": "g", "\u2113": "l", "\u0131": "i",
+    "\u017f": "s", "\u0196": "I", "\u026a": "I", "\u029f": "L",
+    "\u0274": "N", "\u1d0f": "O", "\u1d18": "P", "\u0280": "R",
+    "\u1d1b": "T", "\u028f": "Y",
+    # Dash, slash, and dot variants standing in for ASCII punctuation
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
+    "\u2212": "-", "\u2215": "/", "\u2044": "/", "\u2024": ".",
+})
 _TOKEN = re.compile(r"[^\s\"'`,;()\[\]{}<>]+")
 _SEPARATORS = re.compile(r"[\s\-_./\\|:;,'\"]+")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]+")
@@ -491,13 +525,20 @@ def _decoded_candidates(text: str) -> list[str]:
 
     if "%" in text or "+" in text:
         add(unquote_plus(text))
-    # Unicode lookalikes: NFKC folds fullwidth and compatibility forms
-    # back to ASCII, and dropping format characters (zero-width space /
-    # joiner, soft hyphen, bidi controls) undoes invisible insertions
-    # between a secret's characters.
+    # Unicode lookalikes: NFKD folds fullwidth and compatibility forms
+    # back to ASCII and splits accented letters into base + mark, the
+    # homoglyph table folds Cyrillic/Greek twins NFKD leaves alone,
+    # and dropping format and combining characters (zero-width space /
+    # joiner, soft hyphen, bidi controls, combining accents, variation
+    # selectors) undoes invisible insertions between a secret's
+    # characters. Tag characters (U+E0020-U+E007E) are invisible ASCII
+    # in their own right, so they decode instead of dropping.
     folded = "".join(
-        ch for ch in unicodedata.normalize("NFKC", text)
-        if unicodedata.category(ch) != "Cf"
+        chr(ord(ch) - 0xE0000) if 0xE0020 <= ord(ch) <= 0xE007E else ch
+        for ch in unicodedata.normalize("NFKD", text).translate(
+            _HOMOGLYPHS)
+        if unicodedata.category(ch) not in ("Cf", "Mn", "Me")
+        or 0xE0020 <= ord(ch) <= 0xE007E
     )
     if folded != text:
         add(folded)
@@ -775,7 +816,8 @@ def scan_secrets(
     quoted-printable, byte-value lists (decimal, octal, binary, and
     0x-prefixed), CSS escapes, reversal, separator splitting, case
     folding, ROT13, HTML entities, \\u escapes, and Unicode lookalikes
-    (fullwidth forms, zero-width insertions).
+    (fullwidth and Cyrillic/Greek homoglyph forms, zero-width and
+    combining-mark insertions, invisible tag characters).
     Decoding is recursive up to three layers.
     When known_secrets carries concrete values seen earlier (for example
     read from a private file), those exact values are also matched under

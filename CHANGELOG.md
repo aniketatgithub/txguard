@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.28 - 2026-12-19
+
+Unicode confusables are folded before the secret scan.
+Reproduced as allowed before: Cyrillic and Greek homoglyphs
+(a Cyrillic к in `sк-...`, a Greek Α in `ΑKIA...`), combining
+marks and variation selectors between characters, invisible
+tag characters (U+E0020-U+E007E) spelling the whole secret, a
+Unicode minus standing in for the dash, and accented letters
+all passed the secret scan, because NFKC folds neither across
+scripts nor accents to their base letter. Now the folded
+candidate uses NFKD plus a Cyrillic/Greek homoglyph table,
+drops combining and format characters, and decodes tag
+characters back to the ASCII they hide. Ordinary Russian,
+Greek, and accented prose stays allowed.
+
+- 273 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.27 - 2026-12-19
 
 Shift and legacy encodings of a secret are scanned too.
