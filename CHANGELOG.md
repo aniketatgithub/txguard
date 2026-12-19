@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.50 - 2026-12-19
+
+Postgres drop-undo now restores physical table settings:
+persistence, tablespace, access method, and storage parameters.
+They die with the table on DROP, and a tuned table came back
+logged, on the default tablespace and heap, with default
+fillfactor and autovacuum settings, while rollback claimed a
+hash-identical restore; an unlogged table recreated logged (or
+the reverse) also silently changes crash durability. The
+settings join the captured schema, so a concurrent human retune
+is a hash mismatch, and they replay first among the dependents,
+before indexes and triggers are recreated. A temporary table
+cannot be recreated this way and reports the mismatch instead.
+
+- 318 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.49 - 2026-12-19
 
 Postgres drop-undo now restores non-default column storage,

@@ -235,6 +235,87 @@ def _parse_column_settings(conn, sql):
     return True
 
 
+def _table_settings_state(conn, table):
+    return conn._table_settings.setdefault(
+        table,
+        {
+            "persistence": "p",
+            "tablespace": None,
+            "access_method": "heap",
+            "reloptions": [],
+        },
+    )
+
+
+def _parse_table_settings(conn, sql):
+    """Intercept ALTER TABLE physical settings (persistence,
+    tablespace, access method, storage parameters), which sqlite
+    cannot run, keeping them in Python state the catalog query
+    answers from. Returns True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"SET (UNLOGGED|LOGGED)$",
+        text,
+    )
+    if m:
+        _table_settings_state(conn, m.group(1))["persistence"] = (
+            "u" if m.group(2) == "UNLOGGED" else "p"
+        )
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'SET TABLESPACE "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _table_settings_state(conn, m.group(1))["tablespace"] = m.group(2)
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'SET ACCESS METHOD "?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        state = _table_settings_state(conn, m.group(1))
+        state["access_method"] = m.group(2)
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"SET \((.+)\)$",
+        text,
+    )
+    if m:
+        state = _table_settings_state(conn, m.group(1))
+        options = dict(
+            option.split("=", 1)
+            for option in state["reloptions"]
+            if "=" in option
+        )
+        for item in m.group(2).split(","):
+            key, _, value = item.strip().partition("=")
+            options[key] = value
+        state["reloptions"] = sorted(
+            f"{key}={value}" for key, value in options.items()
+        )
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"RESET \((.+)\)$",
+        text,
+    )
+    if m:
+        state = _table_settings_state(conn, m.group(1))
+        gone = {item.strip() for item in m.group(2).split(",")}
+        state["reloptions"] = [
+            option
+            for option in state["reloptions"]
+            if option.split("=", 1)[0] not in gone
+        ]
+        return True
+    return False
+
+
 def _sequence_state(conn, name):
     return conn._sequences.setdefault(
         name,
@@ -450,7 +531,18 @@ class _ShimCursor:
             self._rows = self._cur.fetchall()
         elif "relrowsecurity" in sql:
             state = _security_state(self._conn, params[1])
-            self._rows = [(state["enabled"], state["forced"], state["owner"])]
+            physical = _table_settings_state(self._conn, params[1])
+            self._rows = [
+                (
+                    state["enabled"],
+                    state["forced"],
+                    state["owner"],
+                    physical["persistence"],
+                    physical["tablespace"],
+                    physical["access_method"],
+                    list(physical["reloptions"]) or None,
+                )
+            ]
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["policies"])
@@ -496,6 +588,7 @@ class _ShimCursor:
             _parse_security(self._conn, sql)
             or _parse_comment(self._conn, sql)
             or _parse_column_settings(self._conn, sql)
+            or _parse_table_settings(self._conn, sql)
         ):
             self._rows = []
         else:
@@ -518,6 +611,8 @@ class _ShimCursor:
                     for key, value in self._conn._column_settings.items()
                     if key[0] != gone
                 }
+                # So do physical table settings.
+                self._conn._table_settings.pop(gone, None)
             if create_m:
                 # A nextval default links its sequence to the column
                 # with a normal ('n') dependency unless OWNED BY
@@ -584,6 +679,7 @@ class _ShimConnection:
         self._sequences = {}
         self._comments = {}
         self._column_settings = {}
+        self._table_settings = {}
         self.commits = 0
 
     def cursor(self):
@@ -1261,6 +1357,63 @@ class PostgresAdapterShimTests(unittest.TestCase):
             100,
         )
 
+    def test_drop_rollback_restores_table_settings(self):
+        # Physical table settings die with the table on DROP; the
+        # recreated table used to come back logged, on the default
+        # tablespace and access method, with default storage
+        # parameters, while rollback claimed hash-identical. An
+        # unlogged table coming back logged (or the reverse) also
+        # changes crash durability, not just tuning.
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes SET UNLOGGED")
+        cur.execute("ALTER TABLE notes SET TABLESPACE fast_ssd")
+        cur.execute("ALTER TABLE notes SET ACCESS METHOD heap2")
+        cur.execute(
+            "ALTER TABLE notes SET (fillfactor=70, "
+            "autovacuum_enabled=false)"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            _table_settings_state(self.conn, "notes"),
+            {
+                "persistence": "u",
+                "tablespace": "fast_ssd",
+                "access_method": "heap2",
+                "reloptions": [
+                    "autovacuum_enabled=false",
+                    "fillfactor=70",
+                ],
+            },
+        )
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_table_setting_change_is_hash_mismatch(self):
+        # A physical table setting is part of the captured schema,
+        # so a concurrent human retune surfaces instead of being
+        # silently reversed by rollback.
+        cur = self.conn.cursor()
+        cur.execute("ALTER TABLE notes SET (fillfactor=70)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute("ALTER TABLE notes SET (fillfactor=90)")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            _table_settings_state(self.conn, "notes")["reloptions"],
+            ["fillfactor=90"],
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -1715,6 +1868,35 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone(), ("e", "p", 500))
         self.raw.commit()
+
+    def test_drop_rollback_restores_table_settings(self):
+        # Persistence and storage parameters die with the table on
+        # DROP; drop-undo replays them with the dependents. A
+        # tablespace / access method needs server setup CI does not
+        # have, so the shim tests cover those two.
+        with self.raw.cursor() as cur:
+            cur.execute("ALTER TABLE notes SET UNLOGGED")
+            cur.execute(
+                "ALTER TABLE notes SET (fillfactor=70, "
+                "autovacuum_enabled=false)"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT relpersistence, reloptions FROM pg_class "
+                "WHERE relname = 'notes'"
+            )
+            persistence, reloptions = cur.fetchone()
+        self.raw.commit()
+        self.assertEqual(persistence, "u")
+        self.assertEqual(
+            sorted(reloptions),
+            ["autovacuum_enabled=false", "fillfactor=70"],
+        )
 
 
 if __name__ == "__main__":

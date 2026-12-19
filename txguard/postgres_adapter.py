@@ -69,6 +69,12 @@ Honest limits, wider than SQLite's:
     captured and recreated the same way, so schema documentation
     survives a drop-undo and a concurrent human comment edit
     reports a hash mismatch instead of being silently reversed.
+    Physical table settings (unlogged persistence, tablespace,
+    access method, and storage parameters such as fillfactor and
+    autovacuum tuning) are captured and replayed first among the
+    dependents, before indexes and triggers are recreated; a
+    temporary table cannot be recreated that way and reports a
+    hash mismatch instead.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -417,11 +423,25 @@ class PostgresAdapter:
         # instead of being silently reversed. Recreated after the
         # rows, like triggers: a forced policy must not filter the
         # restore itself.
+        # Physical table settings ride the same pg_class row:
+        # persistence (an unlogged table recreated logged silently
+        # changes crash durability, and the reverse loses it),
+        # tablespace, access method, and storage parameters
+        # (fillfactor, autovacuum tuning) all die with the table
+        # on DROP, and the recreated table came back with server
+        # defaults while rollback claimed hash-identical. A
+        # tablespace oid of 0 is the database default and joins
+        # no pg_tablespace row, so it captures as None and
+        # recreates itself. reloptions is NULL when no parameter
+        # was ever set.
         rls_rows = self._fetchall(
-            "SELECT t.relrowsecurity, t.relforcerowsecurity, o.rolname "
+            "SELECT t.relrowsecurity, t.relforcerowsecurity, o.rolname, "
+            "t.relpersistence, ts.spcname, am.amname, t.reloptions "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_roles o ON o.oid = t.relowner "
+            "LEFT JOIN pg_tablespace ts ON ts.oid = t.reltablespace "
+            "LEFT JOIN pg_am am ON am.oid = t.relam "
             "WHERE n.nspname = %s AND t.relname = %s",
             (self.schema, table),
         )
@@ -564,8 +584,18 @@ class PostgresAdapter:
                 statement += f" WITH CHECK ({with_check})"
             security.append(statement)
         owner = None
+        physical = None
+        physical_statements: list[str] = []
         if rls_rows:
-            enabled, forced, owner = rls_rows[0]
+            (
+                enabled,
+                forced,
+                owner,
+                persistence,
+                tablespace,
+                access_method,
+                reloptions,
+            ) = rls_rows[0]
             if enabled:
                 security.append(
                     f"ALTER TABLE {self._q(table)} "
@@ -575,6 +605,53 @@ class PostgresAdapter:
                 security.append(
                     f"ALTER TABLE {self._q(table)} "
                     "FORCE ROW LEVEL SECURITY"
+                )
+            # In canonical() below, so a human retune is a hash
+            # mismatch, never silently reversed. Only non-default
+            # settings replay: a logged heap table on the database
+            # default tablespace with no storage parameters is
+            # what CREATE TABLE already made. A temporary table
+            # ('t') cannot be recreated by ALTER, so it captures
+            # for the hash and a drop-undo of one reports the
+            # mismatch instead of claiming the restore. Storage
+            # parameter values come from the catalog, never agent
+            # input, and are still shape-checked before they are
+            # spelled into DDL; one that does not match the
+            # key=value shape every table parameter has is left
+            # unreplayed for canonical() to report.
+            options = sorted(reloptions or [])
+            physical = {
+                "persistence": persistence,
+                "tablespace": tablespace,
+                "access_method": access_method,
+                "reloptions": options,
+            }
+            if persistence == "u":
+                physical_statements.append(
+                    f"ALTER TABLE {self._q(table)} SET UNLOGGED"
+                )
+            if tablespace:
+                physical_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"SET TABLESPACE {_quote_ident(tablespace)}"
+                )
+            if access_method and access_method != "heap":
+                physical_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"SET ACCESS METHOD {_quote_ident(access_method)}"
+                )
+            replayable = [
+                option
+                for option in options
+                if re.fullmatch(
+                    r"[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+\-]+",
+                    option,
+                )
+            ]
+            if replayable:
+                physical_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"SET ({', '.join(replayable)})"
                 )
         grouped: dict[tuple, list[str]] = {}
         for column, grantee, privilege, grantable in grant_rows:
@@ -596,7 +673,14 @@ class PostgresAdapter:
             if grantable:
                 statement += " WITH GRANT OPTION"
             security.append(statement)
-        dependents = [r[0] for r in index_rows]
+        # Physical settings first among the dependents: SET
+        # UNLOGGED / TABLESPACE / ACCESS METHOD rewrite the table,
+        # and doing that before indexes, policies, and triggers
+        # are recreated keeps the rewrite off objects that do not
+        # need it. They still run after the rows, like every
+        # dependent.
+        dependents = physical_statements
+        dependents += [r[0] for r in index_rows]
         dependents += [
             f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
@@ -656,6 +740,7 @@ class PostgresAdapter:
             # that could not hand ownership back) is a hash
             # mismatch, never silently reversed or claimed.
             "owner": owner,
+            "physical": physical,
             "comment": table_comment,
             "dependents": dependents,
             "columns": [
