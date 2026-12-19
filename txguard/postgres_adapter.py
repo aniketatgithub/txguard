@@ -287,11 +287,17 @@ class PostgresAdapter:
         # with the table on DROP, and documentation a team wrote
         # into the schema (what a column means, why a table exists)
         # is exactly what a recreated table silently losing hurts,
-        # while rollback claimed hash-identical.
+        # while rollback claimed hash-identical. So do the column
+        # storage / compression / statistics settings: a column
+        # tuned to EXTERNAL storage, lz4 compression, or a raised
+        # statistics target for the planner came back with type
+        # defaults, invisible to canonical().
         type_rows = self._fetchall(
             "SELECT a.attname, format_type(a.atttypid, a.atttypmod), "
             "cn.nspname, c.collname, "
-            "col_description(t.oid, a.attnum), obj_description(t.oid) "
+            "col_description(t.oid, a.attnum), obj_description(t.oid), "
+            "a.attstorage, ty.typstorage, a.attcompression, "
+            "a.attstattarget "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = t.oid "
@@ -304,11 +310,31 @@ class PostgresAdapter:
             "ORDER BY a.attnum",
             (self.schema, table),
         )
+        # Only non-default settings are captured: storage equal to
+        # the type's own default, the default compression method,
+        # and a statistics target of -1 (use the server default)
+        # recreate themselves, and spelling them out would make
+        # canonical() churn on a distinction the catalog itself
+        # does not keep.
+        storage_words = {
+            "p": "PLAIN",
+            "m": "MAIN",
+            "e": "EXTERNAL",
+            "x": "EXTENDED",
+        }
+        compression_words = {"p": "pglz", "l": "lz4"}
         exact_types = {
             name: (
                 type_sql,
                 [coll_schema, coll_name] if coll_name else None,
                 column_comment,
+                storage_words.get(attstorage)
+                if attstorage != typstorage
+                else None,
+                compression_words.get(attcompression),
+                attstattarget
+                if attstattarget is not None and attstattarget >= 0
+                else None,
             )
             for (
                 name,
@@ -317,6 +343,10 @@ class PostgresAdapter:
                 coll_name,
                 column_comment,
                 _table_comment,
+                attstorage,
+                typstorage,
+                attcompression,
+                attstattarget,
             ) in type_rows
         }
         table_comment = type_rows[0][5] if type_rows else None
@@ -585,9 +615,36 @@ class PostgresAdapter:
                 f"COMMENT ON TABLE {self._q(table)} "
                 f"IS {_quote_literal(table_comment)}"
             )
-        for name, (_type, _collation, column_comment) in sorted(
-            exact_types.items()
-        ):
+        for name, (
+            _type,
+            _collation,
+            column_comment,
+            storage,
+            compression,
+            statistics,
+        ) in sorted(exact_types.items()):
+            # Storage / compression / statistics replay with the
+            # dependents too: none of them rewrites or filters the
+            # restored rows, and canonical() covers them here and
+            # in the captured schema, so a human retune is a hash
+            # mismatch, never silently reversed.
+            if storage is not None:
+                dependents.append(
+                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
+                    f"{_quote_ident(name)} SET STORAGE {storage}"
+                )
+            if compression is not None:
+                dependents.append(
+                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
+                    f"{_quote_ident(name)} "
+                    f"SET COMPRESSION {compression}"
+                )
+            if statistics is not None:
+                dependents.append(
+                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
+                    f"{_quote_ident(name)} "
+                    f"SET STATISTICS {int(statistics)}"
+                )
             if column_comment is not None:
                 dependents.append(
                     f"COMMENT ON COLUMN {self._q(table)}."
@@ -624,9 +681,15 @@ class PostgresAdapter:
                     # canonical(), so a human type or collation
                     # change is a hash mismatch, never silently
                     # reversed or claimed restored.
-                    "type_sql": exact_types.get(r[0], (None, None, None))[0],
-                    "collation": exact_types.get(r[0], (None, None, None))[1],
-                    "comment": exact_types.get(r[0], (None, None, None))[2],
+                    "type_sql": exact_types.get(r[0], (None,) * 6)[0],
+                    "collation": exact_types.get(r[0], (None,) * 6)[1],
+                    "comment": exact_types.get(r[0], (None,) * 6)[2],
+                    # Non-default storage / compression /
+                    # statistics (see the format_type query above);
+                    # in canonical() like the type itself.
+                    "storage": exact_types.get(r[0], (None,) * 6)[3],
+                    "compression": exact_types.get(r[0], (None,) * 6)[4],
+                    "statistics": exact_types.get(r[0], (None,) * 6)[5],
                 }
                 for r in rows
             ],

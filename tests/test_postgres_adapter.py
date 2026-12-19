@@ -196,6 +196,45 @@ def _parse_comment(conn, sql):
     return True
 
 
+def _column_settings_state(conn, table, column):
+    return conn._column_settings.setdefault(
+        (table, column),
+        {"storage": None, "compression": None, "statistics": None},
+    )
+
+
+def _parse_column_settings(conn, sql):
+    """Intercept ALTER COLUMN storage / compression / statistics,
+    which sqlite cannot run, keeping the catalog codes in Python
+    state the format_type query answers from. Returns True when
+    handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER COLUMN "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"SET (STORAGE|COMPRESSION|STATISTICS) (\S+)$",
+        text,
+    )
+    if not m:
+        return False
+    table, column, kind, value = m.groups()
+    state = _column_settings_state(conn, table, column)
+    if kind == "STORAGE":
+        state["storage"] = {
+            "PLAIN": "p",
+            "MAIN": "m",
+            "EXTERNAL": "e",
+            "EXTENDED": "x",
+        }[value]
+    elif kind == "COMPRESSION":
+        state["compression"] = {"pglz": "p", "lz4": "l"}.get(value)
+    else:
+        state["statistics"] = (
+            None if value.upper() == "DEFAULT" else int(value)
+        )
+    return True
+
+
 def _sequence_state(conn, name):
     return conn._sequences.setdefault(
         name,
@@ -348,20 +387,45 @@ class _ShimCursor:
             table = params[1]
             comments = _comment_state(self._conn, table)
             self._cur.execute(f'PRAGMA table_xinfo("{table}")')
-            self._rows = [
-                (
-                    name,
-                    decl or "text",
-                    None,
-                    None,
-                    comments["columns"].get(name),
-                    comments["table"],
+            self._rows = []
+            for _cid, name, decl, _nn, _d, _pk, hidden in (
+                self._cur.fetchall()
+            ):
+                if hidden not in (0, 2, 3):
+                    continue
+                # Type-default storage: toastable types default to
+                # EXTENDED, the rest PLAIN, as pg_type.typstorage
+                # would report. Settings state overrides, as
+                # pg_attribute would after an ALTER COLUMN.
+                base = re.sub(
+                    r"\(.*\)$", "", (decl or "text").lower()
+                ).strip()
+                typstorage = (
+                    "x"
+                    if base
+                    in ("text", "character varying", "bytea", "jsonb")
+                    or base.endswith("[]")
+                    else "p"
                 )
-                for _cid, name, decl, _nn, _d, _pk, hidden in (
-                    self._cur.fetchall()
+                settings = _column_settings_state(
+                    self._conn, table, name
                 )
-                if hidden in (0, 2, 3)
-            ]
+                self._rows.append(
+                    (
+                        name,
+                        decl or "text",
+                        None,
+                        None,
+                        comments["columns"].get(name),
+                        comments["table"],
+                        settings["storage"] or typstorage,
+                        typstorage,
+                        settings["compression"] or "\x00",
+                        settings["statistics"]
+                        if settings["statistics"] is not None
+                        else -1,
+                    )
+                )
         elif "constraint_column_usage" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
@@ -428,8 +492,10 @@ class _ShimCursor:
             self._rows = [(name,) for _pos, name in pk]
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
-        elif _parse_security(self._conn, sql) or _parse_comment(
-            self._conn, sql
+        elif (
+            _parse_security(self._conn, sql)
+            or _parse_comment(self._conn, sql)
+            or _parse_column_settings(self._conn, sql)
         ):
             self._rows = []
         else:
@@ -445,6 +511,13 @@ class _ShimCursor:
                 self._conn._security.pop((drop_m or create_m).group(1), None)
                 # Comments die with the table, like row security.
                 self._conn._comments.pop((drop_m or create_m).group(1), None)
+                # So do column storage/compression/statistics.
+                gone = (drop_m or create_m).group(1)
+                self._conn._column_settings = {
+                    key: value
+                    for key, value in self._conn._column_settings.items()
+                    if key[0] != gone
+                }
             if create_m:
                 # A nextval default links its sequence to the column
                 # with a normal ('n') dependency unless OWNED BY
@@ -510,6 +583,7 @@ class _ShimConnection:
         self._security = {}
         self._sequences = {}
         self._comments = {}
+        self._column_settings = {}
         self.commits = 0
 
     def cursor(self):
@@ -1132,6 +1206,61 @@ class PostgresAdapterShimTests(unittest.TestCase):
             "human rewrote this",
         )
 
+    def test_drop_rollback_restores_column_settings(self):
+        # Storage / compression / statistics tuning dies with the
+        # table on DROP; the recreated column used to come back
+        # with type defaults while rollback claimed hash-identical.
+        cur = self.conn.cursor()
+        cur.execute(
+            "ALTER TABLE notes ALTER COLUMN body SET STORAGE EXTERNAL"
+        )
+        cur.execute(
+            "ALTER TABLE notes ALTER COLUMN body SET COMPRESSION lz4"
+        )
+        cur.execute(
+            "ALTER TABLE notes ALTER COLUMN body SET STATISTICS 500"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = _column_settings_state(self.conn, "notes", "body")
+        self.assertEqual(
+            state,
+            {"storage": "e", "compression": "l", "statistics": 500},
+        )
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_column_setting_change_is_hash_mismatch(self):
+        # A column setting is part of the captured schema, so a
+        # concurrent human retune surfaces instead of being
+        # silently reversed by rollback.
+        cur = self.conn.cursor()
+        cur.execute(
+            "ALTER TABLE notes ALTER COLUMN body SET STATISTICS 500"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="notes", row={"id": 2, "body": "tmp"})
+        cur.execute(
+            "ALTER TABLE notes ALTER COLUMN body SET STATISTICS 100"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            _column_settings_state(self.conn, "notes", "body")[
+                "statistics"
+            ],
+            100,
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -1553,6 +1682,38 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.fetchone(),
                 ("scratch notes, do not drop", "the note's text"),
             )
+        self.raw.commit()
+
+    def test_drop_rollback_restores_column_settings(self):
+        # Non-default storage / compression / statistics die with
+        # the table on DROP; drop-undo replays them with the
+        # dependents. pglz, not lz4: always compiled in.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE notes ALTER COLUMN body "
+                "SET STORAGE EXTERNAL"
+            )
+            cur.execute(
+                "ALTER TABLE notes ALTER COLUMN body "
+                "SET COMPRESSION pglz"
+            )
+            cur.execute(
+                "ALTER TABLE notes ALTER COLUMN body "
+                "SET STATISTICS 500"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT a.attstorage, a.attcompression, "
+                "a.attstattarget FROM pg_attribute a "
+                "JOIN pg_class t ON t.oid = a.attrelid "
+                "WHERE t.relname = 'notes' AND a.attname = 'body'"
+            )
+            self.assertEqual(cur.fetchone(), ("e", "p", 500))
         self.raw.commit()
 
 

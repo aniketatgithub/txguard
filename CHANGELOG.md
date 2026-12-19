@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.49 - 2026-12-19
+
+Postgres drop-undo now restores non-default column storage,
+compression, and statistics settings. They die with the table on
+DROP, and a column tuned to EXTERNAL storage, lz4/pglz compression,
+or a raised statistics target for the planner came back with type
+defaults while rollback claimed a hash-identical restore. Only
+non-default settings are captured (storage equal to the type
+default, default compression, and statistics -1 recreate
+themselves), they join the captured schema so a concurrent human
+retune is a hash mismatch, and they replay with the dependents
+after the rows.
+
+- 315 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.48 - 2026-12-19
 
 Postgres drop-undo now restores table and column comments. They
