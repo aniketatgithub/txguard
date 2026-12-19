@@ -1240,6 +1240,8 @@ def _sequence_state(conn, name):
             "deptype": "a",
             "last_value": 1,
             "is_called": False,
+            "grants": [],
+            "comment": None,
         },
     )
 
@@ -1328,6 +1330,50 @@ def _parse_sequence(conn, sql, params):
         # here and the live test covers it.
         if m.group(1) not in conn._sequences:
             raise Exception(f'relation "{m.group(1)}" does not exist')
+        return []
+    m = re.match(
+        r"(GRANT|REVOKE) (.+?) ON SEQUENCE "
+        r'(?:\"[A-Za-z_][A-Za-z0-9_]*\"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(?:TO|FROM) (.+?)( WITH GRANT OPTION)?$",
+        text,
+    )
+    if m:
+        verb, privs, name, grantee, grant_option = m.groups()
+        if name not in conn._sequences:
+            raise Exception(f'relation "{name}" does not exist')
+        grantee = grantee.strip().strip('"')
+        grantee = None if grantee.upper() == "PUBLIC" else grantee
+        state = _sequence_state(conn, name)
+        grants = state.setdefault("grants", [])
+        for item in privs.split(","):
+            row = (grantee, item.strip(), bool(grant_option))
+            if verb == "GRANT":
+                if row not in grants:
+                    grants.append(row)
+            else:
+                grants[:] = [
+                    g
+                    for g in grants
+                    if not (g[0] == grantee and g[1] == item.strip())
+                ]
+        grants.sort(key=lambda g: (g[0] or "", g[1]))
+        return []
+    m = re.match(
+        r'COMMENT ON SEQUENCE (?:\"[A-Za-z_][A-Za-z0-9_]*\"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"IS (NULL|'(?:[^']|'')*')$",
+        text,
+    )
+    if m:
+        name, literal = m.groups()
+        if name not in conn._sequences:
+            raise Exception(f'relation "{name}" does not exist')
+        _sequence_state(conn, name)["comment"] = (
+            None
+            if literal == "NULL"
+            else literal[1:-1].replace("''", "'")
+        )
         return []
     return None
 
@@ -1665,6 +1711,17 @@ class _ShimCursor:
                 if state["table"] == params[1]
                 and state["deptype"] in deptypes
             ]
+        elif "aclexplode(s.relacl)" in sql:
+            state = self._conn._sequences.get(params[1])
+            if state is None:
+                self._rows = []
+            else:
+                grants = state.get("grants", [])
+                comment = state.get("comment")
+                self._rows = [
+                    (grantee, privilege, grantable, comment)
+                    for grantee, privilege, grantable in grants
+                ] or [(None, None, None, comment)]
         elif "aclexplode" in sql:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["grants"])
@@ -2408,6 +2465,55 @@ class PostgresAdapterShimTests(unittest.TestCase):
         # restored rows so the next default insert cannot collide.
         self.assertEqual((state["table"], state["column"]), ("scratch", "id"))
         self.assertEqual((state["last_value"], state["is_called"]), (3, True))
+
+    def test_drop_rollback_restores_sequence_grants_and_comment(self):
+        # An owned sequence dies with its table, ACL and comment
+        # included: recreated plain, the app role that held USAGE
+        # could no longer draw ids while rollback claimed
+        # hash-identical.
+        self._seed_serial()
+        cur = self.conn.cursor()
+        cur.execute(
+            "GRANT USAGE, SELECT ON SEQUENCE scratch_id_seq "
+            "TO app_writer WITH GRANT OPTION"
+        )
+        cur.execute("GRANT USAGE ON SEQUENCE scratch_id_seq TO PUBLIC")
+        cur.execute(
+            "COMMENT ON SEQUENCE scratch_id_seq IS 'scratch ids'"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+            self.assertNotIn("scratch_id_seq", self.conn._sequences)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = self.conn._sequences["scratch_id_seq"]
+        self.assertEqual(
+            state["grants"],
+            [
+                (None, "USAGE", False),
+                ("app_writer", "SELECT", True),
+                ("app_writer", "USAGE", True),
+            ],
+        )
+        self.assertEqual(state["comment"], "scratch ids")
+
+    def test_human_sequence_grant_change_is_hash_mismatch(self):
+        self._seed_serial()
+        cur = self.conn.cursor()
+        cur.execute(
+            "GRANT USAGE ON SEQUENCE scratch_id_seq TO app_writer"
+        )
+        self.conn.commit()
+        before = self.db.canonical()
+        cur.execute(
+            "REVOKE USAGE ON SEQUENCE scratch_id_seq FROM app_writer"
+        )
+        cur.execute(
+            "COMMENT ON SEQUENCE scratch_id_seq IS 'human note'"
+        )
+        self.conn.commit()
+        self.assertNotEqual(self.db.canonical(), before)
 
     def _seed_identity(self):
         cur = self.conn.cursor()
@@ -3980,6 +4086,48 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "INSERT INTO audit (note) VALUES ('y') RETURNING id"
             )
             self.assertEqual(cur.fetchone()[0], 2)
+        self.raw.commit()
+
+    def test_drop_rollback_restores_sequence_grants_and_comment(self):
+        # The owned sequence's ACL and comment die with the
+        # table: recreated plain, the app role loses USAGE and
+        # cannot draw ids while rollback claims hash-identical.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute(
+                "CREATE TABLE scratch (id BIGSERIAL PRIMARY KEY, "
+                "body TEXT)"
+            )
+            cur.execute("INSERT INTO scratch (body) VALUES ('a')")
+            cur.execute(
+                "GRANT USAGE, SELECT ON SEQUENCE scratch_id_seq "
+                "TO txguard_reader WITH GRANT OPTION"
+            )
+            cur.execute(
+                "GRANT USAGE ON SEQUENCE scratch_id_seq TO PUBLIC"
+            )
+            cur.execute(
+                "COMMENT ON SEQUENCE scratch_id_seq "
+                "IS 'scratch ids'"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT has_sequence_privilege('txguard_reader', "
+                "'scratch_id_seq', 'USAGE'), "
+                "has_sequence_privilege('txguard_reader', "
+                "'scratch_id_seq', 'SELECT'), "
+                "has_sequence_privilege('public', "
+                "'scratch_id_seq', 'USAGE'), "
+                "obj_description('scratch_id_seq'::regclass)"
+            )
+            self.assertEqual(
+                cur.fetchone(), (True, True, True, "scratch ids")
+            )
         self.raw.commit()
 
     def test_drop_rollback_restores_identity_sequence_options(self):

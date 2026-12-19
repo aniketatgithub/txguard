@@ -111,7 +111,13 @@ Honest limits, wider than SQLite's:
     when recreated, a shared sequence that survived the drop
     keeps whatever a human did to its membership (reported as
     a mismatch, never silently reversed), and FOR ALL
-    SEQUENCES membership rejoins on its own. Foreign tables
+    SEQUENCES membership rejoins on its own. A captured
+    sequence's own ACL and comment are captured the same way:
+    an owned sequence recreated plain leaves the app role that
+    held USAGE unable to draw ids while rollback claimed
+    hash-identical, so both replay for a sequence rollback
+    recreates, and a human grant / revoke / comment edit on a
+    surviving sequence is a hash mismatch. Foreign tables
     are captured too: they used to be invisible to the adapter
     (information_schema reports them as FOREIGN, not BASE
     TABLE), so dropping one destroyed its definition while
@@ -1049,6 +1055,41 @@ class PostgresAdapter:
         else:
             for seq in sequences:
                 seq["publications"] = []
+        # A sequence's own ACL and comment die with it too: an
+        # owned sequence recreated plain leaves the app role that
+        # held USAGE unable to draw ids while rollback claimed
+        # hash-identical, and a human grant / revoke / comment
+        # edit on a surviving sequence changed no rows, so
+        # canonical() called the schema identical. Grants replay
+        # only for a sequence rollback actually recreates (see
+        # _sequence_dependent_statements): a shared sequence that
+        # survived the drop keeps whatever a human did to its
+        # ACL, reported as a mismatch. The LEFT JOIN keeps the
+        # comment readable when the ACL is empty; grantee 0 is
+        # PUBLIC, spelled by _role_sql on replay.
+        for seq in sequences:
+            acl_rows = self._fetchall(
+                "SELECT g.rolname, ae.privilege_type, "
+                "ae.is_grantable, obj_description(s.oid) "
+                "FROM pg_class s "
+                "JOIN pg_namespace sn ON sn.oid = s.relnamespace "
+                "LEFT JOIN LATERAL aclexplode(s.relacl) ae ON true "
+                "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+                "WHERE sn.nspname = %s AND s.relname = %s "
+                "AND s.relkind = 'S' "
+                "ORDER BY 1 NULLS FIRST, 2",
+                (seq["schema"], seq["name"]),
+            )
+            seq["grants"] = [
+                {
+                    "grantee": grantee,
+                    "privilege": privilege,
+                    "grantable": bool(grantable),
+                }
+                for grantee, privilege, grantable, _comment in acl_rows
+                if privilege is not None
+            ]
+            seq["comment"] = acl_rows[0][3] if acl_rows else None
         # Inheritance and partitioning die with the table too. A
         # partition or inheritance child recreated plain keeps its
         # rows but leaves its parent: parent queries stop seeing
@@ -1933,29 +1974,63 @@ class PostgresAdapter:
             self._try_execute(statement)
         return gone
 
-    def _sequence_publication_statements(
+    def _sequence_dependent_statements(
         self,
         sequences: list[dict],
         gone: set[tuple[str, str]],
     ) -> list[str]:
-        """ADD SEQUENCE statements for explicit publication
-        membership a recreated sequence lost with itself. Runs
-        with the dependents, before the owner handover: adding
-        needs ownership of the sequence (and the publication),
-        and a failure is left for canonical() to report."""
+        """Statements restoring what a recreated sequence lost
+        with itself: explicit publication membership, its ACL,
+        and its comment. Runs with the dependents, before the
+        owner handover: adding to a publication and granting
+        need ownership of the sequence, and a failure is left
+        for canonical() to report. A sequence that survived the
+        drop is not in ``gone`` and keeps whatever a human did
+        to it meanwhile."""
         statements: list[str] = []
         for seq in sequences:
             if (seq["schema"], seq["name"]) not in gone:
                 continue
+            qualified = (
+                f"{_quote_ident(seq['schema'])}."
+                f"{_quote_ident(seq['name'])}"
+            )
             for entry in seq.get("publications", []):
                 if entry["kind"] != "sequence":
                     continue
                 statements.append(
                     "ALTER PUBLICATION "
                     f"{_quote_ident(entry['publication'])} "
-                    "ADD SEQUENCE "
-                    f"{_quote_ident(seq['schema'])}."
-                    f"{_quote_ident(seq['name'])}"
+                    f"ADD SEQUENCE {qualified}"
+                )
+            grouped: dict[tuple, list[str]] = {}
+            for grant in seq.get("grants", []):
+                # Only the three sequence privileges replay; a
+                # catalog value outside them is left for
+                # canonical() to report, never spelled into DDL.
+                if grant["privilege"] not in (
+                    "SELECT",
+                    "UPDATE",
+                    "USAGE",
+                ):
+                    continue
+                grouped.setdefault(
+                    (grant["grantee"], bool(grant["grantable"])),
+                    [],
+                ).append(grant["privilege"])
+            for (grantee, grantable), privileges in grouped.items():
+                statement = (
+                    f"GRANT {', '.join(sorted(privileges))} "
+                    f"ON SEQUENCE {qualified} "
+                    f"TO {_role_sql(grantee)}"
+                )
+                if grantable:
+                    statement += " WITH GRANT OPTION"
+                statements.append(statement)
+            if seq.get("comment") is not None:
+                statements.append(
+                    f"COMMENT ON SEQUENCE {qualified} "
+                    f"IS {_quote_literal(seq['comment'])}"
                 )
         return statements
 
@@ -2277,7 +2352,7 @@ class PostgresAdapter:
                 (
                     child,
                     captured.get("dependents", [])
-                    + self._sequence_publication_statements(
+                    + self._sequence_dependent_statements(
                         sequences, gone
                     ),
                     sequences,
@@ -2320,7 +2395,7 @@ class PostgresAdapter:
         _check_ident(table)
         dependents: list[str] = []
         index_attach_statements: list[str] = []
-        sequence_publication_statements: list[str] = []
+        sequence_dependent_statements: list[str] = []
         inheritance_statements: list[str] = []
         partition_queue: list = []
         sequences: list[dict] = []
@@ -2337,8 +2412,8 @@ class PostgresAdapter:
                 owner = captured.get("owner")
                 is_foreign = bool(captured.get("foreign"))
                 gone = self._recreate_sequences(sequences)
-                sequence_publication_statements = (
-                    self._sequence_publication_statements(
+                sequence_dependent_statements = (
+                    self._sequence_dependent_statements(
                         sequences, gone
                     )
                 )
@@ -2413,9 +2488,10 @@ class PostgresAdapter:
             self._try_execute(statement)
         for statement in dependents:
             self._try_execute(statement)
-        # Re-add recreated sequences to their publications with
-        # the dependents, before the owner handover below.
-        for statement in sequence_publication_statements:
+        # Restore recreated sequences' publications, ACL, and
+        # comment with the dependents, before the owner
+        # handover below (granting needs ownership).
+        for statement in sequence_dependent_statements:
             self._try_execute(statement)
         for (
             _child,

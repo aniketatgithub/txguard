@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.66 - 2026-12-19
+
+A captured Postgres sequence's own grants and comment are now
+captured and restored. An owned sequence dies with its table,
+ACL and comment included, so drop-undo recreated it plain: the
+app role that held USAGE could no longer draw ids while
+rollback claimed hash-identical, and a human grant, revoke, or
+comment edit on a surviving sequence changed no rows, so
+canonical() called the schema identical. Both now replay for a
+sequence rollback recreates (before the owner handover, since
+granting needs ownership); a shared sequence that survived the
+drop keeps whatever a human did to it, reported as a hash
+mismatch, never silently reversed.
+
+- 367 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.65 - 2026-12-19
 
 Postgres partition constraint clones are now captured with

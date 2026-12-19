@@ -427,7 +427,12 @@ hashes, and the before-image blobs undo needs.
   back, and a shared sequence the column does not
   own is recreated only if it is gone by rollback time and never
   claimed as owned, so a later drop cannot destroy it for the
-  other tables sharing it. Rollback advances a sequence past the
+  other tables sharing it. A recreated sequence also gets its
+  own grants and comment back (an owned sequence recreated
+  plain would leave the app role that held USAGE unable to
+  draw ids), and a human grant, revoke, or comment edit on a
+  surviving sequence reports as a hash mismatch. Rollback
+  advances a sequence past the
   largest restored value in its column so the next default insert
   cannot collide with a row restored under an explicit id;
   sequences are never rewound, so future ids may skip values the
