@@ -21,6 +21,7 @@ from .core import (
     register_builtins,
     scan_secrets,
     shell_denylist_hits,
+    shell_egress_channels,
 )
 from .audit import summarize_audit
 from .git_journal import GitJournal, GitSnapshot
@@ -29,7 +30,7 @@ from .mcp_proxy import McpProxy
 from .postgres_adapter import PostgresAdapter, PostgresDB
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.21.19"
+__version__ = "0.21.20"
 
 __all__ = [
     "ApprovalRequest",
@@ -59,5 +60,6 @@ __all__ = [
     "hooks_config",
     "scan_secrets",
     "shell_denylist_hits",
+    "shell_egress_channels",
     "summarize_audit",
 ]

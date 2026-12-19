@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.20 - 2026-12-18
+
+Shell egress is egress. Reproduced as allowed before: the shell
+tool was not marked egress, so `curl -d <secret> ...`, a secret in
+`gh api` flags, a DNS query name, and a socket one-liner all skipped
+the secret scan, split-secret coverage, and lethal trifecta that an
+egress tool gets, and `curl -d @.env`, `cat ~/.aws/credentials |
+curl -d @-`, an environment dump piped to nc, and
+`$AWS_SECRET_ACCESS_KEY` in the payload carried credentials with no
+literal secret to scan. Now a network stage inside a shell command
+(curl/wget, gh publishing subcommands, git push, dig/nslookup, ssh,
+scp/rsync, mail, cloud/docker uploads, openssl s_client, /dev/tcp,
+interpreter network APIs, nested bash -c/eval/substitution forms)
+makes the whole command egress for every check, and a credential
+source in the payload blocks as secret egress. Command-position
+matching keeps mentions (`grep curl docs/`), plain downloads,
+template fetches, and download destinations allowed. A script file
+that opens its own sockets is still not analyzed, like the
+interpreter delete rules.
+
+- 265 tests (4 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.19 - 2026-12-18
 
 MCP proxy protocol shapes. Reproduced before: a `tools/call` sent

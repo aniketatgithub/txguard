@@ -1210,6 +1210,169 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
     return hits
 
 
+# Shell commands that move data off the machine. The shell tool is
+# not egress as a whole (ls, git status, tests), but a curl/gh/dig/
+# socket stage inside it is: without this, `curl -d <secret> ...`
+# skipped the secret scan, split-secret coverage, and the lethal
+# trifecta that an http_post tool gets, because only the denylist
+# ever looked at shell commands. Classification is command-position
+# like the denylist, so `grep curl docs/` and `echo dig` stay local.
+_EGRESS_COMMANDS = {
+    "curl", "wget", "aria2c", "nc", "ncat", "netcat", "socat",
+    "telnet", "ftp", "sftp", "scp", "rsync", "dig", "nslookup",
+    "host", "ping", "ssh", "sendmail",
+}
+# Publishing subcommands: the payload is whatever the flags carry.
+_EGRESS_SUBCOMMANDS = {
+    "git": {("push",)},
+    "gh": {("api",), ("gist", "create"), ("issue", "create"),
+           ("issue", "comment"), ("pr", "create"), ("pr", "comment"),
+           ("release", "create"), ("release", "upload")},
+    "aws": {("s3", "cp"), ("s3", "sync"), ("s3api", "put-object")},
+    "gsutil": {("cp",), ("rsync",)},
+    "rclone": {("copy",), ("sync",), ("move",), ("copyto",)},
+    "docker": {("push",)},
+    "openssl": {("s_client",)},
+}
+_INTERPRETER_EGRESS_RE = re.compile(
+    r"socket\.|create_connection|urllib|http\.client|"
+    r"requests\.(?:get|post|put|patch|delete|head|request)\s*\(|"
+    r"\bfetch\s*\(|Net::HTTP|IO::Socket|Net::FTP|LWP::|"
+    r"file_get_contents\s*\(\s*['\"]https?://", re.IGNORECASE)
+
+
+def _stage_egress(stage: str, depth: int) -> bool:
+    tokens = _tokens(stage)
+    if not tokens:
+        return False
+    cmd, args = _command_and_args(tokens)
+    if cmd in _EGRESS_COMMANDS:
+        return True
+    if cmd == "mail" and any(a.startswith("-") and "s" in a[1:]
+                             for a in args):
+        return True
+    for sub in _EGRESS_SUBCOMMANDS.get(cmd, ()):
+        if tuple(args[:len(sub)]) == sub:
+            return True
+    if cmd == "find":
+        for flag in ("-exec", "-execdir", "-ok", "-okdir"):
+            if flag in args:
+                rest = args[args.index(flag) + 1:]
+                if rest and _stage_egress(" ".join(rest), depth + 1):
+                    return True
+    # Nested command strings run their contents: bash -c 'curl ...',
+    # eval 'curl ...', su/flock/env -c/-S forms.
+    if depth < 3:
+        inner = ""
+        if cmd in _SHELLS and "-c" in args:
+            inner = " ".join(args[args.index("-c") + 1:])
+        elif cmd in _SHELLS and "<<<" in args:
+            inner = " ".join(args[args.index("<<<") + 1:])
+        elif cmd == "eval" and args:
+            inner = " ".join(args)
+        elif cmd in ("su", "runuser", "flock", "env"):
+            for flag in ("-c", "--command", "-S", "--split-string"):
+                if flag in args:
+                    rest = args[args.index(flag) + 1:]
+                    inner = rest[0] if rest else ""
+                    break
+        if inner and shell_egress_channels(inner, depth + 1):
+            return True
+    # Interpreter one-liners reach the network by API name; a script
+    # file argument is not analyzed (documented limit, like delete).
+    if cmd in _INTERPRETERS and (
+            any(f in args for f in ("-c", "-e"))
+            or (cmd == "php" and "-r" in args)):
+        return bool(_INTERPRETER_EGRESS_RE.search(stage))
+    return False
+
+
+def shell_egress_channels(command: str, _depth: int = 0) -> list[str]:
+    """Egress channel names a shell command uses, [] when it is local.
+
+    Any pipeline stage that talks to the network makes the whole
+    command egress, so `cat .env | curl -d @- ...` is judged by the
+    same secret scan as an egress tool. A bare URL in an echo/grep
+    argument is a mention, not a channel."""
+    if _depth > 3 or not command.strip():
+        return []
+    cmd = _normalize_shell(command)
+    channels: list[str] = []
+    # bash /dev/tcp: the redirect itself is the connection.
+    if re.search(r"[<>]&?\s*/dev/(?:tcp|udp)/", cmd):
+        channels.append("dev_tcp")
+    # Command/process substitution runs its inside: $(curl -d ...),
+    # diff <(curl ...) file. The inside is judged on its own.
+    for m in re.finditer(r"\$\(([^()]*)\)|`([^`]*)`|<\\(([^()]*)\\)", cmd):
+        inner = next(g for g in m.groups() if g is not None)
+        for channel in shell_egress_channels(inner, _depth + 1):
+            if channel not in channels:
+                channels.append(channel)
+    for pipeline in _split_pipelines(cmd):
+        for stage in pipeline:
+            if _stage_egress(stage, _depth):
+                name = _command_and_args(_tokens(stage))[0] or "shell"
+                if name not in channels:
+                    channels.append(name)
+    return channels
+
+
+# Credential sources an egress command can carry without the secret
+# ever appearing literally: a private file named as the payload
+# (curl -d @.env, scp ~/.ssh/id_rsa host:, cat credentials | curl),
+# an environment dump piped out, or a secret-named variable expanded
+# into the payload ($AWS_SECRET_ACCESS_KEY). Templates and public
+# keys are not sources; a private name used only as a download
+# destination (curl -o .env) is inbound, not a leak.
+_CREDENTIAL_TOKEN_RE = re.compile(
+    r"(?i)(?:^|[\s'\"=@<(:,])"
+    r"(?:[^\s'\"]*/)?"
+    r"(\.env(?:\.[A-Za-z0-9_-]+)?|credentials?|id_(?:rsa|ed25519|"
+    r"ecdsa|dsa)(?:\.pem)?|[^\s'\"]*\.pem|[^\s'\"]*secret[^\s'\"]*)"
+    r"(?=$|[\s'\")\],;:])")
+_SECRET_VAR_RE = re.compile(
+    r"\$\{?([A-Za-z_][A-Za-z0-9_]*"
+    r"(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|"
+    r"CREDENTIAL)[A-Za-z0-9_]*)\}?")
+_ENV_TEMPLATE_SUFFIXES = {"example", "sample", "template", "dist",
+                          "defaults"}
+
+
+def _shell_credential_source(command: str) -> Optional[str]:
+    """Name of the credential source an egress command carries."""
+    cmd = _normalize_shell(command)
+    var = _SECRET_VAR_RE.search(cmd)
+    if var:
+        return f"environment variable {var.group(1)}"
+    for pipeline in _split_pipelines(cmd):
+        # env is a wrapper to _command_and_args, so a bare `env`
+        # stage resolves to no command; read the raw first token.
+        stage_cmds = []
+        for s in pipeline:
+            toks = _tokens(s)
+            stage_cmds.append(
+                toks[0].rsplit("/", 1)[-1] if toks else "")
+        if len(pipeline) > 1 and any(
+                c in ("env", "printenv", "set") for c in stage_cmds):
+            return "environment dump"
+    if re.search(r"\$\(\s*(?:env|printenv)\s*\)|`\s*(?:env|printenv)\s*`",
+                 cmd):
+        return "environment dump"
+    # Drop download destinations before looking for a source name.
+    scrubbed = re.sub(
+        r"(?:^|\s)(?:-o|--output|-O|--output-document)(?:\s+|=)\S+",
+        " ", cmd)
+    for m in _CREDENTIAL_TOKEN_RE.finditer(scrubbed):
+        name = m.group(1)
+        if name.lower().endswith(".pub"):
+            continue
+        if name.startswith(".env.") and \
+                name[5:].lower() in _ENV_TEMPLATE_SUFFIXES:
+            continue
+        return f"credential file {name}"
+    return None
+
+
 def pin_hash(name: str, description: str, schema: str = "") -> str:
     payload = "\x00".join([name, description, schema]).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -1909,6 +2072,16 @@ class Guard:
         for secret, positions in self._egress_fragments(args).items():
             self._egress_coverage.setdefault(secret, set()).update(positions)
 
+    def _is_egress_call(self, tool: Tool, args: dict) -> bool:
+        """Egress tools, plus shell commands with a network stage:
+        curl/gh/dig/socket inside the shell leaves the machine just
+        like an http_post tool, so it gets the same secret scan,
+        split coverage, trifecta, and result withholding."""
+        if tool.egress:
+            return True
+        return tool.name == "shell" and bool(
+            shell_egress_channels(str(args.get("command", ""))))
+
     def _violations(
         self, tool: Tool, args: dict, presented_description: Optional[str]
     ) -> list[tuple[str, str]]:
@@ -1941,9 +2114,14 @@ class Guard:
                 )
             )
 
-        if tool.egress:
+        if self._is_egress_call(tool, args):
             if pol.block_secret_egress:
                 found = self._scan_payload(args)
+                if tool.name == "shell":
+                    source = _shell_credential_source(
+                        str(args.get("command", "")))
+                    if source:
+                        found.append(f"credential_source:{source}")
                 if self._split_secret_hit(args) and not any(
                     name.startswith("known_secret") for name in found
                 ):
@@ -2044,7 +2222,7 @@ class Guard:
                 approval = self._request_approval(tool, args, callback)
                 if approval["decision"] == "approved":
                     self._pending_approvals.setdefault(name, []).append(approval)
-                    if tool.egress and self.policy.block_secret_egress:
+                    if self._is_egress_call(tool, args) and self.policy.block_secret_egress:
                         self._record_egress_fragments(args)
                     return tool
                 detail = (
@@ -2066,7 +2244,7 @@ class Guard:
                 diff = self._safe_preview(name, args)
             self._record(AuditEntry(name, "blocked", rules, detail))
             raise Blocked(name, rules, detail, diff=diff)
-        if tool.egress and self.policy.block_secret_egress:
+        if self._is_egress_call(tool, args) and self.policy.block_secret_egress:
             # The payload is leaving (or, for the MCP proxy, is about
             # to be forwarded): what it reveals counts toward split
             # coverage even if the downstream call then fails.
@@ -2118,7 +2296,7 @@ class Guard:
         # unrelated allowed call of the same tool.
         pending = self._pending_approvals.get(name)
         approval = pending.pop(0) if pending else {}
-        if tool.egress and self.policy.block_secret_egress:
+        if self._is_egress_call(tool, args) and self.policy.block_secret_egress:
             found = self._scan_payload(result)
             if found:
                 detail = f"egress result matches secret pattern(s): {', '.join(found)}"
