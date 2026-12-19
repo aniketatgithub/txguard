@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.55 - 2026-12-19
+
+Postgres drop-undo now restores foreign tables. They used to
+be invisible to the adapter (information_schema reports them
+as FOREIGN, not BASE TABLE), so dropping one destroyed its
+definition while rollback claimed hash-identical. The server,
+table options, and column options join the captured schema
+and a drop-undo recreates the foreign table; the rows live
+on the remote side, survive the definition drop, and read
+back the same. Rollback never writes foreign rows: a row
+inserted or deleted through the wrapper is not undone and
+reports as a hash mismatch, as does a human option change on
+a surviving foreign table, never silently reversed.
+
+- 337 tests (4 new: 3 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.54 - 2026-12-19
 
 Postgres drop-undo now restores a captured sequence's own

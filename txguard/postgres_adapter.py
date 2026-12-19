@@ -97,7 +97,20 @@ Honest limits, wider than SQLite's:
     when recreated, a shared sequence that survived the drop
     keeps whatever a human did to its membership (reported as
     a mismatch, never silently reversed), and FOR ALL
-    SEQUENCES membership rejoins on its own.
+    SEQUENCES membership rejoins on its own. Foreign tables
+    are captured too: they used to be invisible to the adapter
+    (information_schema reports them as FOREIGN, not BASE
+    TABLE), so dropping one destroyed its definition while
+    rollback claimed hash-identical. The server, table options,
+    and column options join the captured schema and a drop-undo
+    recreates the foreign table; the rows live on the remote
+    side, so dropping the definition does not delete them and
+    they read back the same. Rollback never writes foreign
+    rows: a row the agent inserted or deleted through the
+    wrapper is not undone, and because the rows are in
+    canonical() that reports as a hash mismatch instead of a
+    silent claim. A human option change on a surviving foreign
+    table is likewise a mismatch, never silently reversed.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -165,6 +178,21 @@ def _role_sql(name: Optional[str]) -> str:
     if name is None or name.lower() == "public":
         return "PUBLIC"
     return _quote_ident(name)
+
+
+def _options_sql(options: list) -> str:
+    """OPTIONS clause from captured "keyword=value" strings.
+    The strings are the catalog's own, never agent input; the
+    keyword is still shape-checked and the value quoted as a
+    literal. One that does not parse is left out, so canonical()
+    reports the mismatch instead of the restore claiming it."""
+    parts = []
+    for option in options or []:
+        keyword, sep, value = str(option).partition("=")
+        if not sep or not _IDENT.match(keyword):
+            continue
+        parts.append(f"{keyword} {_quote_literal(value)}")
+    return f" OPTIONS ({', '.join(parts)})" if parts else ""
 
 
 def _infer_type(value: Any) -> str:
@@ -293,7 +321,8 @@ class PostgresAdapter:
     def table_names(self) -> list[str]:
         rows = self._fetchall(
             "SELECT table_name FROM information_schema.tables "
-            "WHERE table_schema = %s AND table_type = 'BASE TABLE' "
+            "WHERE table_schema = %s "
+            "AND table_type IN ('BASE TABLE', 'FOREIGN') "
             "ORDER BY table_name",
             (self.schema,),
         )
@@ -868,6 +897,43 @@ class PostgresAdapter:
                 # like a policy's USING expression above.
                 statement += f" WHERE ({entry['row_filter']})"
             publication_statements.append(statement)
+        # A foreign table's definition lives in pg_foreign_table
+        # (server + table options) and pg_attribute.attfdwoptions
+        # (column options). Without capturing it, drop-undo
+        # recreated a plain local table (or nothing, while the
+        # table was invisible to table_names) and the remote
+        # data's doorway was gone while rollback claimed
+        # hash-identical.
+        foreign_rows = self._fetchall(
+            "SELECT s.srvname, ft.ftoptions "
+            "FROM pg_foreign_table ft "
+            "JOIN pg_class t ON t.oid = ft.ftrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "JOIN pg_foreign_server s ON s.oid = ft.ftserver "
+            "WHERE n.nspname = %s AND t.relname = %s",
+            (self.schema, table),
+        )
+        foreign = None
+        if foreign_rows:
+            column_option_rows = self._fetchall(
+                "SELECT a.attname, a.attfdwoptions "
+                "FROM pg_class t "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "JOIN pg_attribute a ON a.attrelid = t.oid "
+                "AND a.attnum > 0 AND NOT a.attisdropped "
+                "WHERE n.nspname = %s AND t.relname = %s "
+                "AND a.attfdwoptions IS NOT NULL "
+                "ORDER BY a.attname",
+                (self.schema, table),
+            )
+            foreign = {
+                "server": foreign_rows[0][0],
+                "options": sorted(foreign_rows[0][1] or []),
+                "column_options": {
+                    name: sorted(options or [])
+                    for name, options in column_option_rows
+                },
+            }
         security: list[str] = []
         for name, permissive, roles, cmd, qual, with_check in policy_rows:
             statement = (
@@ -984,6 +1050,7 @@ class PostgresAdapter:
                     f"ALTER TABLE {self._q(table)} "
                     f"SET ({', '.join(replayable)})"
                 )
+        grant_statements: list[str] = []
         grouped: dict[tuple, list[str]] = {}
         for column, grantee, privilege, grantable in grant_rows:
             grouped.setdefault((column, grantee, bool(grantable)), []).append(
@@ -1003,22 +1070,28 @@ class PostgresAdapter:
             )
             if grantable:
                 statement += " WITH GRANT OPTION"
-            security.append(statement)
+            grant_statements.append(statement)
         # Physical settings first among the dependents: SET
         # UNLOGGED / TABLESPACE / ACCESS METHOD rewrite the table,
         # and doing that before indexes, policies, and triggers
         # are recreated keeps the rewrite off objects that do not
         # need it. They still run after the rows, like every
         # dependent.
-        dependents = physical_statements
+        # A foreign table has no physical storage, replica
+        # identity, row security, or policies to replay (those
+        # ALTER forms are invalid on it); grants, check
+        # constraints, triggers, and comments do apply.
+        dependents = [] if foreign else physical_statements
         dependents += [r[0] for r in index_rows]
         dependents += [
             f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
             for name, definition in constraint_rows
         ]
-        dependents += replica_statements
-        dependents += security
+        if not foreign:
+            dependents += replica_statements
+            dependents += security
+        dependents += grant_statements
         dependents += [r[0] for r in trigger_rows]
         # Publication re-add last among the structural
         # dependents, still before the owner handover in
@@ -1050,18 +1123,18 @@ class PostgresAdapter:
             # restored rows, and canonical() covers them here and
             # in the captured schema, so a human retune is a hash
             # mismatch, never silently reversed.
-            if storage is not None:
+            if storage is not None and not foreign:
                 dependents.append(
                     f"ALTER TABLE {self._q(table)} ALTER COLUMN "
                     f"{_quote_ident(name)} SET STORAGE {storage}"
                 )
-            if compression is not None:
+            if compression is not None and not foreign:
                 dependents.append(
                     f"ALTER TABLE {self._q(table)} ALTER COLUMN "
                     f"{_quote_ident(name)} "
                     f"SET COMPRESSION {compression}"
                 )
-            if statistics is not None:
+            if statistics is not None and not foreign:
                 dependents.append(
                     f"ALTER TABLE {self._q(table)} ALTER COLUMN "
                     f"{_quote_ident(name)} "
@@ -1085,6 +1158,11 @@ class PostgresAdapter:
             # (or a restore that could not re-add the table) is
             # a hash mismatch, never silently reversed or claimed.
             "publications": publications,
+            # In canonical(), so a human server/option change
+            # (or a restore that could not recreate the foreign
+            # table) is a hash mismatch, never silently reversed
+            # or claimed.
+            "foreign": foreign,
             # Replayed separately from dependents: a partitioned
             # parent's partitions must reattach before its rows
             # are restored (they route), while a dropped child's
@@ -1555,7 +1633,19 @@ class PostgresAdapter:
                     f" COLLATE {_quote_ident(coll_schema)}."
                     f"{_quote_ident(coll_name)}"
                 )
-            if col.get("is_generated") and col.get("generation_expression"):
+            foreign = meta.get("foreign")
+            if foreign:
+                # Column OPTIONS precede any default / NOT NULL
+                # in CREATE FOREIGN TABLE syntax. No generated,
+                # identity, or primary-key form exists there.
+                definition += _options_sql(
+                    (foreign.get("column_options") or {}).get(
+                        col["name"], []
+                    )
+                )
+                if col["default"] is not None:
+                    definition += f' DEFAULT {col["default"]}'
+            elif col.get("is_generated") and col.get("generation_expression"):
                 definition += (
                     " GENERATED ALWAYS AS "
                     f"({col['generation_expression']}) STORED"
@@ -1570,9 +1660,19 @@ class PostgresAdapter:
             if not col["nullable"]:
                 definition += " NOT NULL"
             defs.append(definition)
-        if meta["primary_key"]:
+        foreign = meta.get("foreign")
+        if meta["primary_key"] and not foreign:
             pk = ", ".join(f'"{c}"' for c in meta["primary_key"])
             defs.append(f"PRIMARY KEY ({pk})")
+        if foreign:
+            statement = (
+                f"CREATE FOREIGN TABLE {self._q(table)} "
+                f'({", ".join(defs)}) '
+                f"SERVER {_quote_ident(foreign['server'])}"
+                f"{_options_sql(foreign.get('options', []))}"
+            )
+            self._execute(statement)
+            return
         statement = f'CREATE TABLE {self._q(table)} ({", ".join(defs)})'
         # A partitioned table recreated plain accepts the restored
         # rows but routes nothing and its partitions have nowhere
@@ -1701,6 +1801,7 @@ class PostgresAdapter:
                     ),
                     sequences,
                     captured.get("owner"),
+                    bool(captured.get("foreign")),
                 )
             )
 
@@ -1720,7 +1821,10 @@ class PostgresAdapter:
         # and reattach them before the parent's rows route.
         self._capture_partitions(meta)
         cascade_before = self._cascade_before(table)
-        self._execute(f"DROP TABLE {self._q(table)}")
+        # DROP TABLE does not drop a foreign table; the remote
+        # rows survive either way, only the definition goes.
+        kind = "FOREIGN TABLE" if meta.get("foreign") else "TABLE"
+        self._execute(f"DROP {kind} {self._q(table)}")
         self._conn.commit()
         self._cascade_after(table, cascade_before)
         return n
@@ -1738,14 +1842,17 @@ class PostgresAdapter:
         partition_queue: list = []
         sequences: list[dict] = []
         owner: Optional[str] = None
+        is_foreign = False
         meta = self._columns_meta(table)
         if meta is not None:
             sequences = meta.get("sequences", [])
+            is_foreign = bool(meta.get("foreign"))
         if meta is None:
             captured = self._dropped_schemas.pop(table, None)
             if captured is not None:
                 sequences = captured.get("sequences", [])
                 owner = captured.get("owner")
+                is_foreign = bool(captured.get("foreign"))
                 gone = self._recreate_sequences(sequences)
                 sequence_publication_statements = (
                     self._sequence_publication_statements(
@@ -1773,7 +1880,14 @@ class PostgresAdapter:
                 self._execute(f'CREATE TABLE {self._q(table)} ("id" BIGINT)')
             meta = self._columns_meta(table)
         columns = [c["name"] for c in meta["columns"]] if meta else []
-        current = self.get_table(table) or []
+        # Foreign rows live on the remote side: rollback never
+        # writes them. A dropped definition recreated above
+        # reads the same rows back; a row the agent inserted or
+        # deleted through the wrapper stays that way and
+        # canonical() reports the mismatch.
+        current = [] if is_foreign else (self.get_table(table) or [])
+        if is_foreign:
+            rows = []
         # Multiset diff: identical duplicate rows are handled by count.
         excess = list(current)
         missing: list[dict] = []
@@ -1817,15 +1931,20 @@ class PostgresAdapter:
         # the dependents, before the owner handover below.
         for statement in sequence_publication_statements:
             self._try_execute(statement)
-        for child, child_dependents, child_sequences, child_owner in (
-            partition_queue
-        ):
+        for (
+            child,
+            child_dependents,
+            child_sequences,
+            child_owner,
+            child_foreign,
+        ) in partition_queue:
             for statement in child_dependents:
                 self._try_execute(statement)
             self._advance_sequences(child_sequences, rows)
             if child_owner:
+                kind = "FOREIGN TABLE" if child_foreign else "TABLE"
                 self._try_execute(
-                    f"ALTER TABLE {self._q(child)} "
+                    f"ALTER {kind} {self._q(child)} "
                     f"OWNER TO {_quote_ident(child_owner)}"
                 )
         self._advance_sequences(sequences, rows)
@@ -1837,8 +1956,9 @@ class PostgresAdapter:
             # Best-effort under a savepoint like the dependents:
             # without membership in the owner role the handover
             # fails and canonical() reports the owner mismatch.
+            kind = "FOREIGN TABLE" if is_foreign else "TABLE"
             self._try_execute(
-                f"ALTER TABLE {self._q(table)} "
+                f"ALTER {kind} {self._q(table)} "
                 f"OWNER TO {_quote_ident(owner)}"
             )
         # Commit the parent restore before undoing cascades: a child

@@ -419,6 +419,179 @@ def _parse_inheritance(conn, sql):
     return False
 
 
+def _split_top_level(text):
+    parts, depth, quote, current = [], 0, False, ""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            current += ch
+            if ch == "'":
+                if text[i + 1 : i + 2] == "'":
+                    current += "'"
+                    i += 1
+                else:
+                    quote = False
+        elif ch == "'":
+            quote = True
+            current += ch
+        elif ch == "(":
+            depth += 1
+            current += ch
+        elif ch == ")":
+            depth -= 1
+            current += ch
+        elif ch == "," and depth == 0:
+            parts.append(current.strip())
+            current = ""
+        else:
+            current += ch
+        i += 1
+    if current.strip():
+        parts.append(current.strip())
+    return parts
+
+
+def _parse_options_clause(text):
+    """keyword 'value' pairs -> ["keyword=value", ...]."""
+    options = []
+    for part in _split_top_level(text):
+        m = re.match(
+            r"([A-Za-z_][A-Za-z0-9_]*)\s+'((?:[^']|'')*)'$", part
+        )
+        if m:
+            options.append(
+                f"{m.group(1)}={m.group(2).replace(chr(39) * 2, chr(39))}"
+            )
+    return options
+
+
+def _parse_foreign(conn, sql):
+    """Intercept CREATE / DROP / ALTER FOREIGN TABLE, which sqlite
+    cannot run. The backing sqlite table stands in for the remote
+    rows: dropping the definition renames it aside (remote data
+    survives), recreating renames it back. Server and options
+    live in Python state the catalog queries answer from."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'CREATE FOREIGN TABLE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? \((.+)\) '
+        r'SERVER "?([A-Za-z_][A-Za-z0-9_]*)"?'
+        r"(?: OPTIONS \((.+)\))?$",
+        text,
+    )
+    if m:
+        table, defs, server, options = m.groups()
+        column_options = {}
+        clean_defs = []
+        for definition in _split_top_level(defs):
+            col_m = re.match(
+                r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+(.+)$', definition
+            )
+            opt_m = re.search(r" OPTIONS \((.+)\)(?= |$)", definition)
+            if col_m and opt_m:
+                # Options clause may sit before DEFAULT / NOT
+                # NULL; the greedy match can overrun into them,
+                # so trim at the closing paren balance.
+                clause = opt_m.group(1)
+                depth = 1
+                for i, ch in enumerate(clause):
+                    depth += (ch == "(") - (ch == ")")
+                    if depth == 0:
+                        clause = clause[:i]
+                        break
+                column_options[col_m.group(1)] = _parse_options_clause(
+                    clause
+                )
+                definition = re.sub(
+                    r" OPTIONS \(.+\)(?= (?:DEFAULT|NOT NULL)|$)",
+                    "",
+                    definition,
+                )
+            clean_defs.append(definition)
+        conn._foreign[table] = {
+            "server": server,
+            "options": _parse_options_clause(options or ""),
+            "column_options": column_options,
+        }
+        existing = conn._sqlite.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name IN (?, ?)",
+            (table, f"__remote_{table}"),
+        ).fetchall()
+        names = {r[0] for r in existing}
+        if f"__remote_{table}" in names:
+            conn._sqlite.execute(
+                f'ALTER TABLE "__remote_{table}" RENAME TO "{table}"'
+            )
+        elif table not in names:
+            translated = ", ".join(clean_defs)
+            translated = translated.replace("BIGINT", "INTEGER")
+            translated = translated.replace("DOUBLE PRECISION", "REAL")
+            translated = translated.replace("BOOLEAN", "INTEGER")
+            conn._sqlite.execute(
+                f'CREATE TABLE "{table}" ({translated})'
+            )
+        return True
+    m = re.match(
+        r'DROP FOREIGN TABLE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        table = m.group(1)
+        conn._foreign.pop(table, None)
+        conn._security.pop(table, None)
+        conn._comments.pop(table, None)
+        conn._table_settings.pop(table, None)
+        conn._inheritance.pop(table, None)
+        conn._publications.pop(table, None)
+        conn._sqlite.execute(
+            f'ALTER TABLE "{table}" RENAME TO "__remote_{table}"'
+        )
+        return True
+    m = re.match(
+        r'ALTER FOREIGN TABLE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? OPTIONS \((.+)\)$',
+        text,
+    )
+    if m:
+        table, clause = m.groups()
+        state = conn._foreign.setdefault(
+            table, {"server": "", "options": [], "column_options": {}}
+        )
+        for part in _split_top_level(clause):
+            set_m = re.match(
+                r"(?:SET|ADD) ([A-Za-z_][A-Za-z0-9_]*) "
+                r"'((?:[^']|'')*)'$",
+                part,
+            )
+            drop_m = re.match(r"DROP ([A-Za-z_][A-Za-z0-9_]*)$", part)
+            if set_m:
+                key = set_m.group(1)
+                state["options"] = [
+                    o for o in state["options"]
+                    if not o.startswith(key + "=")
+                ] + [f"{key}={set_m.group(2)}"]
+            elif drop_m:
+                key = drop_m.group(1)
+                state["options"] = [
+                    o for o in state["options"]
+                    if not o.startswith(key + "=")
+                ]
+        return True
+    m = re.match(
+        r'ALTER FOREIGN TABLE (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? OWNER TO '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        _security_state(conn, m.group(1))["owner"] = m.group(2)
+        return True
+    return False
+
+
 def _publication_entry(name, kind, row_filter=None, columns=None):
     return {
         "publication": name,
@@ -673,9 +846,25 @@ class _ShimCursor:
         if "information_schema.tables" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
-                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                "AND name NOT LIKE 'sqlite_%' "
+                "AND name NOT LIKE '__remote_%' ORDER BY name"
             )
             self._rows = self._cur.fetchall()
+        elif "pg_foreign_table" in sql:
+            state = self._conn._foreign.get(params[1])
+            self._rows = (
+                [(state["server"], list(state["options"]))]
+                if state
+                else []
+            )
+        elif "attfdwoptions" in sql:
+            state = self._conn._foreign.get(params[1], {})
+            self._rows = [
+                (col, list(options))
+                for col, options in sorted(
+                    state.get("column_options", {}).items()
+                )
+            ]
         elif "information_schema.columns" in sql:
             table = params[1]
             # table_xinfo, not table_info: generated columns are
@@ -936,6 +1125,7 @@ class _ShimCursor:
             or _parse_column_settings(self._conn, sql)
             or _parse_table_settings(self._conn, sql)
             or _parse_inheritance(self._conn, sql)
+            or _parse_foreign(self._conn, sql)
         ):
             self._rows = []
         else:
@@ -1077,6 +1267,7 @@ class _ShimConnection:
         self._publications = {}
         self._implicit_publications = []
         self._sequence_publications = {}
+        self._foreign = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -2010,6 +2201,85 @@ class PostgresAdapterShimTests(unittest.TestCase):
         report = tx.rollback()
         self.assertFalse(report.hash_match)
 
+    def _seed_foreign(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE FOREIGN TABLE ext ("
+            "id BIGINT OPTIONS (column_name 'ext_id'), name TEXT) "
+            "SERVER remote_srv "
+            "OPTIONS (filename '/tmp/ext.csv', format 'csv')"
+        )
+        cur.execute("INSERT INTO ext VALUES (1, 'ada')")
+        cur.execute("INSERT INTO ext VALUES (2, 'grace')")
+        self.conn.commit()
+        return cur
+
+    def test_drop_rollback_recreates_foreign_table(self):
+        # A foreign table used to be invisible to the adapter
+        # (information_schema reports FOREIGN, not BASE TABLE),
+        # so dropping one destroyed its definition while
+        # rollback claimed hash-identical. Server, table
+        # options, and column options are captured now; the
+        # remote rows survive the definition drop and read
+        # back the same after recreation.
+        self._seed_foreign()
+        self.assertIn("ext", self.db.table_names())
+        before = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="ext")
+        self.assertNotIn("ext", self.db.table_names())
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.canonical(), before)
+        self.assertEqual(
+            self.db.get_table("ext"),
+            [
+                {"id": 1, "name": "ada"},
+                {"id": 2, "name": "grace"},
+            ],
+        )
+
+    def test_human_foreign_option_change_is_hash_mismatch(self):
+        # A human retargeting a surviving foreign table at a
+        # different file changed no local rows; canonical()
+        # must see it, and rollback must not silently reverse
+        # it.
+        cur = self._seed_foreign()
+        before = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "tmp", "score": 0.0},
+            )
+        cur.execute(
+            "ALTER FOREIGN TABLE ext "
+            "OPTIONS (SET filename '/tmp/other.csv')"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertNotEqual(self.db.canonical(), before)
+        self.assertIn(
+            "filename=/tmp/other.csv",
+            self.conn._foreign["ext"]["options"],
+        )
+
+    def test_foreign_row_delete_is_not_silently_claimed(self):
+        # Rollback never writes foreign rows (they live on the
+        # remote side), so a row deleted through the wrapper
+        # stays deleted and reports as a hash mismatch instead
+        # of a silent exact-restore claim.
+        self._seed_foreign()
+        before = self.db.canonical()
+        rows = self.db.get_table("ext")
+        self.db.delete_rows("ext", where_key="id", where_value=1)
+        self.db.set_table("ext", rows)
+        self.assertEqual(
+            self.db.get_table("ext"), [{"id": 2, "name": "grace"}]
+        )
+        self.assertNotEqual(self.db.canonical(), before)
+
     def _seed_partition(self):
         cur = self.conn.cursor()
         cur.execute(
@@ -2137,6 +2407,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.raw = psycopg.connect(os.environ["TXGUARD_TEST_PG_DSN"])
         with self.raw.cursor() as cur:
             cur.execute(
+                "DROP FOREIGN TABLE IF EXISTS ext; "
+                "DROP SERVER IF EXISTS txguard_fs CASCADE; "
                 "DROP TABLE IF EXISTS users, notes, scratch, orders, "
                 "profiles, audit, items, priced, events, events_a, "
                 "legacy, legacy_child CASCADE"
@@ -2158,6 +2430,8 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.db.close()
         with self.raw.cursor() as cur:
             cur.execute(
+                "DROP FOREIGN TABLE IF EXISTS ext; "
+                "DROP SERVER IF EXISTS txguard_fs CASCADE; "
                 "DROP TABLE IF EXISTS users, notes, scratch, orders, "
                 "profiles, audit, items, priced, events, events_a, "
                 "legacy, legacy_child CASCADE"
@@ -2742,6 +3016,42 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 [r[0] for r in cur.fetchall()], ["scratch_id_seq"]
             )
         self.raw.commit()
+
+    def test_drop_rollback_recreates_foreign_table(self):
+        # file_fdw over a program: the definition (server +
+        # options) is captured, drop-undo recreates it, and
+        # the rows read back from the remote side unchanged.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE EXTENSION IF NOT EXISTS file_fdw")
+            cur.execute(
+                "CREATE SERVER txguard_fs "
+                "FOREIGN DATA WRAPPER file_fdw"
+            )
+            cur.execute(
+                "CREATE FOREIGN TABLE ext (id BIGINT, name TEXT) "
+                "SERVER txguard_fs OPTIONS ("
+                "program 'printf \"1,ada\\n2,grace\\n\"', "
+                "format 'csv')"
+            )
+        self.raw.commit()
+        self.assertEqual(
+            self.db.get_table("ext"),
+            [
+                {"id": 1, "name": "ada"},
+                {"id": 2, "name": "grace"},
+            ],
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="ext")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("ext"),
+            [
+                {"id": 1, "name": "ada"},
+                {"id": 2, "name": "grace"},
+            ],
+        )
 
 
 if __name__ == "__main__":
