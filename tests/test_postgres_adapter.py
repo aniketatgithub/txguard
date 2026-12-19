@@ -46,6 +46,29 @@ _PG_BUILTIN_TYPES = {
 }
 
 
+def _alter_targets(conn, table, only):
+    """Tables an ALTER TABLE action lands on: just the named table
+    with ONLY, else the table and all its descendants (partitions
+    and inheritance children), which is Postgres' default for the
+    actions modeled here. OWNER and TABLESPACE never recurse and
+    do not come through here."""
+    targets = [table]
+    if only:
+        return targets
+    queue = [table]
+    while queue:
+        current = queue.pop()
+        for child, state in conn._inheritance.items():
+            if child in targets:
+                continue
+            if any(
+                p["name"] == current for p in state.get("parents", [])
+            ):
+                targets.append(child)
+                queue.append(child)
+    return targets
+
+
 def _security_state(conn, table):
     return conn._security.setdefault(
         table,
@@ -119,21 +142,7 @@ def _parse_security(conn, sql):
         # inheritance children) unless ONLY is spelled out; row
         # security is not one of the non-recursing actions.
         only, table, action = m.groups()
-        targets = [table]
-        if not only:
-            queue = [table]
-            while queue:
-                current = queue.pop()
-                for child, state in conn._inheritance.items():
-                    if child in targets:
-                        continue
-                    if any(
-                        p["name"] == current
-                        for p in state.get("parents", [])
-                    ):
-                        targets.append(child)
-                        queue.append(child)
-        for target in targets:
+        for target in _alter_targets(conn, table, only):
             state = _security_state(conn, target)
             if action == "ENABLE":
                 state["enabled"] = True
@@ -356,28 +365,34 @@ def _parse_column_settings(conn, sql):
     handled."""
     text = " ".join(sql.split())
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r'ALTER COLUMN "?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"SET (STORAGE|COMPRESSION|STATISTICS) (\S+)$",
         text,
     )
     if not m:
         return False
-    table, column, kind, value = m.groups()
-    state = _column_settings_state(conn, table, column)
-    if kind == "STORAGE":
-        state["storage"] = {
-            "PLAIN": "p",
-            "MAIN": "m",
-            "EXTERNAL": "e",
-            "EXTENDED": "x",
-        }[value]
-    elif kind == "COMPRESSION":
-        state["compression"] = {"pglz": "p", "lz4": "l"}.get(value)
-    else:
-        state["statistics"] = (
-            None if value.upper() == "DEFAULT" else int(value)
-        )
+    # Column storage / statistics propagate to partitions and
+    # inheritance children unless ONLY is spelled out.
+    only, table, column, kind, value = m.groups()
+    for target in _alter_targets(conn, table, only):
+        state = _column_settings_state(conn, target, column)
+        if kind == "STORAGE":
+            state["storage"] = {
+                "PLAIN": "p",
+                "MAIN": "m",
+                "EXTERNAL": "e",
+                "EXTENDED": "x",
+            }[value]
+        elif kind == "COMPRESSION":
+            state["compression"] = {"pglz": "p", "lz4": "l"}.get(
+                value
+            )
+        else:
+            state["statistics"] = (
+                None if value.upper() == "DEFAULT" else int(value)
+            )
     return True
 
 
@@ -399,94 +414,118 @@ def _parse_table_settings(conn, sql):
     """Intercept ALTER TABLE physical settings (persistence,
     tablespace, access method, storage parameters), which sqlite
     cannot run, keeping them in Python state the catalog query
-    answers from. Returns True when handled."""
+    answers from. Returns True when handled. Without ONLY these
+    actions recurse to descendant tables, except TABLESPACE,
+    which never does."""
     text = " ".join(sql.split())
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"SET (UNLOGGED|LOGGED)$",
         text,
     )
     if m:
-        _table_settings_state(conn, m.group(1))["persistence"] = (
-            "u" if m.group(2) == "UNLOGGED" else "p"
-        )
+        only, table, persistence = m.groups()
+        for target in _alter_targets(conn, table, only):
+            _table_settings_state(conn, target)["persistence"] = (
+                "u" if persistence == "UNLOGGED" else "p"
+            )
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r'SET TABLESPACE "?([A-Za-z_][A-Za-z0-9_]*)"?$',
         text,
     )
     if m:
-        _table_settings_state(conn, m.group(1))["tablespace"] = m.group(2)
+        # TABLESPACE never recurses, ONLY or not.
+        _table_settings_state(conn, m.group(2))["tablespace"] = (
+            m.group(3)
+        )
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r'SET ACCESS METHOD "?([A-Za-z_][A-Za-z0-9_]*)"?$',
         text,
     )
     if m:
-        state = _table_settings_state(conn, m.group(1))
-        state["access_method"] = m.group(2)
+        only, table, method = m.groups()
+        for target in _alter_targets(conn, table, only):
+            _table_settings_state(conn, target)["access_method"] = (
+                method
+            )
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"SET \((.+)\)$",
         text,
     )
     if m:
-        state = _table_settings_state(conn, m.group(1))
-        options = dict(
-            option.split("=", 1)
-            for option in state["reloptions"]
-            if "=" in option
-        )
-        for item in m.group(2).split(","):
-            key, _, value = item.strip().partition("=")
-            options[key] = value
-        state["reloptions"] = sorted(
-            f"{key}={value}" for key, value in options.items()
-        )
+        only, table, body = m.groups()
+        for target in _alter_targets(conn, table, only):
+            state = _table_settings_state(conn, target)
+            options = dict(
+                option.split("=", 1)
+                for option in state["reloptions"]
+                if "=" in option
+            )
+            for item in body.split(","):
+                key, _, value = item.strip().partition("=")
+                options[key] = value
+            state["reloptions"] = sorted(
+                f"{key}={value}" for key, value in options.items()
+            )
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"REPLICA IDENTITY (DEFAULT|FULL|NOTHING)$",
         text,
     )
     if m:
-        state = _table_settings_state(conn, m.group(1))
-        state["replica_identity"] = {
-            "DEFAULT": "d",
-            "FULL": "f",
-            "NOTHING": "n",
-        }[m.group(2)]
-        state["replica_index"] = None
+        only, table, identity = m.groups()
+        for target in _alter_targets(conn, table, only):
+            state = _table_settings_state(conn, target)
+            state["replica_identity"] = {
+                "DEFAULT": "d",
+                "FULL": "f",
+                "NOTHING": "n",
+            }[identity]
+            state["replica_index"] = None
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r'REPLICA IDENTITY USING INDEX "?([A-Za-z_][A-Za-z0-9_]*)"?$',
         text,
     )
     if m:
-        state = _table_settings_state(conn, m.group(1))
-        state["replica_identity"] = "i"
-        state["replica_index"] = m.group(2)
+        only, table, index = m.groups()
+        for target in _alter_targets(conn, table, only):
+            state = _table_settings_state(conn, target)
+            state["replica_identity"] = "i"
+            state["replica_index"] = index
         return True
     m = re.match(
-        r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r'ALTER TABLE (ONLY )?(?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
         r"RESET \((.+)\)$",
         text,
     )
     if m:
-        state = _table_settings_state(conn, m.group(1))
-        gone = {item.strip() for item in m.group(2).split(",")}
-        state["reloptions"] = [
-            option
-            for option in state["reloptions"]
-            if option.split("=", 1)[0] not in gone
-        ]
+        only, table, body = m.groups()
+        gone = {item.strip() for item in body.split(",")}
+        for target in _alter_targets(conn, table, only):
+            state = _table_settings_state(conn, target)
+            state["reloptions"] = [
+                option
+                for option in state["reloptions"]
+                if option.split("=", 1)[0] not in gone
+            ]
         return True
     return False
-
 
 def _inheritance_state(conn, table):
     return conn._inheritance.setdefault(
@@ -2856,6 +2895,92 @@ class PostgresAdapterShimTests(unittest.TestCase):
             self.assertTrue(state["enabled"], table)
             self.assertTrue(state["forced"], table)
 
+    def test_drop_rollback_parent_only_table_settings(self):
+        # Physical and column settings tuned on the parent alone
+        # (ALTER TABLE ONLY): unlogged, access method, storage
+        # parameters, replica identity, column storage /
+        # compression / statistics. Without ONLY those actions
+        # recurse to descendant tables, so replaying the parent's
+        # settings plain flipped the reattached partition to the
+        # parent's tuning and rollback reported a mismatch it
+        # could have restored exactly.
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        for statement in (
+            "ALTER TABLE ONLY events SET UNLOGGED",
+            "ALTER TABLE ONLY events SET ACCESS METHOD heap2",
+            "ALTER TABLE ONLY events SET (fillfactor=70)",
+            "ALTER TABLE ONLY events REPLICA IDENTITY FULL",
+            "ALTER TABLE ONLY events ALTER COLUMN body "
+            "SET STORAGE EXTERNAL",
+            "ALTER TABLE ONLY events ALTER COLUMN body "
+            "SET COMPRESSION lz4",
+            "ALTER TABLE ONLY events ALTER COLUMN body "
+            "SET STATISTICS 500",
+        ):
+            cur.execute(statement)
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        parent = _table_settings_state(self.conn, "events")
+        child = _table_settings_state(self.conn, "events_a")
+        self.assertEqual(parent["persistence"], "u")
+        self.assertEqual(parent["access_method"], "heap2")
+        self.assertEqual(parent["reloptions"], ["fillfactor=70"])
+        self.assertEqual(parent["replica_identity"], "f")
+        self.assertEqual(child["persistence"], "p")
+        self.assertEqual(child["access_method"], "heap")
+        self.assertEqual(child["reloptions"], [])
+        self.assertEqual(child["replica_identity"], "d")
+        parent_col = _column_settings_state(self.conn, "events", "body")
+        child_col = _column_settings_state(
+            self.conn, "events_a", "body"
+        )
+        self.assertEqual(parent_col["storage"], "e")
+        self.assertEqual(parent_col["compression"], "l")
+        self.assertEqual(parent_col["statistics"], 500)
+        self.assertEqual(child_col["storage"], None)
+        self.assertEqual(child_col["compression"], None)
+        self.assertEqual(child_col["statistics"], None)
+
+    def test_drop_rollback_recursive_table_settings(self):
+        # The common shape: plain ALTER TABLE on the parent
+        # recursed, so parent and partition share the tuning.
+        # Replaying each table's settings with ONLY still
+        # restores both, because the partition's own settings
+        # are captured and replayed with its dependents.
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        for statement in (
+            "ALTER TABLE events SET UNLOGGED",
+            "ALTER TABLE events SET (fillfactor=70)",
+            "ALTER TABLE events REPLICA IDENTITY FULL",
+            "ALTER TABLE events ALTER COLUMN body "
+            "SET STORAGE EXTERNAL",
+            "ALTER TABLE events ALTER COLUMN body "
+            "SET STATISTICS 500",
+        ):
+            cur.execute(statement)
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        for table in ("events", "events_a"):
+            state = _table_settings_state(self.conn, table)
+            self.assertEqual(state["persistence"], "u", table)
+            self.assertEqual(
+                state["reloptions"], ["fillfactor=70"], table
+            )
+            self.assertEqual(state["replica_identity"], "f", table)
+            column = _column_settings_state(self.conn, table, "body")
+            self.assertEqual(column["storage"], "e", table)
+            self.assertEqual(column["statistics"], 500, table)
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -3609,6 +3734,64 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 [
                     ("events", "events_read"),
                     ("events_a", "events_read"),
+                ],
+            )
+        self.raw.commit()
+
+    def test_drop_rollback_parent_only_table_settings(self):
+        # Column storage / statistics tuned on the partitioned
+        # parent alone (ALTER TABLE ONLY; without ONLY they
+        # propagate to partitions), replica identity FULL on
+        # the parent, partition left at defaults. Replaying
+        # the parent's settings without ONLY flipped the
+        # reattached partition to the parent's tuning, so
+        # rollback reported a mismatch it could have restored
+        # exactly.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+                "body TEXT) PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 'keep me')")
+            cur.execute(
+                "ALTER TABLE ONLY events ALTER COLUMN body "
+                "SET STORAGE EXTERNAL"
+            )
+            cur.execute(
+                "ALTER TABLE ONLY events ALTER COLUMN body "
+                "SET STATISTICS 500"
+            )
+            cur.execute(
+                "ALTER TABLE events REPLICA IDENTITY FULL"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.db.get_table("events"),
+            [{"id": 1, "body": "keep me"}],
+        )
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT c.relname, a.attstorage, "
+                "a.attstattarget, c.relreplident "
+                "FROM pg_class c "
+                "JOIN pg_attribute a ON a.attrelid = c.oid "
+                "AND a.attname = 'body' "
+                "WHERE c.relname IN ('events', 'events_a') "
+                "ORDER BY c.relname"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [
+                    ("events", "e", 500, "f"),
+                    ("events_a", "x", -1, "d"),
                 ],
             )
         self.raw.commit()

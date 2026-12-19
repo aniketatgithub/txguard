@@ -401,7 +401,13 @@ hashes, and the before-image blobs undo needs.
   row security (enabled / forced
   and every policy; the flags replay with ONLY so a partitioned
   parent enabled on the parent alone does not flip its partitions,
-  whose own flags replay separately), and table and column grants
+  whose own flags replay separately; the same ONLY spelling
+  covers every other replayed setting that can recurse to
+  descendant tables: unlogged, access method, storage
+  parameters, replica identity, and column storage /
+  compression / statistics, so a parent tuned on its own does
+  not flip its partitions or inheritance children either), and
+  table and column grants
   are recreated after its rows (so a trigger does not fire on the
   restore itself and a forced policy cannot filter it). A dependent that cannot
   be recreated (concurrent rows now violate a unique index, a

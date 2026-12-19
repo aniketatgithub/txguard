@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.61 - 2026-12-19
+
+Every replayed Postgres ALTER that can recurse to descendant
+tables now spells ONLY, not just the row-security flags from
+0.21.60. Without it, SET UNLOGGED, SET ACCESS METHOD, SET
+(storage parameters), REPLICA IDENTITY, and ALTER COLUMN
+storage / compression / statistics alter partitions and
+inheritance children too, so restoring a parent tuned on its
+own (ALTER TABLE ONLY) flipped its reattached descendants to
+the parent's settings: a partition deliberately left logged
+with default column storage came back unlogged with the
+parent's, and rollback reported a hash mismatch it could have
+restored exactly. Each descendant's own settings are captured
+and replayed with its dependents, so the recursive shape
+(parent and descendants sharing the tuning) still restores
+exactly, and a human retune on a surviving table remains a
+hash mismatch, never silently reversed. Tablespace and owner
+never recurse and keep the plain form.
+
+- 352 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.60 - 2026-12-19
 
 Postgres row-security flags now replay with ONLY. Without it,

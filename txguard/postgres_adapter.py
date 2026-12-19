@@ -79,7 +79,15 @@ Honest limits, wider than SQLite's:
     autovacuum tuning) are captured and replayed first among the
     dependents, before indexes and triggers are recreated; a
     temporary table cannot be recreated that way and reports a
-    hash mismatch instead. Inheritance and partitioning are
+    hash mismatch instead. Every replayed ALTER that can recurse
+    to descendant tables (unlogged, access method, storage
+    parameters, replica identity, and column storage /
+    compression / statistics, like the row-security flags) is
+    spelled with ONLY, so restoring a parent tuned on its own
+    does not flip its reattached partitions or inheritance
+    children to the parent's settings; each descendant's own
+    settings replay with its dependents. Tablespace and owner
+    never recurse and keep the plain form. Inheritance and partitioning are
     captured too: a dropped partition or inheritance child is
     reattached to its parent (bound included), a dropped
     partitioned table is recreated with its partition key and
@@ -1136,25 +1144,39 @@ class PostgresAdapter:
             # named index (which may be constraint-backed) has to
             # exist again first. An 'i' with no index name cannot
             # replay and canonical() reports the mismatch.
+            # ONLY on every replay below that can recurse, for
+            # the same reason as the row-security flags above:
+            # without it, SET UNLOGGED, SET ACCESS METHOD, SET
+            # (storage parameters), REPLICA IDENTITY, and ALTER
+            # COLUMN storage / compression / statistics alter
+            # descendant tables too, so restoring a parent tuned
+            # on its own (ALTER TABLE ONLY) flipped its
+            # reattached partitions / inheritance children to
+            # the parent's settings. Each descendant's own
+            # settings are captured and replayed with its
+            # dependents, so nothing needs the recursion.
+            # TABLESPACE and OWNER never recurse, so they keep
+            # the plain form.
             if replica_identity == "f":
                 replica_statements.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     "REPLICA IDENTITY FULL"
                 )
             elif replica_identity == "n":
                 replica_statements.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     "REPLICA IDENTITY NOTHING"
                 )
             elif replica_identity == "i" and replica_index:
                 replica_statements.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     "REPLICA IDENTITY USING INDEX "
                     f"{_quote_ident(replica_index)}"
                 )
             if persistence == "u":
                 physical_statements.append(
-                    f"ALTER TABLE {self._q(table)} SET UNLOGGED"
+                    f"ALTER TABLE ONLY {self._q(table)} "
+                    "SET UNLOGGED"
                 )
             if tablespace:
                 physical_statements.append(
@@ -1163,7 +1185,7 @@ class PostgresAdapter:
                 )
             if access_method and access_method != "heap":
                 physical_statements.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     f"SET ACCESS METHOD {_quote_ident(access_method)}"
                 )
             replayable = [
@@ -1176,7 +1198,7 @@ class PostgresAdapter:
             ]
             if replayable:
                 physical_statements.append(
-                    f"ALTER TABLE {self._q(table)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
                     f"SET ({', '.join(replayable)})"
                 )
         grant_statements: list[str] = []
@@ -1256,19 +1278,20 @@ class PostgresAdapter:
             # mismatch, never silently reversed.
             if storage is not None and not foreign:
                 dependents.append(
-                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
-                    f"{_quote_ident(name)} SET STORAGE {storage}"
+                    f"ALTER TABLE ONLY {self._q(table)} "
+                    f"ALTER COLUMN {_quote_ident(name)} "
+                    f"SET STORAGE {storage}"
                 )
             if compression is not None and not foreign:
                 dependents.append(
-                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
-                    f"{_quote_ident(name)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
+                    f"ALTER COLUMN {_quote_ident(name)} "
                     f"SET COMPRESSION {compression}"
                 )
             if statistics is not None and not foreign:
                 dependents.append(
-                    f"ALTER TABLE {self._q(table)} ALTER COLUMN "
-                    f"{_quote_ident(name)} "
+                    f"ALTER TABLE ONLY {self._q(table)} "
+                    f"ALTER COLUMN {_quote_ident(name)} "
                     f"SET STATISTICS {int(statistics)}"
                 )
             if column_comment is not None:
