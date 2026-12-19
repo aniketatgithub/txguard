@@ -141,6 +141,21 @@ Honest limits, wider than SQLite's:
     Non-origin states replay as ALTER TABLE ONLY ... TRIGGER /
     RULE right after the definition (without ONLY, the trigger
     form propagates to cloned partition triggers).
+    Partitioned-index attachment is captured too:
+    pg_get_indexdef spells a partitioned index ON ONLY and says
+    nothing about which partition indexes are attached to it
+    (that lives in pg_inherits), so a drop-undo recreated the
+    parent index invalid and each partition index standalone,
+    unattached, while rollback claimed hash-identical: a unique
+    partitioned index silently stopped enforcing uniqueness
+    across partitions. Captured attachments replay as ALTER
+    INDEX ... ATTACH PARTITION after every dependent index
+    exists (parent and partitions), before the owner handover,
+    and canonical() covers them, so a human detach on a
+    surviving table is a hash mismatch, never silently
+    reversed. Constraint-backed indexes need none of this:
+    re-adding the constraint on the parent recreates its
+    partition indexes attached.
     Extended statistics objects (pg_statistic_ext) are captured
     too: they die with the table on DROP, so a drop-undo that
     lost one silently degraded every later plan the planner
@@ -510,11 +525,21 @@ class PostgresAdapter:
         # an exact restore. Triggers last: recreated after the rows,
         # they do not fire on the restore itself.
         index_rows = self._fetchall(
-            "SELECT pg_get_indexdef(idx.indexrelid) "
+            "SELECT ix.relname, pg_get_indexdef(idx.indexrelid), "
+            "pn.nspname, pix.relname "
             "FROM pg_index idx "
             "JOIN pg_class t ON t.oid = idx.indrelid "
             "JOIN pg_class ix ON ix.oid = idx.indexrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            # A partition index attached to a partitioned index
+            # records the parent only in pg_inherits; the
+            # deparsed definition alone recreates it standalone
+            # and leaves the parent index invalid.
+            "LEFT JOIN pg_inherits inh "
+            "ON inh.inhrelid = idx.indexrelid "
+            "LEFT JOIN pg_class pix ON pix.oid = inh.inhparent "
+            "LEFT JOIN pg_namespace pn "
+            "ON pn.oid = pix.relnamespace "
             "WHERE n.nspname = %s AND t.relname = %s "
             "AND NOT idx.indisprimary "
             "AND NOT EXISTS (SELECT 1 FROM pg_constraint c "
@@ -522,6 +547,15 @@ class PostgresAdapter:
             "ORDER BY ix.relname",
             (self.schema, table),
         )
+        index_attach_statements = [
+            f"ALTER INDEX {_quote_ident(parent_schema)}."
+            f"{_quote_ident(parent_index)} ATTACH PARTITION "
+            f"{_quote_ident(self.schema)}.{_quote_ident(name)}"
+            for name, _definition, parent_schema, parent_index in (
+                index_rows
+            )
+            if parent_index is not None
+        ]
         constraint_rows = self._fetchall(
             "SELECT c.conname, pg_get_constraintdef(c.oid) "
             "FROM pg_constraint c "
@@ -1285,7 +1319,7 @@ class PostgresAdapter:
         # ALTER forms are invalid on it); grants, check
         # constraints, triggers, and comments do apply.
         dependents = [] if foreign else physical_statements
-        dependents += [r[0] for r in index_rows]
+        dependents += [r[1] for r in index_rows]
         dependents += [
             f"ALTER TABLE {self._q(table)} ADD CONSTRAINT "
             f'"{name.replace(chr(34), chr(34) * 2)}" {definition}'
@@ -1384,6 +1418,12 @@ class PostgresAdapter:
             # own reattach runs after its rows and before its
             # indexes. See set_table.
             "inheritance_statements": inheritance_statements,
+            # In canonical(), so a human index detach (or a
+            # restore that could not reattach) is a hash
+            # mismatch. Replayed separately from dependents:
+            # every partition index must exist before any of
+            # them can attach to the parent index. See set_table.
+            "index_attach_statements": index_attach_statements,
             "dependents": dependents,
             "columns": [
                 {
@@ -2092,6 +2132,7 @@ class PostgresAdapter:
                     sequences,
                     captured.get("owner"),
                     bool(captured.get("foreign")),
+                    captured.get("index_attach_statements", []),
                 )
             )
 
@@ -2127,6 +2168,7 @@ class PostgresAdapter:
         that actually change."""
         _check_ident(table)
         dependents: list[str] = []
+        index_attach_statements: list[str] = []
         sequence_publication_statements: list[str] = []
         inheritance_statements: list[str] = []
         partition_queue: list = []
@@ -2162,6 +2204,9 @@ class PostgresAdapter:
                     "inheritance_statements", []
                 )
                 dependents = captured.get("dependents", [])
+                index_attach_statements = captured.get(
+                    "index_attach_statements", []
+                )
             elif rows:
                 self._create_table(table, rows[0])
             else:
@@ -2222,14 +2267,34 @@ class PostgresAdapter:
         for statement in sequence_publication_statements:
             self._try_execute(statement)
         for (
-            child,
+            _child,
             child_dependents,
-            child_sequences,
-            child_owner,
-            child_foreign,
+            _child_sequences,
+            _child_owner,
+            _child_foreign,
+            child_attach,
         ) in partition_queue:
             for statement in child_dependents:
                 self._try_execute(statement)
+            index_attach_statements += child_attach
+        # Attach partition indexes only now: the parent index
+        # (recreated ON ONLY, invalid) and every partition index
+        # must all exist first, subpartitions included, and the
+        # adapter must still own them, so this runs before the
+        # owner handovers below. One that cannot attach (the
+        # partition reattach already adopted a matching index,
+        # a human changed the shape) is left for canonical() to
+        # report.
+        for statement in index_attach_statements:
+            self._try_execute(statement)
+        for (
+            child,
+            _child_dependents,
+            child_sequences,
+            child_owner,
+            child_foreign,
+            _child_attach,
+        ) in partition_queue:
             self._advance_sequences(child_sequences, rows)
             if child_owner:
                 kind = "FOREIGN TABLE" if child_foreign else "TABLE"

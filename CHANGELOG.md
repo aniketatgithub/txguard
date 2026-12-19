@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.63 - 2026-12-19
+
+Postgres partitioned-index attachment is now captured.
+pg_get_indexdef spells a partitioned index ON ONLY and says
+nothing about which partition indexes are attached to it (that
+lives in pg_inherits), so a drop-undo recreated the parent
+index invalid and each partition index standalone, unattached,
+while rollback claimed hash-identical: a unique partitioned
+index silently stopped enforcing uniqueness across partitions,
+and a human detach on a surviving table was invisible to
+canonical(). Captured attachments replay as ALTER INDEX ...
+ATTACH PARTITION after every dependent index exists (parent
+and partitions, subpartitions included), before the owner
+handover. Constraint-backed indexes need none of this:
+re-adding the constraint on the parent recreates its
+partition indexes attached.
+
+- 358 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.62 - 2026-12-19
 
 Postgres trigger and rule firing state is now captured

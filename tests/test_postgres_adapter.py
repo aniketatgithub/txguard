@@ -304,6 +304,40 @@ def _parse_trigger(conn, sql):
     return False
 
 
+def _parse_index(conn, sql):
+    """Track partitioned-index attachment (pg_inherits), which
+    sqlite has no notion of: ALTER INDEX ... ATTACH / DETACH
+    PARTITION updates the state the pg_get_indexdef query
+    answers from. Returns True when handled."""
+    text = " ".join(sql.split())
+    m = re.match(
+        r'ALTER INDEX (?:(?:"public"|public)\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(ATTACH|DETACH) PARTITION "
+        r'(?:(?:"public"|public)\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if not m:
+        return False
+    parent_index, verb, child_index = m.groups()
+    row = conn._sqlite.execute(
+        "SELECT tbl_name FROM sqlite_master WHERE type = 'index' "
+        "AND name = ?",
+        (child_index,),
+    ).fetchone()
+    if row is None:
+        raise Exception(f'index "{child_index}" does not exist')
+    if verb == "ATTACH":
+        conn._index_attachments[(row[0], child_index)] = (
+            "public",
+            parent_index,
+        )
+    else:
+        conn._index_attachments.pop((row[0], child_index), None)
+    return True
+
+
 def _parse_statistics(conn, sql):
     """Intercept CREATE / ALTER / DROP STATISTICS and COMMENT ON
     STATISTICS, which sqlite cannot run, keeping definitions in
@@ -1302,11 +1336,21 @@ class _ShimCursor:
             # only (autoindexes have NULL sql), matching the
             # adapter's exclusion of constraint-backed indexes.
             self._cur.execute(
-                "SELECT sql FROM sqlite_master WHERE tbl_name = ? "
-                "AND type = 'index' AND sql IS NOT NULL ORDER BY name",
+                "SELECT name, sql FROM sqlite_master "
+                "WHERE tbl_name = ? AND type = 'index' "
+                "AND sql IS NOT NULL ORDER BY name",
                 (params[1],),
             )
-            self._rows = self._cur.fetchall()
+            self._rows = [
+                (
+                    name,
+                    definition,
+                    *self._conn._index_attachments.get(
+                        (params[1], name), (None, None)
+                    ),
+                )
+                for name, definition in self._cur.fetchall()
+            ]
         elif "pg_get_triggerdef" in sql:
             self._cur.execute(
                 "SELECT name, sql FROM sqlite_master "
@@ -1453,7 +1497,8 @@ class _ShimCursor:
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
         elif (
-            _parse_rule(self._conn, sql)
+            _parse_index(self._conn, sql)
+            or _parse_rule(self._conn, sql)
             or _parse_trigger(self._conn, sql)
             or _parse_statistics(self._conn, sql)
             or _parse_security(self._conn, sql)
@@ -1497,6 +1542,13 @@ class _ShimCursor:
                 self._conn._rules.pop(gone, None)
                 self._conn._trigger_enabled.pop(gone, None)
                 self._conn._statistics.pop(gone, None)
+                self._conn._index_attachments = {
+                    key: value
+                    for key, value in (
+                        self._conn._index_attachments.items()
+                    )
+                    if key[0] != gone
+                }
             if create_m:
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
@@ -1590,6 +1642,13 @@ class _ShimCursor:
                     self._conn._rules.pop(child, None)
                     self._conn._trigger_enabled.pop(child, None)
                     self._conn._statistics.pop(child, None)
+                    self._conn._index_attachments = {
+                        key: value
+                        for key, value in (
+                            self._conn._index_attachments.items()
+                        )
+                        if key[0] != child
+                    }
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 for name, state in list(self._conn._sequences.items()):
@@ -1657,6 +1716,7 @@ class _ShimConnection:
         self._rules = {}
         self._trigger_enabled = {}
         self._statistics = {}
+        self._index_attachments = {}
         self._implicit_sequence_publications = []
         self.commits = 0
 
@@ -2962,6 +3022,61 @@ class PostgresAdapterShimTests(unittest.TestCase):
             [{"id": 1, "body": "keep me"}],
         )
 
+    def _seed_partitioned_index(self):
+        cur = self._seed_partition()
+        cur.execute("DELETE FROM events_a")
+        cur.execute("INSERT INTO events VALUES (2, 'parent row')")
+        cur.execute(
+            "CREATE INDEX events_body_idx ON events (body)"
+        )
+        cur.execute(
+            "CREATE INDEX events_a_body_idx ON events_a (body)"
+        )
+        cur.execute(
+            "ALTER INDEX events_body_idx "
+            "ATTACH PARTITION events_a_body_idx"
+        )
+        self.conn.commit()
+        return cur
+
+    def test_drop_rollback_reattaches_partition_index(self):
+        # pg_get_indexdef spells a partitioned index ON ONLY and
+        # attachment lives in pg_inherits, so drop-undo used to
+        # recreate the parent index invalid and the partition
+        # index standalone while claiming hash-identical.
+        self._seed_partitioned_index()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.conn._index_attachments,
+            {("events_a", "events_a_body_idx"): (
+                "public",
+                "events_body_idx",
+            )},
+        )
+
+    def test_human_detach_partition_index_is_hash_mismatch(self):
+        # Attachment is part of the captured schema, so a
+        # concurrent human detach surfaces instead of being
+        # silently reversed by rollback.
+        cur = self._seed_partitioned_index()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="events",
+                row={"id": 3, "body": "tmp"},
+            )
+        cur.execute(
+            "ALTER INDEX events_body_idx "
+            "DETACH PARTITION events_a_body_idx"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.conn._index_attachments, {})
+
     def test_drop_rollback_parent_only_row_security(self):
         # Row security enabled / forced on the partitioned parent
         # alone (ALTER TABLE ONLY), with the partition deliberately
@@ -3847,6 +3962,48 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
             self.assertEqual(cur.fetchone()[0], "RANGE (id)")
         self.raw.commit()
+
+    def test_drop_rollback_reattaches_partition_index(self):
+        # A partitioned index deparses ON ONLY and its partition
+        # indexes attach through pg_inherits. Drop-undo used to
+        # recreate the parent index invalid and the partition
+        # index standalone, unattached, while claiming
+        # hash-identical; a unique one would stop enforcing
+        # uniqueness across partitions.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+                "body TEXT) PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 'keep me')")
+            cur.execute(
+                "CREATE UNIQUE INDEX events_body_idx "
+                "ON events (body)"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT pix.relname, ix.relname, idx.indisvalid "
+                "FROM pg_inherits inh "
+                "JOIN pg_class ix ON ix.oid = inh.inhrelid "
+                "JOIN pg_class pix ON pix.oid = inh.inhparent "
+                "JOIN pg_index idx ON idx.indexrelid = pix.oid "
+                "WHERE pix.relname = 'events_body_idx'"
+            )
+            rows = cur.fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0][0], "events_body_idx")
+            self.assertTrue(rows[0][2])
+        self.raw.commit()
+
 
     def test_drop_rollback_parent_only_row_security(self):
         # Row security enabled / forced on the partitioned parent
