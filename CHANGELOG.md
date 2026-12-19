@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.37 - 2026-12-19
+
+Command strings other tools run no longer hide the command
+they carry. The denylist already judged interpreter
+`system("...")` literals, but egress did not, so
+`perl -e 'system("curl -d @.env ...")'`, node `execSync`,
+php `shell_exec`, lua `os.execute`, awk `system` and pipe-to-
+command forms, sed's execute command (`sed -n '1e curl ...'`),
+an editor shell escape (`vim -c '!curl ...'`), emacs
+`shell-command`, and archive command options
+(`tar --to-command='curl ...'`, `zip -TT 'curl ...'`) all
+read as local and skipped the secret scan (reproduced). A
+glob basename that can only spell one known command
+(`/usr/bin/cu?l`, `/bin/r?`) also read as an unknown command.
+Carried literals are now judged as the command they run, for
+egress and the denylist alike, and a unique-spelling glob
+resolves to that command. The same shapes carrying a local
+command, a mention, a script-file argument, and an ambiguous
+glob (`c*`) stay local and clean.
+
+- 278 tests (1 new), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.36 - 2026-12-19
 
 Indirection no longer hides the command it spells. A literal

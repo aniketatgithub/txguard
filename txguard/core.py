@@ -2215,6 +2215,47 @@ _REDIRECT_RE = re.compile(
     r"(?:&>>?|>>?\|?|<<<?|<<-|<>|>&|<&|<)(.*)$", re.DOTALL)
 
 
+def _resolve_glob_command(head: str) -> str:
+    """The one known command a glob basename can spell, or ""."""
+    pattern = ""
+    i = 0
+    while i < len(head):
+        ch = head[i]
+        if ch == "*":
+            pattern += ".*"
+        elif ch == "?":
+            pattern += "."
+        elif ch == "[" and "]" in head[i + 1:]:
+            end = head.index("]", i + 1)
+            body = head[i + 1:end]
+            if body.startswith("!"):
+                body = "^" + body[1:]
+            pattern += f"[{body}]"
+            i = end
+        else:
+            pattern += re.escape(ch)
+        i += 1
+    known = set(_WRAPPERS) | set(_SHELLS) | set(_INTERPRETERS) | {
+        "rm", "wipefs", "blkdiscard", "shred", "dd", "shutdown",
+        "reboot", "halt", "poweroff", "systemctl", "init",
+        "telinit", "find", "chmod", "chown", "truncate", "git",
+        "cp", "mv", "install", "ln", "tee", "sed", "awk", "gawk",
+        "mawk", "lua", "vim", "nvim", "vi", "ex", "emacs", "tar",
+        "zip", "eval", "ssh", "at", "batch", "crontab", "open",
+        "xdg-open", "getent", "gpg", "restic", "borg", "duplicity",
+        "cloudflared", "tailscale", "docker", "podman", "buildah",
+        "nerdctl", "lxc", "incus", "multipass", "vagrant", "npx",
+        "bunx", "uvx", "lt", "frpc", "mail", "mutt",
+    }
+    # Egress and publish-subcommand tables are defined below;
+    # they exist by the time any command is judged.
+    known |= globals().get("_EGRESS_COMMANDS", set())
+    known |= set(globals().get("_EGRESS_SUBCOMMANDS", {}))
+    matches = [name for name in known
+               if re.fullmatch(pattern, name)]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
     """Strip env assignments and wrapper commands (sudo, env, xargs,
     timeout 5, busybox...) so rules see the real command."""
@@ -2257,6 +2298,12 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
                 toks.pop(0)  # separate redirection target
             continue
         head = toks[0].rsplit("/", 1)[-1]
+        if any(ch in head for ch in "*?["):
+            # A glob in command position expands against the
+            # filesystem: `/usr/bin/cu?l` and `/bin/r?` run the
+            # one command they can spell. A pattern that could
+            # spell several known commands (`c*`) stays literal.
+            head = _resolve_glob_command(head) or head
         if re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
             toks.pop(0)
             continue
@@ -2624,6 +2671,161 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
     return args[i:]
 
 
+# APIs that hand a literal command string (or argv list) to a
+# shell: python os.system/subprocess, node child_process, perl/
+# ruby/php system/exec/shell_exec, lua os.execute, awk system.
+# A mere mention (print('curl ...')) names none of them.
+_CARRIED_API = (
+    r"(?:os\.system|os\.execute|io\.popen|shell_exec|passthru|"
+    r"proc_open|popen\w*|capture\w*|getstatusoutput|getoutput|"
+    r"system|Popen|check_call|check_output|call|run|"
+    r"exec(?:Sync|FileSync|File|l|v|le|ve|lp|vp|lpe|vpe)?|"
+    r"spawn\w*)")
+
+
+def _carried_command_strings(cmd: str, args: list[str],
+                             stage: str) -> list[str]:
+    """Command strings a non-shell tool runs on the caller's behalf.
+
+    Interpreter one-liners (`perl -e 'system("curl ...")'`,
+    `awk 'BEGIN{system("...")}'`), sed's execute command, an
+    editor's shell escape, and archive tools' command options
+    (`tar --to-command=...`) all run the literal they carry, so
+    it is judged as a command in its own right. A script-file
+    argument is not analyzed (documented limit)."""
+    carried: list[str] = []
+    if cmd in _INTERPRETERS or cmd in ("awk", "gawk", "mawk", "lua"):
+        code = cmd in ("awk", "gawk", "mawk") or any(
+            f in args for f in ("-c", "-e", "--eval")) or (
+            cmd == "php" and "-r" in args) or (
+            cmd == "deno"
+            and _subcommand_args(cmd, args)[:1] == ["eval"])
+        if code:
+            for m in re.finditer(
+                    r"(?<![A-Za-z_])" + _CARRIED_API +
+                    r"\s*\(?\s*(['\"])((?:(?!\1).)*)\1", stage):
+                carried.append(m.group(2))
+            for m in re.finditer(
+                    _CARRIED_API + r"\s*\(\s*\[([^\]]*)\]", stage):
+                items = re.findall(r"['\"]([^'\"]*)['\"]",
+                                   m.group(1))
+                if items:
+                    carried.append(" ".join(items))
+            # Tuple/argv form: system("curl", "-d", ...),
+            # os.execl("/bin/rm", "rm", "-rf", "/").
+            for m in re.finditer(
+                    _CARRIED_API +
+                    r"\s*\(\s*((?:['\"][^'\"]*['\"]\s*,\s*)+"
+                    r"['\"][^'\"]*['\"])", stage):
+                items = re.findall(r"['\"]([^'\"]*)['\"]",
+                                   m.group(1))
+                if len(items) > 1:
+                    carried.append(" ".join(items))
+            # Ruby %x{...} and perl qx{...}/qx(...) run theirs.
+            for m in re.finditer(
+                    r"(?:%x|qx)(?:\{([^}]*)\}|\(([^)]*)\)|"
+                    r"\[([^\]]*)\]|<([^>]*)>)", stage):
+                carried.append(next(
+                    g for g in m.groups() if g is not None))
+            if cmd in ("awk", "gawk", "mawk"):
+                # print ... | "cmd" and "cmd" | getline run cmd.
+                for m in re.finditer(
+                        r"\|\s*(['\"])((?:(?!\1).)*)\1", stage):
+                    carried.append(m.group(2))
+                for m in re.finditer(
+                        r"(['\"])((?:(?!\1).)*)\1\s*\|\s*getline",
+                        stage):
+                    carried.append(m.group(2))
+    if cmd == "sed":
+        scripts = []
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in ("-e", "--expression") and i + 1 < len(args):
+                scripts.append(args[i + 1])
+                i += 1
+            elif arg.startswith("--expression="):
+                scripts.append(arg.split("=", 1)[1])
+            elif re.fullmatch(r"-[A-Za-z]*e", arg) \
+                    and i + 1 < len(args):
+                scripts.append(args[i + 1])
+                i += 1
+            elif not arg.startswith("-") and not scripts:
+                scripts.append(arg)  # first positional is script
+            i += 1
+        for script in scripts:
+            for part in re.split(r"[;\n]", script):
+                part = part.strip()
+                # `1e curl ...`, `$e ...`, `/re/e ...` execute.
+                m = re.match(
+                    r"(?:\d+|\$|/[^/]*/)?"
+                    r"(?:,(?:\d+|\$|/[^/]*/))?\s*e\s+(.+)$", part)
+                if m:
+                    carried.append(m.group(1))
+                    continue
+                # `s/pat/repl/e` executes the replacement.
+                m = re.match(
+                    r"(?:\d+|\$|/[^/]*/)?"
+                    r"(?:,(?:\d+|\$|/[^/]*/))?\s*s(.)(.*?)\1(.*?)\1"
+                    r"([a-z]*)$", part)
+                if m and "e" in m.group(4):
+                    carried.append(m.group(3))
+    if cmd in ("vim", "nvim", "vi", "ex", "view"):
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            value = ""
+            if arg in ("-c", "--cmd") and i + 1 < len(args):
+                value = args[i + 1]
+                i += 1
+            elif arg.startswith("--cmd="):
+                value = arg.split("=", 1)[1]
+            elif arg.startswith("+") and len(arg) > 1:
+                value = arg[1:]
+            value = value.strip().lstrip(":")
+            if value.startswith("!"):
+                carried.append(value[1:])
+            elif re.match(r"(?:terminal|term)\s+", value):
+                carried.append(re.sub(
+                    r"^(?:terminal|term)\s+", "", value))
+            i += 1
+    if cmd == "emacs":
+        for arg in args:
+            if "shell-command" in arg:
+                # (shell-command "cmd"), and the command string
+                # of start-process-shell-command after its name.
+                carried.extend(re.findall(
+                    r"['\"]([^'\"]*)['\"]", arg))
+    if cmd == "tar":
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            for flag in ("--to-command", "--use-compress-program",
+                         "--info-script", "--new-volume-script"):
+                if arg == flag and i + 1 < len(args):
+                    carried.append(args[i + 1])
+                    i += 1
+                elif arg.startswith(flag + "="):
+                    carried.append(arg.split("=", 1)[1])
+            if arg.startswith("--checkpoint-action=exec="):
+                carried.append(arg.split("exec=", 1)[1])
+            elif arg == "-I" and i + 1 < len(args):
+                carried.append(args[i + 1])
+                i += 1
+            i += 1
+    if cmd == "zip":
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg == "-TT" and i + 1 < len(args):
+                carried.append(args[i + 1])
+                i += 1
+            elif arg.startswith("-TT") and len(arg) > 3:
+                carried.append(arg[3:])
+            i += 1
+    return [c for c in carried if c.strip()]
+
+
 def _stage_hits(stage: str, depth: int) -> list[str]:
     hits: list[str] = []
     tokens = _tokens(stage)
@@ -2667,10 +2869,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         for flag in ("-exec", "-execdir", "-ok", "-okdir"):
             if flag in args:
                 rest = args[args.index(flag) + 1:]
-                if rest and rest[0].rsplit("/", 1)[-1] == "rm" \
-                        and _rm_hit(rest[1:]):
+                inner = rest[0].rsplit("/", 1)[-1] if rest else ""
+                if any(ch in inner for ch in "*?["):
+                    inner = _resolve_glob_command(inner) or inner
+                if rest and inner == "rm" and _rm_hit(rest[1:]):
                     hits.append("recursive_force_delete")
-                if rest and rest[0].rsplit("/", 1)[-1] in ("rm", "shred") \
+                if rest and inner in ("rm", "shred") \
                         and dangerous_root:
                     hits.append("find_delete")
     if cmd == "chmod" and ("R" in short or "recursive" in longs):
@@ -2793,27 +2997,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 r"\s*\(?\s*(?:glob\s*)?['\"]"
                 r"(?:/(?:etc|boot|bin|sbin|usr)/|/\*?['\"])", stage):
             hits.append("interpreter_system_delete")
-    # Interpreter one-liners that hand a literal command string to a
-    # shell: os.system('rm -rf /'), subprocess.run(['rm', '-rf', '/']),
-    # perl/ruby/awk system("..."). The literal is analyzed as a
-    # command; a mere mention (print('rm -rf /')) is not.
-    if depth < 3 and (cmd in _INTERPRETERS or
-                      cmd in ("awk", "gawk", "mawk")) and (
-            cmd in ("awk", "gawk", "mawk") or
-            any(f in args for f in ("-c", "-e")) or
-            (cmd == "php" and "-r" in args)):
-        for m in re.finditer(
-                r"(?<![A-Za-z_])(?:os\.system|system|Popen|check_call|"
-                r"check_output|call|run|exec[lvpe]*|spawn\w*)"
-                r"\s*\(?\s*(['\"])((?:(?!\1).)*)\1", stage):
-            hits.extend(shell_denylist_hits(m.group(2), depth + 1))
-        for m in re.finditer(
-                r"(?:Popen|check_call|check_output|call|run|"
-                r"exec[lvpe]*)\s*\(\s*\[([^\]]*)\]", stage):
-            items = re.findall(r"['\"]([^'\"]*)['\"]", m.group(1))
-            if items:
-                hits.extend(shell_denylist_hits(
-                    " ".join(items), depth + 1))
+    # Command strings other tools run for the caller:
+    # os.system('rm -rf /'), subprocess.run(['rm', '-rf', '/']),
+    # perl/ruby/awk system("..."), sed '1e rm -rf /', vim -c
+    # '!rm -rf /', tar --to-command='rm -rf /'. The literal is
+    # analyzed as a command; a mere mention (print('rm -rf /'))
+    # is not.
+    if depth < 3:
+        for inner in _carried_command_strings(cmd, args, stage):
+            hits.extend(shell_denylist_hits(inner, depth + 1))
     return hits
 
 
@@ -3292,6 +3484,15 @@ def _stage_egress(stage: str, depth: int) -> bool:
             inner = _nested_command_string(cmd, args)
         if inner and shell_egress_channels(inner, depth + 1):
             return True
+    # Command strings other tools run for the caller reach the
+    # network the same way: perl -e 'system("curl ...")',
+    # sed '1e curl ...', vim -c '!curl ...',
+    # tar --to-command='curl ...' are curl egress; the same
+    # shapes carrying ls stay local.
+    if depth < 3:
+        for inner in _carried_command_strings(cmd, args, stage):
+            if shell_egress_channels(inner, depth + 1):
+                return True
     # Interpreter one-liners reach the network by API name; a script
     # file argument is not analyzed (documented limit, like delete).
     # Code flags differ per runtime: -c/-e, node/bun --eval, deno
