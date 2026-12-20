@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.70 - 2026-12-19
+
+A Postgres partition's own foreign key is now restored
+exactly. Added NOT VALID on the partition first and then
+under the same name on the partitioned parent, it does not
+merge with the parent's FK: it stays unlinked
+(conparentid 0) and the parent FK's clone takes an
+auto-generated name. Drop-undo reattached the partition
+(or re-added the parent FK) before replaying dependents,
+so the clone was created under the parent name, the local
+FK's own ADD collided with it and was swallowed, and the
+local FK came back gone while rollback reported a
+mismatch it could have restored exactly. A partition's
+local foreign keys now replay before the reattach,
+spelled NOT VALID even when captured validated (a
+validated matching FK would merge into the clone on
+attach), and a captured-validated one validates with the
+dependents, after the clone exists.
+
+- 379 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.69 - 2026-12-19
 
 A Postgres check constraint merged local and inherited is

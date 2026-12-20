@@ -361,7 +361,11 @@ def _clone_constraints(conn, parent_table, only_child=None):
     NOT VALID one refuses to merge under a validated parent).
     The merge keeps conislocal on an inheritance child, so the
     constraint is both local and inherited; on a partition the
-    merged constraint is never local."""
+    merged constraint is never local. Foreign keys merge only
+    when the partition's same-named FK is validated and
+    identically defined; a NOT VALID or differently defined
+    local FK stays unlinked and the clone takes an
+    auto-generated <child>_<column>_fkey name instead."""
     for child, state in list(conn._inheritance.items()):
         links = [
             p for p in state["parents"] if p["name"] == parent_table
@@ -377,7 +381,42 @@ def _clone_constraints(conn, parent_table, only_child=None):
                 (e for e in entries if e["name"] == entry["name"]),
                 None,
             )
-            if existing is None:
+            if (
+                entry["contype"] == "f"
+                and is_partition
+                and existing is not None
+                and not (
+                    existing["definition"] == entry["definition"]
+                    and existing["validated"]
+                )
+            ):
+                # No merge (see docstring): the clone is a
+                # separate constraint under an auto-generated
+                # name, numbered when that name is taken too.
+                column = re.search(
+                    r"FOREIGN KEY \(([A-Za-z_][A-Za-z0-9_]*)",
+                    entry["definition"],
+                )
+                base = (
+                    f"{child}_{column.group(1)}_fkey"
+                    if column
+                    else f"{child}_fkey"
+                )
+                name, suffix = base, 1
+                while any(e["name"] == name for e in entries):
+                    name = f"{base}{suffix}"
+                    suffix += 1
+                entries.append(
+                    {
+                        **entry,
+                        "name": name,
+                        "parent": entry["name"],
+                        "local": False,
+                        "inhcount": 1,
+                        "inherited_from": {parent_table},
+                    }
+                )
+            elif existing is None:
                 entries.append(
                     {
                         **entry,
@@ -4177,6 +4216,83 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(child["inhcount"], 1)
         self.assertTrue(child["validated"])
 
+    def _seed_partition_local_fk(self):
+        # Foreign key added NOT VALID on the partition first,
+        # then the same-named FK on the partitioned parent:
+        # Postgres does not merge a NOT VALID local FK, so the
+        # parent FK's clone takes an auto-generated name and
+        # the local FK stays unlinked (conparentid 0).
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE events (id BIGINT PRIMARY KEY, "
+            "ref_id BIGINT) PARTITION BY RANGE (id)"
+        )
+        cur.execute(
+            "CREATE TABLE events_a (id BIGINT PRIMARY KEY, "
+            "ref_id BIGINT)"
+        )
+        cur.execute(
+            "ALTER TABLE events ATTACH PARTITION events_a "
+            "FOR VALUES FROM (0) TO (10)"
+        )
+        cur.execute("INSERT INTO events VALUES (1, 1)")
+        cur.execute(
+            "ALTER TABLE events_a ADD CONSTRAINT events_ref_fk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id) NOT VALID"
+        )
+        cur.execute(
+            "ALTER TABLE events ADD CONSTRAINT events_ref_fk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id)"
+        )
+        self.conn.commit()
+        return cur
+
+    def _assert_partition_local_fk(self):
+        entries = {
+            e["name"]: e
+            for e in self.conn._constraints["events_a"]
+        }
+        self.assertEqual(
+            sorted(entries),
+            ["events_a_ref_id_fkey", "events_ref_fk"],
+        )
+        clone = entries["events_a_ref_id_fkey"]
+        self.assertEqual(clone["parent"], "events_ref_fk")
+        self.assertTrue(clone["validated"])
+        local = entries["events_ref_fk"]
+        self.assertIsNone(local["parent"])
+        self.assertFalse(local["validated"])
+
+    def test_drop_partition_restores_local_not_valid_fk(self):
+        # Drop-undo reattached the partition before replaying
+        # dependents, so the attach created the parent FK's
+        # clone under the parent name and the partition's own
+        # NOT VALID FK then collided with it and was gone,
+        # while rollback reported a mismatch it could have
+        # restored exactly. The local FK now replays (NOT
+        # VALID) before the reattach, so the clone takes its
+        # auto-generated name again.
+        self._seed_partition_local_fk()
+        self._assert_partition_local_fk()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events_a")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self._assert_partition_local_fk()
+
+    def test_drop_parent_restores_partition_local_fk(self):
+        # Same hole through the partitioned parent: its FK
+        # replayed before the partition's dependents, creating
+        # the clone under the parent name. The partition's
+        # local FK now replays before its reattach, ahead of
+        # the parent's dependents.
+        self._seed_partition_local_fk()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self._assert_partition_local_fk()
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -5411,6 +5527,64 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 [
                     ("legacy", False, True, 0),
                     ("legacy_child", True, True, 1),
+                ],
+            )
+        self.raw.commit()
+
+    def test_drop_rollback_restores_partition_local_fk(self):
+        # Foreign key added NOT VALID on the partition first,
+        # then the same-named FK on the partitioned parent:
+        # Postgres does not merge a NOT VALID local FK, so the
+        # clone takes an auto-generated name and the local FK
+        # stays unlinked. Drop-undo attached first, creating
+        # the clone under the parent name, and the local FK's
+        # ADD then collided and was swallowed. It now replays
+        # before the reattach.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE events (id BIGINT, ref_id BIGINT) "
+                "PARTITION BY RANGE (id)"
+            )
+            cur.execute(
+                "CREATE TABLE events_a PARTITION OF events "
+                "FOR VALUES FROM (0) TO (10)"
+            )
+            cur.execute("INSERT INTO events VALUES (1, 1)")
+            cur.execute(
+                "ALTER TABLE events_a ADD CONSTRAINT "
+                "events_ref_fk FOREIGN KEY (ref_id) "
+                "REFERENCES users(id) NOT VALID"
+            )
+            cur.execute(
+                "ALTER TABLE events ADD CONSTRAINT "
+                "events_ref_fk FOREIGN KEY (ref_id) "
+                "REFERENCES users(id)"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT t.relname, c.conname, c.convalidated, "
+                "c.conparentid <> 0 "
+                "FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "WHERE c.contype = 'f' "
+                "ORDER BY t.relname, c.conname"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [
+                    ("events", "events_ref_fk", True, False),
+                    (
+                        "events_a",
+                        "events_a_ref_id_fkey",
+                        True,
+                        True,
+                    ),
+                    ("events_a", "events_ref_fk", False, False),
                 ],
             )
         self.raw.commit()

@@ -217,7 +217,21 @@ Honest limits, wider than SQLite's:
     which canonical() reports as a mismatch rather than
     claiming exact. The linkage and counts join canonical(),
     so a human merge on a surviving table is a hash
-    mismatch, never silently reversed.
+    mismatch, never silently reversed. A partition's own
+    foreign key stays unlinked (conparentid 0) even under
+    the partitioned parent's constraint name when it is
+    NOT VALID or differently defined: Postgres does not
+    merge it, and the parent FK's clone takes an
+    auto-generated name instead. Attaching the recreated
+    partition (or re-adding the parent FK) before replaying
+    that local FK created the clone under the parent name,
+    so the local FK's ADD collided and was swallowed and it
+    came back gone while rollback reported a mismatch it
+    could have restored exactly. A partition's local
+    foreign keys therefore replay before the reattach,
+    spelled NOT VALID (a validated matching FK would merge
+    into the clone on attach), and a captured-validated one
+    validates with the dependents, after the clone exists.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -791,7 +805,44 @@ class PostgresAdapter:
             # TABLE; capturing it above is for its name and
             # comment in canonical(), not an ADD CONSTRAINT
             # that would collide with the recreated key.
-            if entry["parent"] is None and entry["type"] != "p":
+            if (
+                entry["parent"] is None
+                and entry["type"] == "f"
+                and entry["partition"]
+            ):
+                # A partition's own foreign key is unlinked
+                # (conparentid 0) even when it shares the
+                # partitioned parent's constraint name: a
+                # NOT VALID (or differently defined) local FK
+                # does not merge with the parent's, so the
+                # clone Postgres creates for the parent FK
+                # takes an auto-generated name instead. Replay
+                # order decides which name the clone gets.
+                # Attaching first (or re-adding the parent FK
+                # first) creates the clone under the parent
+                # name, the local FK's own ADD then collides
+                # and is swallowed, and the local FK is gone
+                # while rollback reports a mismatch it could
+                # have restored exactly. A local FK therefore
+                # replays before the reattach, spelled NOT
+                # VALID even when captured validated (a
+                # validated matching FK would merge into the
+                # clone on attach instead of staying local);
+                # the validation replays with the dependents,
+                # after the attach has created the clone.
+                definition = entry["definition"]
+                if entry["validated"]:
+                    definition += " NOT VALID"
+                pre_inheritance_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"ADD CONSTRAINT {quoted} {definition}"
+                )
+                if entry["validated"]:
+                    constraint_statements.append(
+                        f"ALTER TABLE {self._q(table)} "
+                        f"VALIDATE CONSTRAINT {quoted}"
+                    )
+            elif entry["parent"] is None and entry["type"] != "p":
                 constraint_statements.append(
                     f"ALTER TABLE {self._q(table)} "
                     f"ADD CONSTRAINT {quoted} "
@@ -2527,6 +2578,15 @@ class PostgresAdapter:
             self._recreate_table(child, captured)
             self._own_sequences(child, sequences)
             self._recreate_partitions(child, captured, queue)
+            # Before the reattach, like set_table: a partition's
+            # own foreign key must already exist (NOT VALID) or
+            # the attach / the parent's FK replay creates the
+            # clone under the parent name and the local FK's
+            # ADD collides with it (see the constraint capture).
+            for statement in captured.get(
+                "pre_inheritance_statements", []
+            ):
+                self._try_execute(statement)
             for statement in captured.get(
                 "inheritance_statements", []
             ):
