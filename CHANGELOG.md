@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.72 - 2026-12-19
+
+Postgres partition plain-index names are now restored
+exactly. A partition's own plain index named like the
+auto-generated name a partitioned parent index clone would
+take (<partition>_<columns>_idx) pushes the clone to a
+suffixed name, and a plain or unique index that predated
+the attach merges into the parent index's clone under its
+own custom name. Drop-undo reattached the partition before
+replaying dependents, so the clone was created under the
+plain auto-generated name and the local index's CREATE
+collided and was swallowed, leaving a duplicate standalone
+clone beside it, or a custom-named clone came back
+auto-named with the custom index standalone, while
+rollback reported a mismatch it could have restored
+exactly. A partition's plain indexes now replay before the
+reattach, so the local index occupies its name and the
+clone merges back under its captured name.
+
+- 394 tests (7 new: 6 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.71 - 2026-12-19
 
 Postgres partition constraint names are now restored

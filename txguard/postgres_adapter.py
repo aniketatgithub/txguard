@@ -248,7 +248,22 @@ Honest limits, wider than SQLite's:
     partitioned parent at all (Postgres refuses the parent
     addition), and exclusion constraints are not supported
     on partitioned tables, so no clone of either needs
-    handling.
+    handling. A partition's plain indexes replay before the
+    reattach for the same naming reason: a local index named
+    like the auto-generated name a partitioned parent index
+    clone would take (<partition>_<columns>_idx) pushes the
+    clone to a suffixed name, and a plain or unique index
+    that predated the attach merges into the clone under
+    its own custom name. Attaching first created the clone
+    under the plain auto-generated name, so the local
+    index's CREATE collided and was swallowed and the clone
+    came back duplicated standalone, or a custom-named clone
+    came back auto-named with the custom index standalone
+    beside it. Replaying every plain partition index before
+    the reattach lets the local index occupy its name and
+    the clone merge back under its captured name; the
+    captured attach statement then finds it already
+    attached and is left for canonical() to confirm.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -650,7 +665,7 @@ class PostgresAdapter:
             "idx.indisready, ix.relkind, idx.indisprimary, "
             "EXISTS (SELECT 1 FROM pg_constraint c "
             "WHERE c.conindid = idx.indexrelid), "
-            "obj_description(ix.oid) "
+            "obj_description(ix.oid), t.relispartition "
             "FROM pg_index idx "
             "JOIN pg_class t ON t.oid = idx.indrelid "
             "JOIN pg_class ix ON ix.oid = idx.indexrelid "
@@ -678,6 +693,7 @@ class PostgresAdapter:
                 "primary": bool(primary),
                 "constraint_backed": bool(constraint_backed),
                 "comment": comment,
+                "partition": bool(is_partition),
             }
             for (
                 name,
@@ -690,7 +706,41 @@ class PostgresAdapter:
                 primary,
                 constraint_backed,
                 comment,
+                is_partition,
             ) in index_rows
+        ]
+        # A partition's plain indexes replay before the
+        # reattach, with the local constraints below: replay
+        # order decides clone naming. A local index named like
+        # the auto-generated name a partitioned parent index
+        # clone would take (<partition>_<columns>_idx) pushes
+        # the clone to a suffixed name; attaching first
+        # created the clone under the plain name, the local
+        # index's CREATE then collided and was swallowed, and
+        # the clone's own replay left a duplicate standalone
+        # index beside it. The mirror image loses a name: a
+        # plain or unique index that existed on the partition
+        # before it attached merges into the parent index's
+        # clone under its own custom name, but attaching first
+        # recreated the clone under the auto-generated name
+        # and the custom index came back standalone. Replaying
+        # every plain partition index first lets the local
+        # index occupy its name so the clone takes the
+        # suffixed one again, and lets a clone merge back
+        # under its captured name. A partitioned index on the
+        # partition itself (a subpartitioned partition) stays
+        # with the dependents: it is invalid until its own
+        # partition indexes attach, which only the attach
+        # replay after the dependents settles.
+        pre_inheritance_statements: list[str] = [
+            entry["definition"]
+            for entry in indexes
+            if entry["partition"]
+            and not entry["partitioned"]
+            and not entry["primary"]
+            and not entry["constraint_backed"]
+            and entry["valid"]
+            and entry["ready"]
         ]
         index_statements = [
             entry["definition"]
@@ -700,6 +750,12 @@ class PostgresAdapter:
             and (
                 (entry["valid"] and entry["ready"])
                 or entry["partitioned"]
+            )
+            and not (
+                entry["partition"]
+                and not entry["partitioned"]
+                and entry["valid"]
+                and entry["ready"]
             )
         ]
         # Dependent-object comments replay last among the
@@ -729,6 +785,7 @@ class PostgresAdapter:
                 primary,
                 constraint_backed,
                 _comment,
+                _is_partition,
             ) in index_rows
             if parent_index is not None
             and not primary
@@ -813,7 +870,6 @@ class PostgresAdapter:
             ) in constraint_rows
         ]
         constraint_statements: list[str] = []
-        pre_inheritance_statements: list[str] = []
         for entry in constraints:
             quoted = '"' + entry["name"].replace(
                 chr(34), chr(34) * 2
@@ -1866,8 +1922,11 @@ class PostgresAdapter:
             "inheritance_statements": inheritance_statements,
             # Replayed before inheritance_statements on a
             # recreated table: INHERIT merges a matching local
-            # check constraint and refuses a child missing one
-            # (see the constraint capture above). In
+            # check constraint and refuses a child missing one,
+            # and a partition's plain indexes and local
+            # constraints must exist before the reattach or
+            # clone naming and merges come back wrong (see the
+            # index and constraint captures above). In
             # canonical() like the statements it precedes.
             "pre_inheritance_statements": (
                 pre_inheritance_statements
@@ -2651,7 +2710,10 @@ class PostgresAdapter:
             # own foreign key must already exist (NOT VALID) or
             # the attach / the parent's FK replay creates the
             # clone under the parent name and the local FK's
-            # ADD collides with it (see the constraint capture).
+            # ADD collides with it, and its plain indexes must
+            # already exist or clone naming and custom-name
+            # merges come back wrong (see the index and
+            # constraint captures).
             for statement in captured.get(
                 "pre_inheritance_statements", []
             ):
@@ -2798,13 +2860,16 @@ class PostgresAdapter:
         # rows violate it, a referenced parent is still missing) is
         # left absent for canonical() to report as a hash mismatch,
         # without rolling back the restored rows.
-        # Reattach to the parent before the indexes: ATTACH
-        # validates the restored rows against the bound and adopts
-        # or creates the partition indexes matching the parent, so
-        # the captured CREATE INDEX statements then match instead
-        # of colliding. Only on a recreated table: a table that
-        # was never dropped keeps whatever a human did to its
-        # attachment, and canonical() reports the difference.
+        # The partition's plain indexes and local constraints
+        # replay before the reattach (pre_inheritance_statements
+        # above): ATTACH adopts a matching partition index as
+        # the parent index's clone under its captured name and
+        # numbers a fresh clone past a local index occupying
+        # the auto-generated name, so attaching first lost the
+        # local index to a collision or renamed the clone.
+        # Only on a recreated table: a table that was never
+        # dropped keeps whatever a human did to its attachment,
+        # and canonical() reports the difference.
         for statement in pre_inheritance_statements:
             self._try_execute(statement)
         for statement in inheritance_statements:
