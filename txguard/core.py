@@ -3533,6 +3533,51 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["monitor", "diagnostic-settings", "delete"],
             ["monitor", "action-group", "delete"])):
         hits.append("infra_destroy")
+    # Security-control destruction: deleting the web ACL,
+    # firewall, protection, or security policy itself, so the
+    # traffic it was filtering reaches the workload unfiltered.
+    # Read forms and scoped deletes stay allowed: list/get/show/
+    # describe, one security group, one network ACL entry, one
+    # rule inside a security policy.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["wafv2", "delete-web-acl"],
+            ["waf", "delete-web-acl"],
+            ["wafv2", "delete-ip-set"],
+            ["wafv2", "delete-rule-group"],
+            ["shield", "delete-protection"],
+            ["shield", "delete-protection-group"],
+            ["network-firewall", "delete-firewall"],
+            ["network-firewall", "delete-firewall-policy"],
+            ["firewall-manager", "delete-policy"],
+            ["route53resolver", "delete-firewall-rule-group"],
+            ["verified-access", "delete-verified-access-group"],
+            ["ec2", "delete-network-acl"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] in (["compute", "security-policies", "delete"],
+                        ["compute", "firewall-policies", "delete"])
+            or sub[:3] == ["network-security", "address-groups",
+                           "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:3] in (
+            ["network", "waf-policy", "delete"],
+            ["network", "firewall", "delete"],
+            ["security", "workspace-setting", "delete"])
+            or sub[:4] in (
+            ["network", "application-gateway", "waf-policy",
+             "delete"],
+            ["network", "front-door", "waf-policy", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:3] == ["compute", "firewall",
+                                      "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "hcloud" and sub[:2] == ["firewall", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] == ["firewalls", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:3] == ["firewall", "group",
+                                          "delete"]:
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

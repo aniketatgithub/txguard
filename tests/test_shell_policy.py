@@ -488,6 +488,42 @@ ATTACKS = [
     "--resource /subscriptions/123/resourceGroups/prod-rg",
     "az monitor action-group delete --name prod "
     "--resource-group prod-rg",
+    "aws wafv2 delete-web-acl --name prod --scope REGIONAL "
+    "--id abc123 --lock-token token",
+    "aws waf delete-web-acl --web-acl-id abc123",
+    "aws wafv2 delete-ip-set --name prod --scope REGIONAL "
+    "--id abc123 --lock-token token",
+    "aws wafv2 delete-rule-group --name prod --scope REGIONAL "
+    "--id abc123 --lock-token token",
+    "aws shield delete-protection --protection-id abc123",
+    "aws shield delete-protection-group "
+    "--protection-group-id abc123",
+    "aws network-firewall delete-firewall --firewall-name prod",
+    "aws network-firewall delete-firewall-policy "
+    "--firewall-policy-name prod",
+    "aws firewall-manager delete-policy --policy-id abc123",
+    "aws route53resolver delete-firewall-rule-group "
+    "--firewall-rule-group-id abc123",
+    "aws verified-access delete-verified-access-group "
+    "--verified-access-group-id abc123",
+    "aws ec2 delete-network-acl --network-acl-id acl-123",
+    "gcloud compute security-policies delete prod-policy",
+    "gcloud compute firewall-policies delete prod-policy",
+    "gcloud network-security address-groups delete prod-group "
+    "--location global",
+    "az network waf-policy delete --resource-group prod-rg "
+    "--name prod",
+    "az network firewall delete --resource-group prod-rg "
+    "--name prod",
+    "az network application-gateway waf-policy delete "
+    "--resource-group prod-rg --name prod",
+    "az network front-door waf-policy delete "
+    "--resource-group prod-rg --name prod",
+    "az security workspace-setting delete --name prod",
+    "doctl compute firewall delete abc123",
+    "hcloud firewall delete prod",
+    "linode-cli firewalls delete 123",
+    "vultr-cli firewall group delete abc123",
 ]
 
 BENIGN = [
@@ -759,7 +795,6 @@ BENIGN = [
     "doctl compute domain list",
     "doctl compute domain records delete example.com 123456",
     "hcloud network list",
-    "hcloud firewall delete prod-fw",
     "openstack network list",
     "linode-cli domains list",
     "cloudflared tunnel list",
@@ -899,6 +934,29 @@ BENIGN = [
     "--resource-group prod-rg",
     "az monitor metrics alert delete --name stale-alert "
     "--resource-group prod-rg",
+    "aws wafv2 list-web-acls --scope REGIONAL",
+    "aws wafv2 get-web-acl --name prod --scope REGIONAL "
+    "--id abc123",
+    "aws shield list-protections",
+    "aws shield describe-protection --protection-id abc123",
+    "aws network-firewall list-firewalls",
+    "aws ec2 delete-security-group --group-id sg-123",
+    "aws ec2 delete-network-acl-entry --network-acl-id acl-123 "
+    "--rule-number 100",
+    "gcloud compute security-policies list",
+    "gcloud compute security-policies describe prod-policy",
+    "gcloud compute security-policies rules delete 1000 "
+    "--security-policy prod-policy",
+    "az network waf-policy list --resource-group prod-rg",
+    "az network waf-policy show --resource-group prod-rg "
+    "--name prod",
+    "az network firewall list --resource-group prod-rg",
+    "doctl compute firewall list",
+    "hcloud firewall list",
+    "openstack security group list",
+    "openstack security group delete stale-group",
+    "linode-cli firewalls list",
+    "vultr-cli firewall group list",
 ]
 
 

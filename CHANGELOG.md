@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.123 - 2026-12-20
+
+The denylist covers security-control destruction: deleting
+the web ACL, firewall, protection, or security policy itself,
+so the traffic it was filtering reaches the workload
+unfiltered. AWS WAF and WAFv2 web ACL, IP set, and rule group
+deletion, Shield protection and protection group deletion,
+Network Firewall and firewall policy deletion, Firewall
+Manager policy deletion, Route 53 Resolver firewall rule
+group and Verified Access group deletion, network ACL
+deletion, gcloud security policy, firewall policy, and
+address group deletion, Azure WAF policy, firewall,
+application-gateway and front-door WAF policy, and security
+workspace setting deletion, and DigitalOcean, Hetzner,
+Linode, and Vultr firewall deletion all passed with no hit.
+They now trip `infra_destroy`, matched on command position
+after global-option stripping. Read and scoped forms stay
+allowed: list, get, show, and describe, one security group,
+one network ACL entry, and one rule inside a security
+policy. One earlier benign control, a single Hetzner
+firewall delete, is reclassified as an attack under this
+rule.
+
+- Corpus: 420/420 attacks blocked (24 new), 0/379 benign
+  controls blocked (19 new, 1 reclassified). 492 tests, bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.122 - 2026-12-20
 
 The denylist covers observability and audit destruction:
