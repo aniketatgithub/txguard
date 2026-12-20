@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.84 - 2026-12-19
+
+Postgres grants granted by several grantors now capture as
+the one effective privilege. When the owner and a delegate
+holding the grant option both grant SELECT to a reader, the
+ACL holds it twice and aclexplode returned it twice, so the
+captured statement read "GRANT SELECT, SELECT ..." and an
+exact drop-undo reported a hash mismatch with no conflicts:
+the recreated ACL holds the privilege once, from the
+adapter, and the grantor is not preserved. Table, column,
+and sequence grants collapse per grantee and privilege,
+grantable if any grantor made it so.
+
+- 429 tests (2 new: shim and live Postgres multi-grantor
+  drop-undo hashes identical, grant option survives the
+  collapse), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.83 - 2026-12-19
 
 Postgres cascade child discovery no longer cross-matches

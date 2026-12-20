@@ -3187,6 +3187,32 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
         self.assertEqual(_security_state(self.conn, "notes"), before)
 
+    def test_multi_grantor_grants_capture_effective_privilege(self):
+        # The same privilege from two grantors (owner with grant
+        # option, delegate without) is two ACL entries but one
+        # effective privilege. The grantor is not preserved, so
+        # capture must collapse them: spelling every row gave
+        # "GRANT SELECT, SELECT ..." and an exact drop-undo
+        # reported a hash mismatch.
+        state = self._seed_security()
+        state["grants"] += [
+            (None, "app_reader", "SELECT", False),
+            (None, "app_writer", "UPDATE", False),
+        ]
+        state["grants"].sort(
+            key=lambda g: (g[0] or "", g[1] or "", g[2], g[3])
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        grants = _security_state(self.conn, "notes")["grants"]
+        self.assertIn((None, "app_reader", "SELECT", True), grants)
+        self.assertEqual(
+            grants.count((None, "app_writer", "UPDATE", False)), 1
+        )
+
     def test_human_security_change_is_hash_mismatch_not_reversed(self):
         self._seed_security()
         with self.guard.transaction() as tx:
@@ -5641,6 +5667,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP PUBLICATION IF EXISTS notes_pub")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
             cur.execute("DROP ROLE IF EXISTS txguard_owner")
+            cur.execute("DROP ROLE IF EXISTS txguard_delegate")
             _seed(cur.execute)
         self.raw.commit()
         self.db = PostgresAdapter(os.environ["TXGUARD_TEST_PG_DSN"])
@@ -5664,6 +5691,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("DROP PUBLICATION IF EXISTS notes_pub")
             cur.execute("DROP ROLE IF EXISTS txguard_reader")
             cur.execute("DROP ROLE IF EXISTS txguard_owner")
+            cur.execute("DROP ROLE IF EXISTS txguard_delegate")
         self.raw.commit()
         self.raw.close()
         self.tmp.cleanup()
@@ -5917,6 +5945,39 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 "'notes', 'body', 'SELECT')"
             )
             self.assertEqual(cur.fetchone(), (True, True, True))
+
+    def test_multi_grantor_grants_drop_rollback_hash_identical(self):
+        # Live form of the shim test above: a delegate and the
+        # owner both grant SELECT to the reader, so the ACL
+        # holds it twice. Drop-undo restores the effective
+        # privilege once and must hash identical.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute("CREATE ROLE txguard_delegate NOLOGIN")
+            cur.execute(
+                "GRANT SELECT ON notes TO txguard_delegate "
+                "WITH GRANT OPTION"
+            )
+            cur.execute("SET ROLE txguard_delegate")
+            cur.execute("GRANT SELECT ON notes TO txguard_reader")
+            cur.execute("RESET ROLE")
+            cur.execute("GRANT SELECT ON notes TO txguard_reader")
+            cur.execute(
+                "GRANT UPDATE ON notes TO txguard_reader "
+                "WITH GRANT OPTION"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT has_table_privilege('txguard_reader', "
+                "'notes', 'SELECT'), has_table_privilege("
+                "'txguard_reader', 'notes', 'UPDATE')"
+            )
+            self.assertEqual(cur.fetchone(), (True, True))
 
     def test_drop_rollback_restores_table_rules(self):
         with self.raw.cursor() as cur:

@@ -71,7 +71,9 @@ Honest limits, wider than SQLite's:
     forced as well (each partition's own flags replay with its
     dependents). The grantor of a grant is
     not preserved (recreated grants are granted by the adapter's
-    connection). The table's owner is captured too and handed
+    connection), so a privilege granted by several grantors
+    captures as the one effective privilege, grantable if any
+    grantor made it so. The table's owner is captured too and handed
     back after the dependents, so owner-implicit privileges
     follow the original owner, not the adapter's role; handing
     ownership over needs membership in that role (or superuser),
@@ -1469,14 +1471,27 @@ class PostgresAdapter:
                 "ORDER BY 1 NULLS FIRST, 2",
                 (seq["schema"], seq["name"]),
             )
+            # Effective privileges only, as with table grants
+            # above: one entry per grantee/privilege however
+            # many grantors granted it, grantable if any did.
+            effective_seq: dict[tuple, bool] = {}
+            for grantee, privilege, grantable, _comment in acl_rows:
+                if privilege is None:
+                    continue
+                key = (grantee, privilege)
+                effective_seq[key] = effective_seq.get(
+                    key, False
+                ) or bool(grantable)
             seq["grants"] = [
                 {
                     "grantee": grantee,
                     "privilege": privilege,
-                    "grantable": bool(grantable),
+                    "grantable": grantable,
                 }
-                for grantee, privilege, grantable, _comment in acl_rows
-                if privilege is not None
+                for (grantee, privilege), grantable in sorted(
+                    effective_seq.items(),
+                    key=lambda item: (item[0][0] or "", item[0][1]),
+                )
             ]
             seq["comment"] = acl_rows[0][3] if acl_rows else None
         # Inheritance and partitioning die with the table too. A
@@ -1878,9 +1893,23 @@ class PostgresAdapter:
                     f"SET ({', '.join(replayable)})"
                 )
         grant_statements: list[str] = []
-        grouped: dict[tuple, list[str]] = {}
+        # The same privilege can reach a grantee from several
+        # grantors (the owner and a delegate holding the grant
+        # option), and aclexplode then returns it once per
+        # grantor. The grantor is not preserved (see the module
+        # docstring), so capture the effective privilege: one
+        # entry per column/grantee/privilege, grantable if any
+        # grantor made it so. Spelling every row produced
+        # "GRANT SELECT, SELECT ..." and an exact drop-undo
+        # reported a hash mismatch, because the recreated ACL
+        # holds the privilege once, from the adapter.
+        effective: dict[tuple, bool] = {}
         for column, grantee, privilege, grantable in grant_rows:
-            grouped.setdefault((column, grantee, bool(grantable)), []).append(
+            key = (column, grantee, privilege)
+            effective[key] = effective.get(key, False) or bool(grantable)
+        grouped: dict[tuple, list[str]] = {}
+        for (column, grantee, privilege), grantable in effective.items():
+            grouped.setdefault((column, grantee, grantable), []).append(
                 privilege
             )
         for (column, grantee, grantable), privileges in grouped.items():
@@ -2474,7 +2503,7 @@ class PostgresAdapter:
                 ).append(grant["privilege"])
             for (grantee, grantable), privileges in grouped.items():
                 statement = (
-                    f"GRANT {', '.join(sorted(privileges))} "
+                    f"GRANT {', '.join(sorted(set(privileges)))} "
                     f"ON SEQUENCE {qualified} "
                     f"TO {_role_sql(grantee)}"
                 )
