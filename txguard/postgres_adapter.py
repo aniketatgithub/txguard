@@ -85,9 +85,16 @@ Honest limits, wider than SQLite's:
     describe exists again; one whose object could not be
     recreated fails there and reports as a hash mismatch. The
     primary-key constraint itself joins the captured
-    constraints for this: it recreates unnamed in CREATE
-    TABLE, so a custom-named primary key reports a mismatch
-    on drop-undo instead of silently coming back renamed.
+    constraints for this, and its name is captured with it:
+    CREATE TABLE spells the captured name, so a custom-named
+    primary key (a renamed partition clone, one that predated
+    the attach, or a clone pushed to a suffixed name by a
+    local index occupying the auto-generated one) comes back
+    under its own name instead of the auto-generated one,
+    while a human rename on a surviving table reports a hash
+    mismatch. A name a human took for another relation after
+    the drop falls back to the unnamed form, which canonical()
+    reports the same way.
     Physical table settings (unlogged persistence, tablespace,
     access method, and storage parameters such as fillfactor and
     autovacuum tuning) are captured and replayed first among the
@@ -874,8 +881,9 @@ class PostgresAdapter:
             quoted = '"' + entry["name"].replace(
                 chr(34), chr(34) * 2
             ) + '"'
-            # The primary key recreates unnamed in CREATE
-            # TABLE; capturing it above is for its name and
+            # The primary key recreates in CREATE TABLE under
+            # its captured name (see primary_key_name below);
+            # capturing it above is for that name and its
             # comment in canonical(), not an ADD CONSTRAINT
             # that would collide with the recreated key.
             if entry["partition"] and (
@@ -1983,6 +1991,25 @@ class PostgresAdapter:
                 for r in rows
             ],
             "primary_key": [r[0] for r in pk_rows],
+            # The primary key's constraint name, from the
+            # captured constraints: CREATE TABLE spells it, or
+            # a custom-named key (renamed partition clone,
+            # pre-attach key, clone suffixed past a local index
+            # occupying the auto-generated name) came back
+            # under the auto-generated name while rollback
+            # reported a mismatch it could have restored
+            # exactly, and in the suffixed case the local index
+            # then collided with the recreated key's index and
+            # was lost. In canonical() like the constraints it
+            # is read from, so a human rename is a mismatch.
+            "primary_key_name": next(
+                (
+                    entry["name"]
+                    for entry in constraints
+                    if entry["type"] == "p"
+                ),
+                None,
+            ),
             "sequences": sequences,
         }
         self._dropped_schemas[table] = meta
@@ -2579,9 +2606,26 @@ class PostgresAdapter:
                 definition += " NOT NULL"
             defs.append(definition)
         foreign = meta.get("foreign")
+        pk_clause = None
+        pk_clause_unnamed = None
         if meta["primary_key"] and not foreign:
             pk = ", ".join(f'"{c}"' for c in meta["primary_key"])
-            defs.append(f"PRIMARY KEY ({pk})")
+            pk_clause_unnamed = f"PRIMARY KEY ({pk})"
+            pk_name = meta.get("primary_key_name")
+            # Spell the captured name (see primary_key_name):
+            # unnamed, a custom-named key came back renamed to
+            # the auto-generated name, a partition clone no
+            # longer merged under its captured name on the
+            # reattach, and a clone suffixed past a local index
+            # occupying the auto-generated name recreated its
+            # index under that name, so the local index's
+            # replay collided and it was lost.
+            pk_clause = (
+                f"CONSTRAINT {_quote_ident(pk_name)} "
+                f"PRIMARY KEY ({pk})"
+                if pk_name
+                else pk_clause_unnamed
+            )
         if foreign:
             statement = (
                 f"CREATE FOREIGN TABLE {self._q(table)} "
@@ -2591,21 +2635,43 @@ class PostgresAdapter:
             )
             self._execute(statement)
             return
-        statement = f'CREATE TABLE {self._q(table)} ({", ".join(defs)})'
-        # A partitioned table recreated plain accepts the restored
-        # rows but routes nothing and its partitions have nowhere
-        # to reattach. The key is pg_catalog's own deparsing,
-        # shape-checked before it is spelled into DDL; one that
-        # does not match recreates plain and canonical() reports
-        # the mismatch.
-        partition_key = (meta.get("inheritance") or {}).get(
-            "partition_key"
-        )
-        if partition_key and re.fullmatch(
-            r"(RANGE|LIST|HASH) \(.+\)", partition_key
-        ):
-            statement += f" PARTITION BY {partition_key}"
-        self._execute(statement)
+
+        def create_statement(clause):
+            parts = defs + ([clause] if clause else [])
+            statement = (
+                f'CREATE TABLE {self._q(table)} '
+                f'({", ".join(parts)})'
+            )
+            # A partitioned table recreated plain accepts the
+            # restored rows but routes nothing and its
+            # partitions have nowhere to reattach. The key is
+            # pg_catalog's own deparsing, shape-checked before
+            # it is spelled into DDL; one that does not match
+            # recreates plain and canonical() reports the
+            # mismatch.
+            partition_key = (meta.get("inheritance") or {}).get(
+                "partition_key"
+            )
+            if partition_key and re.fullmatch(
+                r"(RANGE|LIST|HASH) \(.+\)", partition_key
+            ):
+                statement += f" PARTITION BY {partition_key}"
+            return statement
+
+        if pk_clause is not None and pk_clause != pk_clause_unnamed:
+            # A human may have taken the captured name for
+            # another relation after the drop (index names are
+            # schema-wide, and the key's index carries the
+            # constraint's name): the named form then fails, so
+            # fall back to unnamed under a savepoint and let
+            # canonical() report the rename as a mismatch
+            # instead of the restore crashing. Any other
+            # failure retries unnamed and raises there, as the
+            # unnamed form always did.
+            if not self._try_execute(create_statement(pk_clause)):
+                self._execute(create_statement(pk_clause_unnamed))
+        else:
+            self._execute(create_statement(pk_clause))
 
     @_mutation
     def insert_row(self, table: str, row: dict) -> None:

@@ -321,6 +321,7 @@ def _constraint_entry(name, definition, parent=None):
         "FOREIGN": "f",
         "UNIQUE": "u",
         "EXCLUDE": "x",
+        "PRIMARY": "p",
     }.get(base.split(" ", 1)[0].upper(), "c")
     return {
         "name": name,
@@ -337,6 +338,81 @@ def _constraint_entry(name, definition, parent=None):
         "inhcount": 0,
         "inherited_from": set(),
     }
+
+
+def _occupied_relation_names(conn):
+    """Schema-wide relation names a primary key's index cannot
+    reuse: tables, explicit indexes, and modeled constraints
+    (unique / primary-key constraint names are their indexes'
+    names in Postgres)."""
+    names = {
+        row[0]
+        for row in conn._sqlite.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE name NOT LIKE 'sqlite_%'"
+        )
+    }
+    names |= {name for _table, name in conn._index_definitions}
+    names |= {
+        entry["name"]
+        for entries in conn._constraints.values()
+        for entry in entries
+    }
+    return names
+
+
+def _auto_pk_name(conn, table):
+    """Postgres' auto-generated primary-key name for a table,
+    numbered past a relation already occupying it."""
+    base = f"{table}_pkey"
+    name, suffix = base, 1
+    occupied = _occupied_relation_names(conn)
+    while name in occupied:
+        name = f"{base}{suffix}"
+        suffix += 1
+    return name
+
+
+def _inline_pk_entry(conn, table, sql):
+    """The primary-key constraint a CREATE TABLE spells inline
+    (table-level named or unnamed, or column-level), as a
+    constraint entry, or None. An explicit name another
+    relation already occupies raises, as Postgres refuses the
+    duplicate index name; an unnamed key takes the
+    auto-generated name, numbered past an occupant."""
+    text = " ".join(sql.split())
+    m = re.search(
+        r'CONSTRAINT "?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"PRIMARY KEY \(([^)]*)\)",
+        text,
+    )
+    if m:
+        name, columns = m.groups()
+    else:
+        m = re.search(r"(?<!\w)PRIMARY KEY \(([^)]*)\)", text)
+        if m:
+            name, columns = None, m.group(1)
+        else:
+            m = re.search(
+                r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+'
+                r"(?:BIGINT|BIGSERIAL|INTEGER|SERIAL|TEXT|UUID)"
+                r"(?:\s+GENERATED (?:ALWAYS|BY DEFAULT) "
+                r"AS IDENTITY(?:\s*\([^)]*\))?)?"
+                r'\s+(?:CONSTRAINT "?([A-Za-z_][A-Za-z0-9_]*)"?'
+                r"\s+)?PRIMARY KEY\b",
+                text,
+            )
+            if not m:
+                return None
+            columns, name = m.group(1), m.group(2)
+    cols = ", ".join(
+        c.strip().strip('"') for c in columns.split(",")
+    )
+    if name is None:
+        name = _auto_pk_name(conn, table)
+    elif name in _occupied_relation_names(conn):
+        raise Exception(f'relation "{name}" already exists')
+    return _constraint_entry(name, f"PRIMARY KEY ({cols})")
 
 
 def _is_partition(conn, table):
@@ -371,7 +447,11 @@ def _clone_constraints(conn, parent_table, only_child=None):
     merge the same way on an identical definition under any
     name; otherwise the clone takes the auto-generated
     <child>_<columns>_key name, numbered when a local unique
-    or exclusion constraint already occupies it."""
+    or exclusion constraint already occupies it. Primary keys
+    merge the same way; otherwise the clone takes
+    <child>_pkey, numbered when a local index already
+    occupies it, and a partition carrying a differently
+    defined primary key refuses the parent's."""
     for child, state in list(conn._inheritance.items()):
         links = [
             p for p in state["parents"] if p["name"] == parent_table
@@ -394,7 +474,7 @@ def _clone_constraints(conn, parent_table, only_child=None):
                     if e["definition"] == entry["definition"]
                     and e["contype"] == entry["contype"]
                     and (
-                        entry["contype"] == "u"
+                        entry["contype"] in ("u", "p")
                         or (
                             entry["contype"] == "f"
                             and e["validated"]
@@ -404,9 +484,9 @@ def _clone_constraints(conn, parent_table, only_child=None):
                 None,
             )
             if is_partition and identical is not None:
-                # Identical unique / validated FK already on
-                # the partition merges into the clone under
-                # its own name (see docstring).
+                # Identical unique / primary-key / validated FK
+                # already on the partition merges into the
+                # clone under its own name (see docstring).
                 identical["parent"] = entry["name"]
                 identical["local"] = False
                 identical["inhcount"] = 1
@@ -435,6 +515,22 @@ def _clone_constraints(conn, parent_table, only_child=None):
                     {
                         **entry,
                         "name": name,
+                        "parent": entry["name"],
+                        "local": False,
+                        "inhcount": 1,
+                        "inherited_from": {parent_table},
+                    }
+                )
+            elif entry["contype"] == "p" and is_partition:
+                if any(e["contype"] == "p" for e in entries):
+                    raise Exception(
+                        "multiple primary keys for table "
+                        f'"{child}" are not allowed'
+                    )
+                entries.append(
+                    {
+                        **entry,
+                        "name": _auto_pk_name(conn, child),
                         "parent": entry["name"],
                         "local": False,
                         "inhcount": 1,
@@ -605,6 +701,50 @@ def _parse_constraint(conn, sql):
             or _inheritance_state(conn, table)["partition_key"]
         ):
             _clone_constraints(conn, table)
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? ADD PRIMARY KEY '
+        r"\(([^)]*)\)$",
+        text,
+    )
+    if m:
+        table, columns = m.groups()
+        cols = ", ".join(
+            c.strip().strip('"') for c in columns.split(",")
+        )
+        entries = conn._constraints.setdefault(table, [])
+        entries.append(
+            _constraint_entry(
+                _auto_pk_name(conn, table),
+                f"PRIMARY KEY ({cols})",
+            )
+        )
+        entries.sort(key=lambda e: e["name"])
+        if _inheritance_state(conn, table)["partition_key"]:
+            _clone_constraints(conn, table)
+        return True
+    m = re.match(
+        r'ALTER TABLE (?:"?public"?\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? RENAME CONSTRAINT '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? TO '
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
+        text,
+    )
+    if m:
+        table, old, new = m.groups()
+        for entry in conn._constraints.get(table, []):
+            if entry["name"] == old:
+                entry["name"] = new
+        # A clone's parent linkage follows the parent
+        # constraint's rename; renaming a clone touches only
+        # the clone, whose entry above already moved.
+        for entries in conn._constraints.values():
+            for entry in entries:
+                if entry["parent"] == old:
+                    entry["parent"] = new
+        for entries in conn._constraints.values():
+            entries.sort(key=lambda e: e["name"])
         return True
     m = re.match(
         r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
@@ -1885,9 +2025,11 @@ class _ShimCursor:
         self._cur = conn._sqlite.cursor()
         self._rows = []
         self.rowcount = -1
+        self._pending_pk = None
 
     def execute(self, sql, params=()):
         params = tuple(params or ())
+        self._pending_pk = None
         if "information_schema.tables" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
@@ -1923,6 +2065,29 @@ class _ShimCursor:
             )
             create_sql = (self._cur.fetchone() or [""])[0] or ""
             self._cur.execute(f'PRAGMA table_xinfo("{table}")')
+            # A modeled primary key (ALTER TABLE ADD, or a
+            # partition clone) makes its columns NOT NULL in
+            # Postgres even though sqlite's table never gained
+            # the key.
+            pk_entry = next(
+                (
+                    e
+                    for e in self._conn._constraints.get(table, [])
+                    if e["contype"] == "p"
+                ),
+                None,
+            )
+            modeled_pk = set()
+            if pk_entry is not None:
+                cols = re.search(
+                    r"PRIMARY KEY \(([^)]*)\)",
+                    pk_entry["definition"],
+                )
+                if cols:
+                    modeled_pk = {
+                        c.strip().strip('"')
+                        for c in cols.group(1).split(",")
+                    }
             self._rows = []
             for _cid, name, decl, notnull, default, pk, hidden in (
                 self._cur.fetchall()
@@ -1967,7 +2132,9 @@ class _ShimCursor:
                         None,
                         None,
                         None,
-                        "NO" if notnull or pk else "YES",
+                        "NO"
+                        if notnull or pk or name in modeled_pk
+                        else "YES",
                         None if generated or identity else default,
                         "YES" if identity else "NO",
                         (
@@ -2252,9 +2419,10 @@ class _ShimCursor:
             state = _security_state(self._conn, params[1])
             self._rows = list(state["grants"])
         elif "pg_get_constraintdef" in sql:
-            # Constraints added with ALTER TABLE live in Python
-            # state; inline CREATE TABLE constraints stay
-            # unmodeled, as before. pg_get_constraintdef spells
+            # Constraints live in Python state: ALTER TABLE
+            # additions and inline primary keys. Other inline
+            # CREATE TABLE constraints stay unmodeled, as
+            # before. pg_get_constraintdef spells
             # NOT VALID for an unvalidated check / FK.
             entries = self._conn._constraints.get(params[1], [])
             def render(entry):
@@ -2292,6 +2460,32 @@ class _ShimCursor:
             pk = sorted(
                 (r[5], r[1]) for r in self._cur.fetchall() if r[5]
             )
+            if not pk:
+                # A key added with ALTER TABLE (or cloned onto
+                # a partition) lives only in modeled state;
+                # sqlite's table never gained the columns.
+                entry = next(
+                    (
+                        e
+                        for e in self._conn._constraints.get(
+                            table, []
+                        )
+                        if e["contype"] == "p"
+                    ),
+                    None,
+                )
+                if entry is not None:
+                    cols = re.search(
+                        r"PRIMARY KEY \(([^)]*)\)",
+                        entry["definition"],
+                    )
+                    if cols:
+                        pk = [
+                            (i + 1, c.strip().strip('"'))
+                            for i, c in enumerate(
+                                cols.group(1).split(",")
+                            )
+                        ]
             self._rows = [(name,) for _pos, name in pk]
         elif (seq_rows := _parse_sequence(self._conn, sql, params)) is not None:
             self._rows = seq_rows
@@ -2366,6 +2560,19 @@ class _ShimCursor:
                     if key[0] != gone
                 }
             if create_m:
+                # An inline primary key is a modeled constraint
+                # (its name is its index's name); registration
+                # waits for the CREATE to succeed below, and an
+                # explicit name another relation occupies
+                # raises here, as Postgres refuses it.
+                pk_entry = _inline_pk_entry(
+                    self._conn, create_m.group(1), sql
+                )
+                if pk_entry is not None:
+                    self._pending_pk = (
+                        create_m.group(1),
+                        pk_entry,
+                    )
                 # sqlite has no PARTITION BY; record the key in
                 # state and strip the clause before translating.
                 part_m = re.search(
@@ -2510,6 +2717,14 @@ class _ShimCursor:
                 r"DEFAULT (nextval\('[^']*'\))", r"DEFAULT (\1)", translated
             )
             self._cur.execute(translated, params)
+            if self._pending_pk is not None:
+                pk_table, pk_entry = self._pending_pk
+                entries = self._conn._constraints.setdefault(
+                    pk_table, []
+                )
+                entries.append(pk_entry)
+                entries.sort(key=lambda e: e["name"])
+                self._pending_pk = None
             self._rows = (
                 self._cur.fetchall() if self._cur.description else []
             )
@@ -4296,8 +4511,16 @@ class PostgresAdapterShimTests(unittest.TestCase):
             tx.call("db_drop_table", table="events")
         report = tx.rollback()
         self.assertTrue(report.hash_match, report.conflicts)
-        parent = self.conn._constraints["events"][0]
-        clone = self.conn._constraints["events_a"][0]
+        parent = next(
+            e
+            for e in self.conn._constraints["events"]
+            if e["name"] == "events_body_nonempty"
+        )
+        clone = next(
+            e
+            for e in self.conn._constraints["events_a"]
+            if e["name"] == "events_body_nonempty"
+        )
         self.assertFalse(parent["validated"])
         self.assertTrue(clone["validated"])
         self.assertEqual(clone["parent"], "events_body_nonempty")
@@ -4326,7 +4549,11 @@ class PostgresAdapterShimTests(unittest.TestCase):
         report = tx.rollback()
         self.assertFalse(report.hash_match)
         self.assertTrue(
-            self.conn._constraints["events_a"][0]["validated"]
+            next(
+                e
+                for e in self.conn._constraints["events_a"]
+                if e["name"] == "events_body_nonempty"
+            )["validated"]
         )
 
     def _seed_merged_check(self, parent_constraint=True):
@@ -4450,7 +4677,11 @@ class PostgresAdapterShimTests(unittest.TestCase):
         }
         self.assertEqual(
             sorted(entries),
-            ["events_a_ref_id_fkey", "events_ref_fk"],
+            [
+                "events_a_pkey",
+                "events_a_ref_id_fkey",
+                "events_ref_fk",
+            ],
         )
         clone = entries["events_a_ref_id_fkey"]
         self.assertEqual(clone["parent"], "events_ref_fk")
@@ -4800,6 +5031,215 @@ class PostgresAdapterShimTests(unittest.TestCase):
             "CREATE UNIQUE INDEX events_uq_idx "
             "ON events (id, k)",
             "events",
+        )
+
+    def _pk_entries(self):
+        return {
+            table: {
+                e["name"]: (e["parent"], e["contype"])
+                for e in self.conn._constraints.get(table, [])
+                if e["contype"] == "p"
+            }
+            for table in ("events", "events_a")
+        }
+
+    def _assert_partition_pk_names(self, setup, drop):
+        cur = self.conn.cursor()
+        for statement in setup:
+            cur.execute(statement)
+        self.conn.commit()
+        expected = self._pk_entries()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table=drop)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(self._pk_entries(), expected)
+        return expected
+
+    _PK_PARENT = (
+        "CREATE TABLE events (id BIGINT, k BIGINT, email TEXT, "
+        "CONSTRAINT events_pk PRIMARY KEY (id, k)) "
+        "PARTITION BY RANGE (k)"
+    )
+    _PK_CLONE_CUSTOM = [
+        _PK_PARENT,
+        "CREATE TABLE events_a (id BIGINT, k BIGINT, "
+        "email TEXT, CONSTRAINT my_pk PRIMARY KEY (id, k))",
+        "ALTER TABLE events ATTACH PARTITION events_a "
+        "FOR VALUES FROM (0) TO (10)",
+        "INSERT INTO events VALUES (1, 1, 'a@x')",
+    ]
+    _PK_CLONE_RENAMED = [
+        _PK_PARENT,
+        "CREATE TABLE events_a (id BIGINT, k BIGINT, "
+        "email TEXT, PRIMARY KEY (id, k))",
+        "ALTER TABLE events ATTACH PARTITION events_a "
+        "FOR VALUES FROM (0) TO (10)",
+        "ALTER TABLE events_a RENAME CONSTRAINT "
+        "events_a_pkey TO my_pk",
+        "INSERT INTO events VALUES (1, 1, 'a@x')",
+    ]
+    _PK_CLONE_SUFFIXED = [
+        "CREATE TABLE events (id BIGINT, k BIGINT, "
+        "email TEXT) PARTITION BY RANGE (k)",
+        "CREATE TABLE events_a (id BIGINT, k BIGINT, "
+        "email TEXT)",
+        "ALTER TABLE events ATTACH PARTITION events_a "
+        "FOR VALUES FROM (0) TO (10)",
+        "CREATE INDEX events_a_pkey ON events_a (id)",
+        "ALTER TABLE events ADD PRIMARY KEY (id, k)",
+        "INSERT INTO events VALUES (1, 1, 'a@x')",
+    ]
+
+    def test_drop_partition_restores_clone_pk_custom_name(self):
+        # A primary key that predated the attach merges into
+        # the parent key's clone under its own custom name.
+        # CREATE TABLE recreated the key unnamed, so the clone
+        # came back under the auto-generated name and rollback
+        # reported a mismatch it could have restored exactly.
+        # The captured name is now spelled in CREATE TABLE.
+        expected = self._assert_partition_pk_names(
+            self._PK_CLONE_CUSTOM, "events_a"
+        )
+        self.assertEqual(
+            expected,
+            {
+                "events": {"events_pk": (None, "p")},
+                "events_a": {"my_pk": ("events_pk", "p")},
+            },
+        )
+
+    def test_drop_parent_restores_clone_pk_custom_name(self):
+        # Same through the partitioned parent, whose own
+        # custom key name also came back auto-generated.
+        self._assert_partition_pk_names(
+            self._PK_CLONE_CUSTOM, "events"
+        )
+
+    def test_drop_partition_restores_renamed_clone_pk(self):
+        # A clone renamed after the attach keeps its name the
+        # same way; unnamed recreation renamed it back.
+        self._assert_partition_pk_names(
+            self._PK_CLONE_RENAMED, "events_a"
+        )
+
+    def test_drop_parent_restores_renamed_clone_pk(self):
+        self._assert_partition_pk_names(
+            self._PK_CLONE_RENAMED, "events"
+        )
+
+    def test_drop_partition_restores_suffixed_clone_pk(self):
+        # A local index occupying the auto-generated clone
+        # name pushes the clone to a suffixed name. Unnamed
+        # recreation took the plain name for the key's index,
+        # so the local index's replay collided and it was
+        # lost. Spelling the suffixed name leaves the plain
+        # name for the local index.
+        expected = self._assert_partition_pk_names(
+            self._PK_CLONE_SUFFIXED, "events_a"
+        )
+        self.assertEqual(
+            expected["events_a"],
+            {"events_a_pkey1": ("events_pkey", "p")},
+        )
+        self.assertIn(
+            ("events_a_pkey", False, "id"),
+            _index_entries(self.conn, "events_a"),
+        )
+
+    def test_drop_parent_restores_suffixed_clone_pk(self):
+        self._assert_partition_pk_names(
+            self._PK_CLONE_SUFFIXED, "events"
+        )
+        self.assertIn(
+            ("events_a_pkey", False, "id"),
+            _index_entries(self.conn, "events_a"),
+        )
+
+    def test_drop_rollback_restores_custom_pk_name(self):
+        # The plain-table form: a custom-named primary key
+        # came back under the auto-generated name.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE scratch (id BIGINT, "
+            "CONSTRAINT my_pk PRIMARY KEY (id))"
+        )
+        cur.execute("INSERT INTO scratch VALUES (1)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            [
+                e["name"]
+                for e in self.conn._constraints["scratch"]
+                if e["contype"] == "p"
+            ],
+            ["my_pk"],
+        )
+
+    def test_human_pk_rename_is_hash_mismatch(self):
+        # The name is in canonical(), so a human rename on a
+        # surviving table surfaces instead of being reversed.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE scratch (id BIGINT, "
+            "CONSTRAINT my_pk PRIMARY KEY (id))"
+        )
+        cur.execute("INSERT INTO scratch VALUES (1)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="scratch", row={"id": 2}
+            )
+        cur.execute(
+            "ALTER TABLE scratch RENAME CONSTRAINT "
+            "my_pk TO renamed_pk"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            [
+                e["name"]
+                for e in self.conn._constraints["scratch"]
+                if e["contype"] == "p"
+            ],
+            ["renamed_pk"],
+        )
+
+    def test_drop_rollback_pk_name_taken_falls_back(self):
+        # A human taking the captured name for another
+        # relation after the drop (index names are
+        # schema-wide) must not crash the restore: the key
+        # recreates unnamed and canonical() reports the
+        # rename as a mismatch, rows intact.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE scratch (id BIGINT, "
+            "CONSTRAINT my_pk PRIMARY KEY (id))"
+        )
+        cur.execute("CREATE TABLE other (id BIGINT)")
+        cur.execute("INSERT INTO scratch VALUES (1)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        cur.execute("CREATE INDEX my_pk ON other (id)")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            [r["id"] for r in self.db.get_table("scratch")],
+            [1],
+        )
+        self.assertEqual(
+            [
+                e["name"]
+                for e in self.conn._constraints["scratch"]
+                if e["contype"] == "p"
+            ],
+            ["scratch_pkey"],
         )
 
     def test_dsn_without_driver_is_a_clear_error(self):
@@ -6281,6 +6721,148 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                             cur.fetchall(), expected
                         )
                     self.raw.commit()
+
+    def test_drop_rollback_restores_pk_names(self):
+        # CREATE TABLE recreated the primary key unnamed, so a
+        # custom-named key (plain table, parent, a clone that
+        # predated the attach or was renamed after it) came
+        # back under the auto-generated name, and a clone
+        # pushed to a suffixed name by a local index occupying
+        # the auto-generated one recreated its index under the
+        # plain name, so the local index's replay collided and
+        # it was lost. The captured name is now spelled in
+        # CREATE TABLE; a name a human took for another
+        # relation after the drop falls back to unnamed and
+        # reports a mismatch instead of crashing the restore.
+        scenarios = [
+            (
+                [
+                    "CREATE TABLE events (id BIGINT, k BIGINT, "
+                    "CONSTRAINT events_pk PRIMARY KEY (id, k)) "
+                    "PARTITION BY RANGE (k)",
+                    "CREATE TABLE events_a (id BIGINT, "
+                    "k BIGINT, CONSTRAINT my_pk "
+                    "PRIMARY KEY (id, k))",
+                    "ALTER TABLE events ATTACH PARTITION "
+                    "events_a FOR VALUES FROM (0) TO (10)",
+                ],
+                [("events", "events_pk"), ("events_a", "my_pk")],
+            ),
+            (
+                [
+                    "CREATE TABLE events (id BIGINT, k BIGINT, "
+                    "CONSTRAINT events_pk PRIMARY KEY (id, k)) "
+                    "PARTITION BY RANGE (k)",
+                    "CREATE TABLE events_a PARTITION OF events "
+                    "FOR VALUES FROM (0) TO (10)",
+                    "ALTER TABLE events_a RENAME CONSTRAINT "
+                    "events_a_pkey TO my_pk",
+                ],
+                [("events", "events_pk"), ("events_a", "my_pk")],
+            ),
+            (
+                [
+                    "CREATE TABLE events (id BIGINT, k BIGINT) "
+                    "PARTITION BY RANGE (k)",
+                    "CREATE TABLE events_a PARTITION OF events "
+                    "FOR VALUES FROM (0) TO (10)",
+                    "CREATE INDEX events_a_pkey "
+                    "ON events_a (id)",
+                    "ALTER TABLE events ADD PRIMARY KEY (id, k)",
+                ],
+                [
+                    ("events", "events_pkey"),
+                    ("events_a", "events_a_pkey1"),
+                ],
+            ),
+        ]
+        for setup, expected in scenarios:
+            for drop in ("events_a", "events"):
+                with self.subTest(setup=setup, drop=drop):
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "DROP TABLE IF EXISTS events CASCADE"
+                        )
+                        for statement in setup:
+                            cur.execute(statement)
+                        cur.execute(
+                            "INSERT INTO events VALUES (1, 1)"
+                        )
+                    self.raw.commit()
+                    with self.guard.transaction() as tx:
+                        tx.call("db_drop_table", table=drop)
+                    report = tx.rollback()
+                    self.assertTrue(
+                        report.hash_match, report.conflicts
+                    )
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "SELECT t.relname, c.conname "
+                            "FROM pg_constraint c "
+                            "JOIN pg_class t "
+                            "ON t.oid = c.conrelid "
+                            "WHERE c.contype = 'p' "
+                            "AND t.relname LIKE 'events%' "
+                            "ORDER BY t.relname"
+                        )
+                        self.assertEqual(
+                            cur.fetchall(), expected
+                        )
+                        if expected[1][1] == "events_a_pkey1":
+                            cur.execute(
+                                "SELECT indexrelid::regclass::text "
+                                "FROM pg_index "
+                                "WHERE indrelid = "
+                                "'events_a'::regclass "
+                                "ORDER BY 1"
+                            )
+                            self.assertEqual(
+                                [
+                                    row[0]
+                                    for row in cur.fetchall()
+                                ],
+                                [
+                                    "events_a_pkey",
+                                    "events_a_pkey1",
+                                ],
+                            )
+                    self.raw.commit()
+        # Plain custom name, and the human-taken-name fallback.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "DROP TABLE IF EXISTS other, scratch CASCADE"
+            )
+            cur.execute(
+                "CREATE TABLE scratch (id BIGINT, "
+                "CONSTRAINT my_pk PRIMARY KEY (id))"
+            )
+            cur.execute("CREATE TABLE other (id BIGINT)")
+            cur.execute("INSERT INTO scratch VALUES (1)")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="scratch")
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE INDEX my_pk ON other (id)")
+        self.raw.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = 'scratch'::regclass "
+                "AND contype = 'p'"
+            )
+            self.assertEqual(
+                cur.fetchall(), [("scratch_pkey",)]
+            )
+            cur.execute("SELECT id FROM scratch")
+            self.assertEqual(cur.fetchall(), [(1,)])
+            cur.execute("DROP TABLE other, scratch CASCADE")
+        self.raw.commit()
 
     def test_drop_rollback_restores_sequence_publication(self):
         # An owned sequence explicitly added to a publication

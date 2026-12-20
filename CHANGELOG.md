@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.73 - 2026-12-19
+
+Postgres primary-key names are now restored exactly.
+CREATE TABLE recreated the key unnamed, so a custom-named
+key (plain table, partitioned parent, a clone that
+predated the attach or was renamed after it) came back
+under the auto-generated name, and a clone pushed to a
+suffixed name by a local index occupying the
+auto-generated one recreated its index under the plain
+name, so the local index's replay collided and it was
+lost, while rollback reported a mismatch it could have
+restored exactly. The captured name is now spelled in
+CREATE TABLE, so the clone merges back under its own
+name and the suffixed clone leaves the plain name for
+the local index. A name a human took for another
+relation after the drop falls back to the unnamed form
+and reports a hash mismatch instead of crashing the
+restore; a human rename on a surviving table reports
+the same way.
+
+- 404 tests (10 new: 9 shim, 1 live Postgres in CI),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.72 - 2026-12-19
 
 Postgres partition plain-index names are now restored
