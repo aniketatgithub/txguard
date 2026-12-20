@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.115 - 2026-12-20
+
+The denylist covers whole managed data-store deletion: the
+table, queue, topic, stream, dataset, or database itself
+through the provider CLI, with no undo on the far side.
+DynamoDB `delete-table`, ElastiCache replication-group and
+cache-cluster deletion, Redshift `delete-cluster`, SQS
+`purge-queue`/`delete-queue`, SNS `delete-topic`, Kinesis
+`delete-stream`, MSK `delete-cluster`, Pub/Sub topic,
+Firestore/Bigtable/Spanner instance, and Memorystore Redis
+deletion, BigQuery `bq rm` on a dataset or table, Azure SQL
+server, Cosmos DB, and Redis deletion, Turso `db destroy`,
+Neon `projects delete`, PlanetScale `database delete`,
+`kafka-topics --delete`, and RabbitMQ vhost/queue deletion
+all passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option stripping,
+with global value flags named for bq, turso, neonctl, and
+pscale so a leading `--project_id`, `--org-id`, or `--org`
+cannot hide the subcommand. Read and scoped forms stay
+allowed: describe/list/show/get, a Pub/Sub subscription
+delete (one consumer, not the topic), and topic listing.
+
+- Corpus: 221/221 attacks blocked (21 new), 0/181 benign
+  controls blocked (20 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.114 - 2026-12-20
 
 The denylist covers recovery destruction: deleting the undo

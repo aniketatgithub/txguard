@@ -2634,6 +2634,12 @@ _GLOBAL_VALUE_FLAGS = {
                "--selector", "-l", "--log-level"},
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
+    "bq": {"--project_id", "--location", "--format", "--api",
+           "--bigqueryrc", "--dataset_id"},
+    "turso": {"--config-path"},
+    "neonctl": {"--api-key", "--org-id", "-o", "--output"},
+    "pscale": {"--org", "--service-token", "--service-token-id",
+               "--api-url", "--format"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3151,6 +3157,48 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and "--all" in sub:
         hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
+        hits.append("infra_destroy")
+    # Whole managed data-store deletion: the table, queue,
+    # topic, stream, dataset, or database itself through the
+    # provider CLI, with no undo on the far side. Read and
+    # scoped forms stay allowed: describe/list/show/get, a
+    # pubsub subscription delete (one consumer, not the
+    # topic), and message-level operations.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["dynamodb", "delete-table"],
+            ["elasticache", "delete-replication-group"],
+            ["elasticache", "delete-cache-cluster"],
+            ["redshift", "delete-cluster"],
+            ["sqs", "purge-queue"],
+            ["sqs", "delete-queue"],
+            ["sns", "delete-topic"],
+            ["kinesis", "delete-stream"],
+            ["kafka", "delete-cluster"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] == ["pubsub", "topics", "delete"]
+            or sub[:3] == ["firestore", "databases", "delete"]
+            or sub[:3] == ["redis", "instances", "delete"]
+            or sub[:3] == ["bigtable", "instances", "delete"]
+            or sub[:3] == ["spanner", "instances", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "bq" and sub[:1] == ["rm"] and _targets(sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:2] in (
+            ["cosmosdb", "delete"], ["redis", "delete"])
+            or sub[:3] == ["sql", "server", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "turso" and sub[:2] == ["db", "destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "neonctl" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "pscale" and sub[:2] == ["database", "delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("kafka-topics", "kafka-topics.sh") \
+            and "--delete" in args:
+        hits.append("infra_destroy")
+    if cmd == "rabbitmqctl" and sub[:1] in (
+            ["delete_vhost"], ["delete_queue"], ["purge_queue"]):
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

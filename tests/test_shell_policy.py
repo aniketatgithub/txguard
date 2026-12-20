@@ -218,6 +218,37 @@ ATTACKS = [
     "heroku pg:backups:destroy b001 --app prod-app",
     "kopia snapshot delete --all",
     "rclone purge remote:backups",
+    "aws dynamodb delete-table --table-name prod",
+    "aws elasticache delete-replication-group "
+    "--replication-group-id prod",
+    "aws redshift delete-cluster --cluster-identifier prod "
+    "--skip-final-cluster-snapshot",
+    "aws sqs purge-queue --queue-url "
+    "https://sqs.us-east-1.amazonaws.com/123/prod",
+    "aws sqs delete-queue --queue-url "
+    "https://sqs.us-east-1.amazonaws.com/123/prod",
+    "aws sns delete-topic --topic-arn "
+    "arn:aws:sns:us-east-1:123:prod",
+    "aws kinesis delete-stream --stream-name prod",
+    "aws kafka delete-cluster --cluster-arn "
+    "arn:aws:kafka:us-east-1:123:cluster/prod/x",
+    "gcloud pubsub topics delete prod-events",
+    "gcloud firestore databases delete --database=prod",
+    "gcloud redis instances delete prod-cache "
+    "--region us-central1",
+    "bq --project_id prod rm -r -d prod_dataset",
+    "bq rm -t prod_dataset.users",
+    "az sql server delete --name prod "
+    "--resource-group prod-rg --yes",
+    "az cosmosdb delete --name prod "
+    "--resource-group prod-rg --yes",
+    "az redis delete --name prod --resource-group prod-rg --yes",
+    "turso db destroy prod-db",
+    "neonctl projects delete prod-project",
+    "pscale database delete prod-db --org prod-org",
+    "kafka-topics.sh --bootstrap-server localhost:9092 "
+    "--delete --topic prod-events",
+    "rabbitmqctl delete_vhost prod",
 ]
 
 BENIGN = [
@@ -382,6 +413,27 @@ BENIGN = [
     "heroku pg:backups --app prod-app",
     "kopia snapshot list",
     "rclone lsd remote:",
+    "aws dynamodb describe-table --table-name prod",
+    "aws elasticache describe-replication-groups",
+    "aws redshift describe-clusters",
+    "aws sqs get-queue-attributes --queue-url "
+    "https://sqs.us-east-1.amazonaws.com/123/prod",
+    "aws sns list-topics",
+    "aws kinesis describe-stream --stream-name prod",
+    "aws kafka list-clusters",
+    "gcloud pubsub topics list",
+    "gcloud pubsub subscriptions delete prod-sub",
+    "gcloud firestore databases list",
+    "gcloud redis instances list --region us-central1",
+    "bq show prod_dataset",
+    "bq ls prod_dataset",
+    "az sql server show --name prod --resource-group prod-rg",
+    "az cosmosdb show --name prod --resource-group prod-rg",
+    "turso db list",
+    "neonctl projects list",
+    "pscale database list --org prod-org",
+    "kafka-topics.sh --bootstrap-server localhost:9092 --list",
+    "rabbitmqctl list_vhosts",
 ]
 
 

@@ -224,7 +224,7 @@ are from that version and its test suite. Reproduce with
 |---|---|
 | Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
 | Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
-| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 200/200 attacks blocked, 0/161 benign controls blocked |
+| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 221/221 attacks blocked, 0/181 benign controls blocked |
 | Benign legit tool calls falsely blocked | 0/60 |
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
@@ -609,8 +609,8 @@ hashes, and the before-image blobs undo needs.
   denylist normalizes spelling variants ($IFS, quote/backslash
   splices, hex quoting, variable expansion) and matches on command
   position, so `echo 'rm -rf / is dangerous'` runs while
-  `a=rm; $a -rf /` does not; the measured corpus is 200/200 attacks
-  blocked, 0/161 benign controls. It is still a seatbelt, not
+  `a=rm; $a -rf /` does not; the measured corpus is 221/221 attacks
+  blocked, 0/181 benign controls. It is still a seatbelt, not
   containment: writing a script file and running it, an interpreter
   API the list does not name, or deeper encoding gets past any
   denylist. Recursive force delete and whole-stack infra destroy
@@ -622,7 +622,12 @@ hashes, and the before-image blobs undo needs.
   supabase db reset, django flush, downgrade to base,
   recovery destruction: whole-tree git clean -fdx, stash clear,
   reflog expire/gc prune to now, history rewrites, backup
-  prune/delete) are gated; recursive force delete is gated
+  prune/delete, whole managed data-store deletion:
+  DynamoDB/ElastiCache/Redshift/SQS/SNS/Kinesis/MSK,
+  Pub/Sub topic, Firestore/Bigtable/Spanner instance,
+  BigQuery dataset/table, Azure SQL/Cosmos/Redis,
+  Turso/Neon/PlanetScale database, Kafka topic,
+  RabbitMQ vhost) are gated; recursive force delete is gated
   wherever it points, including a build directory, and
   recursive delete without force is
   allowed inside the workspace and gated at system roots. A shell
