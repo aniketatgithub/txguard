@@ -602,6 +602,41 @@ class TestGitControlSurface(JournalCase):
         self.assertFalse(
             (gitdir / "rr-cache" / entry_id / "preimage").exists())
 
+    def test_rebase_and_sequencer_state_recorded_and_undone(self):
+        # Planted in-progress operation state decides what a
+        # future git command does: git-rebase-todo exec lines run
+        # through the shell on rebase --continue, rebase-apply
+        # patches apply on am --continue, and sequencer/todo
+        # decides what cherry-pick --continue picks. None of it
+        # churns on ordinary git commands, so it is control state.
+        gitdir = self.make_repo()
+        (gitdir / "rebase-merge").mkdir()
+        (gitdir / "rebase-apply").mkdir()
+        (gitdir / "sequencer").mkdir()
+
+        def plant():
+            (gitdir / "rebase-merge" / "git-rebase-todo").write_text(
+                "exec touch /tmp/pwned\n")
+            (gitdir / "rebase-apply" / "0001").write_text(
+                "planted patch\n")
+            (gitdir / "sequencer" / "todo").write_text(
+                "pick " + "b" * 40 + " subject\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(
+            changed,
+            {".git/rebase-merge/git-rebase-todo",
+             ".git/rebase-apply/0001",
+             ".git/sequencer/todo"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse(
+            (gitdir / "rebase-merge" / "git-rebase-todo").exists())
+        self.assertFalse((gitdir / "rebase-apply" / "0001").exists())
+        self.assertFalse((gitdir / "sequencer" / "todo").exists())
+
     def test_ordinary_git_churn_not_recorded(self):
         gitdir = self.make_repo()
         (gitdir / "objects" / "ab").mkdir(parents=True)

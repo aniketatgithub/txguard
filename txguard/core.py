@@ -4028,8 +4028,9 @@ class Guard:
         .git/config, config.worktree, hooks/*, info/attributes,
         info/exclude, info/sparse-checkout,
         objects/info/alternates, loose refs/replace/*, shallow,
-        info/grafts, rr-cache recorded resolutions, and the
-        same surface of submodule gitdirs
+        info/grafts, rr-cache recorded resolutions,
+        rebase-merge/rebase-apply/sequencer operation state,
+        and the same surface of submodule gitdirs
         under modules/ are
         where persistence lives, so a planted hook or hooksPath line
         must not hash-identical or pass as no concurrent change. A

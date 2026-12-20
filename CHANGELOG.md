@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.108 - 2026-12-20
+
+The git control surface covers in-progress operation state.
+A planted `.git/rebase-merge/git-rebase-todo` exec line is
+run by git through the shell on the user's next
+`rebase --continue`, planted `.git/rebase-apply/` patches
+apply on `am --continue`, and a planted
+`.git/sequencer/todo` decides what `cherry-pick --continue`
+picks; all three planted with the hook journal recording
+zero changes and Guard `state_hash` byte-identical. The
+three state directories now join config, hooks, and the
+quiet info files in the shared control surface, for the
+root repo and submodule gitdirs alike, on both the hook
+recorder and Guard `state_hash` / concurrent manifest. A
+symlinked state directory is recorded as a link only.
+
+- 490 tests (2 new: rebase-merge/rebase-apply/sequencer
+  state recorded by the hook journal and undone; a
+  concurrent git-rebase-todo plant during a Guard
+  transaction preserved and reported as a conflict).
+
 ## 0.21.107 - 2026-12-20
 
 The git control surface covers the rerere cache. A recorded

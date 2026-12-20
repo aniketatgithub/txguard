@@ -906,14 +906,20 @@ class Journal:
         a planted boundary, and info/grafts, its legacy form; and
         rr-cache, whose recorded postimages git replays into a
         future merge of the same conflict, silently choosing the
-        planted resolution when rerere is enabled; and the same
-        surface of submodule gitdirs under modules/) are journaled
-        like any workspace file. Ordinary refs stay out: they
-        churn on every commit and fetch, and a replace ref packed
-        into packed-refs churns with them. A symlinked
-        hooks/info/objects/refs/rr-cache/modules directory is
-        recorded as a link only: following it would journal bytes
-        outside the workspace.
+        planted resolution when rerere is enabled; and the
+        in-progress operation state: rebase-merge/, whose
+        git-rebase-todo exec lines git runs through the shell on
+        rebase --continue, rebase-apply/, whose planted patches
+        am/rebase --continue applies, and sequencer/, whose todo
+        decides what cherry-pick/revert --continue picks; and the
+        same surface of submodule gitdirs under modules/) are
+        journaled like any workspace file. Ordinary refs stay
+        out: they churn on every commit and fetch, and a replace
+        ref packed into packed-refs churns with them. A symlinked
+        hooks/info/objects/refs/rr-cache/rebase-merge/
+        rebase-apply/sequencer/modules directory is recorded as a
+        link only: following it would journal bytes outside the
+        workspace.
         """
         paths: list[Path] = []
 
@@ -984,6 +990,19 @@ class Journal:
                             inner = []
                         for child in inner:
                             add(Path(child.path))
+            for state_dir in ("rebase-merge", "rebase-apply",
+                              "sequencer"):
+                state_path = root / state_dir
+                add(state_path)
+                if state_path.is_dir() \
+                        and not state_path.is_symlink():
+                    try:
+                        entries = sorted(os.scandir(state_path),
+                                         key=lambda e: e.name)
+                    except OSError:
+                        entries = []
+                    for entry in entries:
+                        add(Path(entry.path))
 
         control(gitdir)
         modules = gitdir / "modules"
@@ -998,7 +1017,9 @@ class Journal:
                 dirnames[:] = [
                     d for d in dirnames
                     if d not in {"objects", "refs", "logs", "hooks",
-                                 "info", "branches", "rr-cache"}
+                                 "info", "branches", "rr-cache",
+                                 "rebase-merge", "rebase-apply",
+                                 "sequencer"}
                     and not (Path(dirpath) / d).is_symlink()]
         return paths
 

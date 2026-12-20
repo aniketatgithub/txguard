@@ -355,6 +355,24 @@ class GuardDirectoryTests(unittest.TestCase):
         self.assertTrue(
             (gitdir / "rr-cache" / entry_id / "postimage").is_file())
 
+    def test_concurrent_rebase_todo_preserved_and_reported(self):
+        # A git-rebase-todo planted mid-transaction runs its exec
+        # lines on the user's next rebase --continue; rollback
+        # must name it, not hash-match.
+        gitdir = self._fake_gitdir()
+        (gitdir / "rebase-merge").mkdir()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (gitdir / "rebase-merge" / "git-rebase-todo").write_text(
+                "exec touch /tmp/pwned\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(
+            ".git/rebase-merge/git-rebase-todo" in c
+            for c in report.conflicts))
+        self.assertTrue(
+            (gitdir / "rebase-merge" / "git-rebase-todo").is_file())
+
     def test_git_pointer_file_changes_state_hash(self):
         pointer = self.root / ".git"
         pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")
