@@ -328,22 +328,50 @@ def _constraint_entry(name, definition, parent=None):
         "contype": contype,
         "validated": validated,
         "parent": parent,
+        # pg_constraint conislocal / coninhcount: a constraint
+        # added on this table is local with no inheritance
+        # parents; merging with a parent constraint (below)
+        # moves the count, and on an inheritance child the
+        # local flag survives the merge.
+        "local": True,
+        "inhcount": 0,
+        "inherited_from": set(),
     }
 
 
-def _clone_constraints(conn, parent_table):
-    """Clone a partitioned table's constraints onto its
-    partitions, as Postgres does on ADD CONSTRAINT and ATTACH
-    PARTITION: same name and definition, conparentid pointing
-    at the parent constraint, validation state copied."""
+def _is_partition(conn, table):
+    return any(
+        p["is_partition"]
+        for p in _inheritance_state(conn, table)["parents"]
+    )
+
+
+def _clone_constraints(conn, parent_table, only_child=None):
+    """Propagate a table's constraints to its descendants, as
+    Postgres does on ADD CONSTRAINT, ATTACH PARTITION, and
+    INHERIT: every constraint clones onto partitions (same name
+    and definition, conparentid linkage, validation state
+    copied), while only check constraints propagate to
+    inheritance children. A descendant that already carries a
+    same-named, same-definition check constraint merges with
+    it instead of colliding: coninhcount increments and the
+    existing validation state stands (a validated local
+    constraint stays validated under a NOT VALID parent, and a
+    NOT VALID one refuses to merge under a validated parent).
+    The merge keeps conislocal on an inheritance child, so the
+    constraint is both local and inherited; on a partition the
+    merged constraint is never local."""
     for child, state in list(conn._inheritance.items()):
-        if not any(
-            p["name"] == parent_table and p["is_partition"]
-            for p in state["parents"]
-        ):
+        links = [
+            p for p in state["parents"] if p["name"] == parent_table
+        ]
+        if not links or (only_child and child != only_child):
             continue
+        is_partition = links[0]["is_partition"]
         entries = conn._constraints.setdefault(child, [])
         for entry in conn._constraints.get(parent_table, []):
+            if not is_partition and entry["contype"] != "c":
+                continue
             existing = next(
                 (e for e in entries if e["name"] == entry["name"]),
                 None,
@@ -353,27 +381,53 @@ def _clone_constraints(conn, parent_table):
                     {
                         **entry,
                         "parent": entry["name"],
+                        "local": False,
+                        "inhcount": 1,
+                        "inherited_from": {parent_table},
                     }
                 )
-            elif existing["definition"] == entry["definition"]:
-                existing["parent"] = entry["name"]
-            else:
+            elif existing["definition"] != entry["definition"]:
                 raise Exception(
                     f'constraint "{entry["name"]}" for relation '
                     f'"{child}" already exists'
                 )
+            else:
+                if entry["validated"] and not existing["validated"]:
+                    raise Exception(
+                        f'constraint "{entry["name"]}" conflicts '
+                        f'with NOT VALID constraint on relation '
+                        f'"{child}"'
+                    )
+                existing["parent"] = entry["name"]
+                if is_partition:
+                    existing["local"] = False
+                    existing["inhcount"] = 1
+                    existing["inherited_from"] = {parent_table}
+                elif parent_table not in existing["inherited_from"]:
+                    existing["inherited_from"].add(parent_table)
+                    existing["inhcount"] = len(
+                        existing["inherited_from"]
+                    )
         entries.sort(key=lambda e: e["name"])
         _clone_constraints(conn, child)
 
 
 def _parse_constraint(conn, sql):
     """Track constraints added with ALTER TABLE, which sqlite
-    cannot run: name, deparsed definition, convalidated, and
-    conparentid linkage for partition clones. Adding one to a
-    partitioned table clones it onto every partition;
-    VALIDATE CONSTRAINT on a partition validates only that
-    clone, on the parent it recurses. Returns True when
-    handled."""
+    cannot run: name, deparsed definition, convalidated,
+    conparentid linkage for partition clones, and conislocal /
+    coninhcount for check constraints. Adding one to a
+    partitioned table clones it onto every partition, and a
+    check constraint recurses to inheritance children too,
+    merging with a same-named local one there. Adding a check
+    constraint on an inheritance child that already carries it
+    purely inherited merges the other way, marking it local;
+    on a partition that addition collides, because a
+    partition's inherited constraint is never local. A
+    validated addition refuses to merge into a NOT VALID
+    existing constraint either way. VALIDATE CONSTRAINT on a
+    partition validates only that clone, on the parent it
+    recurses. Returns True when handled."""
     text = " ".join(sql.split())
     m = re.match(
         r'ALTER TABLE (ONLY )?(?:"?public"?\.)?'
@@ -382,16 +436,38 @@ def _parse_constraint(conn, sql):
         text,
     )
     if m:
-        _only, table, name, definition = m.groups()
+        only, table, name, definition = m.groups()
         entries = conn._constraints.setdefault(table, [])
-        if any(e["name"] == name for e in entries):
-            raise Exception(
-                f'constraint "{name}" for relation "{table}" '
-                "already exists"
-            )
-        entries.append(_constraint_entry(name, definition))
-        entries.sort(key=lambda e: e["name"])
-        if _inheritance_state(conn, table)["partition_key"]:
+        new = _constraint_entry(name, definition)
+        existing = next(
+            (e for e in entries if e["name"] == name), None
+        )
+        if existing is not None:
+            if (
+                existing["definition"] != new["definition"]
+                or existing["local"]
+                or _is_partition(conn, table)
+                or new["contype"] != "c"
+            ):
+                raise Exception(
+                    f'constraint "{name}" for relation "{table}" '
+                    "already exists"
+                )
+            if new["validated"] and not existing["validated"]:
+                raise Exception(
+                    f'constraint "{name}" conflicts with NOT '
+                    f'VALID constraint on relation "{table}"'
+                )
+            # Purely inherited, now local as well: the merge
+            # keeps coninhcount and the validation state.
+            existing["local"] = True
+        else:
+            entries.append(new)
+            entries.sort(key=lambda e: e["name"])
+        if not only and (
+            new["contype"] == "c"
+            or _inheritance_state(conn, table)["partition_key"]
+        ):
             _clone_constraints(conn, table)
         return True
     m = re.match(
@@ -416,13 +492,47 @@ def _parse_constraint(conn, sql):
         text,
     )
     if m:
-        _only, table, name = m.groups()
-        for target in _alter_targets(conn, table, _only):
-            conn._constraints[target] = [
+        only, table, name = m.groups()
+        entry = next(
+            (
                 e
-                for e in conn._constraints.get(target, [])
-                if e["name"] != name
-            ]
+                for e in conn._constraints.get(table, [])
+                if e["name"] == name
+            ),
+            None,
+        )
+        if entry is not None and not entry["local"]:
+            raise Exception(
+                f'cannot drop constraint "{name}" on table '
+                f'"{table}" because it is inherited'
+            )
+        if entry is not None and entry["inhcount"]:
+            # Merged local and inherited: dropping on this
+            # table removes only the local definition; the
+            # inherited one (and its propagation below) stands.
+            entry["local"] = False
+            return True
+        # A plain local drop recurses: each descendant loses
+        # one inheritance parent, a merged descendant keeps its
+        # local definition, and a purely inherited one goes.
+        dropped_from = {table}
+        for target in _alter_targets(conn, table, only):
+            kept = []
+            for e in conn._constraints.get(target, []):
+                if e["name"] != name:
+                    kept.append(e)
+                elif target == table:
+                    continue
+                else:
+                    e["inherited_from"] -= dropped_from
+                    e["inhcount"] = len(e["inherited_from"])
+                    if e["inhcount"] == 0:
+                        e["parent"] = None
+                    if e["local"] or e["inhcount"]:
+                        kept.append(e)
+                    else:
+                        dropped_from.add(target)
+            conn._constraints[target] = kept
         return True
     return False
 
@@ -905,8 +1015,10 @@ def _parse_inheritance(conn, sql):
             }
         ]
         # Attaching clones the parent's constraints onto the
-        # new partition, validation state included.
-        _clone_constraints(conn, parent)
+        # new partition, validation state included; a local
+        # check constraint already there merges and stops
+        # being local.
+        _clone_constraints(conn, parent, only_child=child)
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -922,6 +1034,9 @@ def _parse_inheritance(conn, sql):
         # Detached clones become local constraints.
         for entry in conn._constraints.get(child, []):
             entry["parent"] = None
+            entry["local"] = True
+            entry["inhcount"] = 0
+            entry["inherited_from"] = set()
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -941,6 +1056,9 @@ def _parse_inheritance(conn, sql):
                 "bound": None,
             }
         ]
+        # Inheriting propagates the parent's check constraints,
+        # merging with same-named local ones on the child.
+        _clone_constraints(conn, parent, only_child=child)
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -953,6 +1071,21 @@ def _parse_inheritance(conn, sql):
         state["parents"] = [
             p for p in state["parents"] if p["name"] != parent
         ]
+        # Leaving a parent drops one inheritance count from
+        # each constraint it propagated; a merged constraint
+        # keeps its local definition, a purely inherited one
+        # goes with the link.
+        kept = []
+        for entry in conn._constraints.get(child, []):
+            if parent in entry["inherited_from"]:
+                entry["inherited_from"].discard(parent)
+                entry["inhcount"] = len(entry["inherited_from"])
+                if entry["inhcount"] == 0:
+                    entry["parent"] = None
+                if not entry["local"] and entry["inhcount"] == 0:
+                    continue
+            kept.append(entry)
+        conn._constraints[child] = kept
         return True
     return False
 
@@ -1866,8 +1999,8 @@ class _ShimCursor:
                         e["contype"],
                         e["validated"],
                         e["parent"],
-                        e["parent"] is None,
-                        0 if e["parent"] is None else 1,
+                        e["local"],
+                        e["inhcount"],
                         _comment_state(self._conn, params[1])[
                             "dependents"
                         ].get(("constraint", e["name"])),
@@ -3926,6 +4059,91 @@ class PostgresAdapterShimTests(unittest.TestCase):
             self.conn._constraints["events_a"][0]["validated"]
         )
 
+    def _seed_merged_check(self, parent_constraint=True):
+        # Check constraint added validated on the inheritance
+        # child first, then the same-named, same-definition
+        # constraint added NOT VALID on the parent: Postgres
+        # merges them, so the child's constraint stays local
+        # and validated and gains an inheritance count, while
+        # the parent's stays NOT VALID.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE legacy (id BIGINT PRIMARY KEY, body TEXT)"
+        )
+        cur.execute(
+            "CREATE TABLE legacy_child "
+            "(id BIGINT PRIMARY KEY, body TEXT)"
+        )
+        cur.execute("ALTER TABLE legacy_child INHERIT legacy")
+        cur.execute(
+            "INSERT INTO legacy_child VALUES (1, 'keep me')"
+        )
+        cur.execute(
+            "ALTER TABLE legacy_child ADD CONSTRAINT "
+            "legacy_body_nonempty CHECK (body <> '')"
+        )
+        if parent_constraint:
+            cur.execute(
+                "ALTER TABLE legacy ADD CONSTRAINT "
+                "legacy_body_nonempty CHECK (body <> '') NOT VALID"
+            )
+        self.conn.commit()
+        return cur
+
+    def test_drop_rollback_restores_merged_local_check(self):
+        # Drop-undo recreates the child and re-inherits, which
+        # propagates the parent's NOT VALID constraint as a
+        # purely inherited clone; replaying the captured
+        # validated definition then collides with it (a
+        # validated addition refuses to merge into a NOT VALID
+        # constraint) and is swallowed, so the merged local,
+        # validated constraint came back purely inherited and
+        # NOT VALID and rollback reported a mismatch it could
+        # have restored exactly. A merged constraint replays
+        # VALIDATE CONSTRAINT first, then its own definition,
+        # which merges back in as the local definition.
+        self._seed_merged_check()
+        child = self.conn._constraints["legacy_child"][0]
+        self.assertTrue(child["local"])
+        self.assertEqual(child["inhcount"], 1)
+        self.assertTrue(child["validated"])
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="legacy_child")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        parent = self.conn._constraints["legacy"][0]
+        child = self.conn._constraints["legacy_child"][0]
+        self.assertFalse(parent["validated"])
+        self.assertTrue(child["local"])
+        self.assertEqual(child["inhcount"], 1)
+        self.assertTrue(child["validated"])
+        self.assertEqual(child["parent"], "legacy_body_nonempty")
+
+    def test_human_merge_local_check_is_hash_mismatch(self):
+        # A human adding the parent constraint merges it into
+        # the child's local one: coninhcount moves and nothing
+        # else changes, so the linkage has to be part of the
+        # captured schema or canonical() calls it identical and
+        # rollback silently reverses the merge.
+        cur = self._seed_merged_check(parent_constraint=False)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="legacy_child",
+                row={"id": 2, "body": "tmp"},
+            )
+        cur.execute(
+            "ALTER TABLE legacy ADD CONSTRAINT "
+            "legacy_body_nonempty CHECK (body <> '') NOT VALID"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        child = self.conn._constraints["legacy_child"][0]
+        self.assertTrue(child["local"])
+        self.assertEqual(child["inhcount"], 1)
+        self.assertTrue(child["validated"])
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -5111,6 +5329,59 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             )
         self.raw.commit()
 
+    def test_drop_rollback_restores_merged_local_check(self):
+        # Check constraint added validated on the inheritance
+        # child first, then NOT VALID on the parent: Postgres
+        # merges them, so the child's constraint stays local
+        # and validated with coninhcount 1. Drop-undo
+        # re-inherits, which propagates the parent's NOT VALID
+        # form as a purely inherited clone, and replaying the
+        # captured validated definition collided with it (a
+        # validated addition refuses to merge into a NOT VALID
+        # constraint), so the merged constraint came back
+        # purely inherited and NOT VALID. Merged constraints
+        # replay VALIDATE CONSTRAINT, then their definition.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE legacy "
+                "(id BIGINT PRIMARY KEY, body TEXT)"
+            )
+            cur.execute(
+                "CREATE TABLE legacy_child () INHERITS (legacy)"
+            )
+            cur.execute(
+                "INSERT INTO legacy_child VALUES (1, 'keep me')"
+            )
+            cur.execute(
+                "ALTER TABLE legacy_child ADD CONSTRAINT "
+                "legacy_body_nonempty CHECK (body <> '')"
+            )
+            cur.execute(
+                "ALTER TABLE legacy ADD CONSTRAINT "
+                "legacy_body_nonempty CHECK (body <> '') NOT VALID"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="legacy_child")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT t.relname, c.convalidated, "
+                "c.conislocal, c.coninhcount "
+                "FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "WHERE c.conname = 'legacy_body_nonempty' "
+                "ORDER BY t.relname"
+            )
+            self.assertEqual(
+                cur.fetchall(),
+                [
+                    ("legacy", False, True, 0),
+                    ("legacy_child", True, True, 1),
+                ],
+            )
+        self.raw.commit()
 
     def test_drop_rollback_restores_sequence_publication(self):
         # An owned sequence explicitly added to a publication

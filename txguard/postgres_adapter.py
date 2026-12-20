@@ -196,7 +196,20 @@ Honest limits, wider than SQLite's:
     exactly. A clone replays no ADD CONSTRAINT; a validated
     one replays VALIDATE CONSTRAINT instead, and the parent
     linkage joins canonical(), so a human validating a clone
-    on a surviving table is a hash mismatch.
+    on a surviving table is a hash mismatch. A check
+    constraint added on an inheritance child first and then
+    on its parent merges instead of cloning: it stays local
+    and keeps its own validation state under a NOT VALID
+    parent, gaining only an inheritance count. Re-inheriting
+    on drop-undo propagates the parent's NOT VALID form as a
+    purely inherited clone, and replaying the captured
+    validated definition collided with it and was swallowed,
+    so the merged constraint came back purely inherited and
+    NOT VALID. A merged constraint therefore replays VALIDATE
+    CONSTRAINT first and then its own definition, which
+    merges back in as the local definition; the linkage and
+    counts join canonical(), so a human merge on a surviving
+    table is a hash mismatch, never silently reversed.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -682,22 +695,32 @@ class PostgresAdapter:
             and not primary
             and not constraint_backed
         ]
-        # conparentid marks a partition clone (check clones
-        # instead carry conislocal false / coninhcount > 0,
+        # conparentid marks a partition clone; check clones
+        # instead link through inheritance (coninhcount > 0,
         # inherited from the parent constraint of the same
-        # name): adding the
-        # constraint on the partitioned parent (or attaching
-        # the partition) recreates the clone, so replaying the
-        # clone's own ADD CONSTRAINT collides with it and is
-        # swallowed. That loses the one way a clone can differ
-        # from its parent: a check / foreign-key clone validated
-        # on the partition alone under a NOT VALID parent came
-        # back NOT VALID, and rollback reported a mismatch it
-        # could have restored exactly. Clones therefore replay
-        # no ADD; a validated check / FK clone replays VALIDATE
-        # CONSTRAINT (a no-op when the parent replay already
-        # validated it), and the linkage itself joins
-        # canonical() below.
+        # name). Adding the constraint on the partitioned
+        # parent (or attaching the partition) recreates the
+        # clone, so replaying the clone's own ADD CONSTRAINT
+        # collides with it and is swallowed. That loses the one
+        # way a clone can differ from its parent: a check /
+        # foreign-key clone validated on the partition alone
+        # under a NOT VALID parent came back NOT VALID, and
+        # rollback reported a mismatch it could have restored
+        # exactly. Clones therefore replay no ADD; a validated
+        # check / FK clone replays VALIDATE CONSTRAINT (a no-op
+        # when the parent replay already validated it), and the
+        # linkage itself joins canonical() below. The count,
+        # not conislocal, is the link test: a check constraint
+        # added on an inheritance child first and then on its
+        # parent merges, staying local (conislocal true) with
+        # coninhcount > 0 and its own validation state, where a
+        # partition merge is never local. Such a merged
+        # constraint replays VALIDATE first (a validated
+        # addition refuses to merge into the NOT VALID clone
+        # re-inheriting propagated) and then its own definition,
+        # which merges back in as the local definition; a
+        # NOT VALID merged constraint replays only the ADD,
+        # whose definition carries NOT VALID.
         constraint_rows = self._fetchall(
             "SELECT c.conname, pg_get_constraintdef(c.oid), "
             "c.contype, c.convalidated, "
@@ -709,7 +732,7 @@ class PostgresAdapter:
             "ON inh.inhparent = pc.conrelid "
             "WHERE inh.inhrelid = t.oid "
             "AND pc.conname = c.conname "
-            "AND c.contype = 'c' AND NOT c.conislocal "
+            "AND c.contype = 'c' AND c.coninhcount > 0 "
             "LIMIT 1)), "
             "c.conislocal, c.coninhcount, "
             "obj_description(c.oid, 'pg_constraint') "
@@ -753,6 +776,21 @@ class PostgresAdapter:
             # comment in canonical(), not an ADD CONSTRAINT
             # that would collide with the recreated key.
             if entry["parent"] is None and entry["type"] != "p":
+                constraint_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"ADD CONSTRAINT {quoted} "
+                    f"{entry['definition']}"
+                )
+            elif entry["local"] and entry["type"] == "c":
+                # Merged local and inherited (see above): the
+                # inherited clone is already back, so validate
+                # it if the captured constraint was validated,
+                # then merge the local definition back in.
+                if entry["validated"]:
+                    constraint_statements.append(
+                        f"ALTER TABLE {self._q(table)} "
+                        f"VALIDATE CONSTRAINT {quoted}"
+                    )
                 constraint_statements.append(
                     f"ALTER TABLE {self._q(table)} "
                     f"ADD CONSTRAINT {quoted} "
