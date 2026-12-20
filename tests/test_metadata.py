@@ -1,14 +1,17 @@
-"""mtime, user.* xattrs, and ownership are journaled state.
+"""mtime, recorded xattrs, and ownership are journaled state.
 
 A touch-only edit (mtime reset to hide a change, build-cache
-poisoning), a stripped xattr, or a chown handing the file to
-another uid/gid with no byte/mode/mtime change used to record
-zero changes and undo clean. Directory mtime is excluded
-(contents churn it); atime/ctime are never journaled.
+poisoning), a stripped xattr, a chown handing the file to
+another uid/gid, a POSIX ACL granting a named user access the
+mode bits do not show, or a file capability grant, all with no
+byte/mode/mtime change, used to record zero changes and undo
+clean. Directory mtime is excluded (contents churn it);
+atime/ctime are never journaled.
 """
 
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -46,6 +49,32 @@ def set_meta(path: Path, tag: bytes = b"original", ns: int = OLD_NS):
     if HAS_XATTR:
         os.setxattr(path, "user.tag", tag)
     os.utime(path, ns=(ns, ns))
+
+
+# cap_net_bind_service=+ep, as the kernel stores it.
+CAPABILITY = bytes.fromhex(
+    "0100000200040000000000000000000000000000")
+
+
+def acl_blob(path: Path) -> bytes:
+    """POSIX ACL granting a named user read on a 0o644 file, mask
+    equal to the group bits so the mode does not move."""
+    entries = [(0x01, 6, 0xFFFFFFFF),
+               (0x02, 4, path.stat().st_uid + 1000),
+               (0x04, 4, 0xFFFFFFFF),
+               (0x10, 4, 0xFFFFFFFF),
+               (0x20, 4, 0xFFFFFFFF)]
+    return struct.pack("<I", 2) + b"".join(
+        struct.pack("<HHI", *e) for e in entries)
+
+
+def try_setxattr(test, path: Path, name: str, value: bytes):
+    if not HAS_XATTR:
+        test.skipTest("no os.listxattr")
+    try:
+        os.setxattr(path, name, value)
+    except OSError:
+        test.skipTest(f"cannot set {name} here")
 
 
 class HookMetadataTests(unittest.TestCase):
@@ -216,6 +245,47 @@ class HookMetadataTests(unittest.TestCase):
         self.assertEqual(f.read_text(), "agent\n")
 
 
+    def test_acl_grant_recorded_undone_and_human_grant_conflicts(self):
+        f = self.ws / "a.txt"
+        f.write_text("hello\n")
+        os.chmod(f, 0o644)
+        blob = acl_blob(f)
+        try_setxattr(self, f, "system.posix_acl_access", blob)
+        os.removexattr(f, "system.posix_acl_access")
+        entry = self.run_tool(
+            lambda: os.setxattr(f, "system.posix_acl_access", blob))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertNotIn("system.posix_acl_access", os.listxattr(f))
+        self.assertEqual(f.stat().st_mode & 0o7777, 0o644)
+        # A human ACL grant after the agent's edit is a conflict:
+        # undo must not strip access the human just granted.
+        entry = self.run_tool(lambda: f.write_text("agent\n"),
+                              tool="Write", target=f)
+        os.setxattr(f, "system.posix_acl_access", blob)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(f.read_text(), "agent\n")
+        self.assertEqual(
+            os.getxattr(f, "system.posix_acl_access"), blob)
+
+    def test_capability_grant_recorded_and_undone(self):
+        f = self.ws / "run.sh"
+        f.write_text("#!/bin/sh\n")
+        os.chmod(f, 0o755)
+        # Setting a capability needs CAP_SETFCAP; skip where this
+        # process cannot, the grant is still recorded where it can.
+        try_setxattr(self, f, "security.capability", CAPABILITY)
+        os.removexattr(f, "security.capability")
+        entry = self.run_tool(
+            lambda: os.setxattr(f, "security.capability", CAPABILITY))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertNotIn("security.capability", os.listxattr(f))
+
+
 class GuardMetadataTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -320,6 +390,42 @@ class GuardMetadataTests(unittest.TestCase):
                          target)
 
 
+    def test_acl_on_journaled_file_rolled_back(self):
+        f = self.root / "app.py"
+        os.chmod(f, 0o644)
+        blob = acl_blob(f)
+        try_setxattr(self, f, "system.posix_acl_access", blob)
+        before = self.guard.state_hash()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            if "system.posix_acl_access" in os.listxattr(f):
+                os.removexattr(f, "system.posix_acl_access")
+        report = tx.rollback()
+        self.assertEqual(report.conflicts, [])
+        self.assertTrue(report.hash_match)
+        self.assertEqual(self.guard.state_hash(), before)
+        self.assertEqual(
+            os.getxattr(f, "system.posix_acl_access"), blob)
+
+    def test_untouched_capability_grant_is_concurrent_conflict(self):
+        other = self.root / "run.sh"
+        other.write_text("#!/bin/sh\n")
+        os.chmod(other, 0o755)
+        try_setxattr(self, other, "security.capability", CAPABILITY)
+        os.removexattr(other, "security.capability")
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            os.setxattr(other, "security.capability", CAPABILITY)
+        report = tx.rollback()
+        self.assertFalse(report.clean)
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("run.sh" in c
+                            for c in report.conflicts))
+        # Preserved, not silently stripped: never journaled.
+        self.assertEqual(
+            os.getxattr(other, "security.capability"), CAPABILITY)
+
+
 @unittest.skipUnless(shutil.which("git"), "git not installed")
 class GitMetadataTests(unittest.TestCase):
     def setUp(self):
@@ -383,6 +489,22 @@ class GitMetadataTests(unittest.TestCase):
         journal.restore(f, snap)
         self.assertTrue(journal.matches(f, snap))
         self.assertEqual((f.stat().st_uid, f.stat().st_gid), before)
+
+
+    def test_acl_snapshot_matches_and_restore(self):
+        journal = GitJournal(self.root)
+        f = self.root / "tracked.txt"
+        os.chmod(f, 0o644)
+        blob = acl_blob(f)
+        try_setxattr(self, f, "system.posix_acl_access", blob)
+        snap = journal.snapshot(f)
+        os.removexattr(f, "system.posix_acl_access")
+        self.assertTrue(journal.matches(f, snap, include_mode=False))
+        self.assertFalse(journal.matches(f, snap))
+        journal.restore(f, snap)
+        self.assertTrue(journal.matches(f, snap))
+        self.assertEqual(
+            os.getxattr(f, "system.posix_acl_access"), blob)
 
 
 if __name__ == "__main__":

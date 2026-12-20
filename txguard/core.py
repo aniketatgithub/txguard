@@ -4101,7 +4101,7 @@ class Guard:
                 # leaves an agent chmod behind is not hash-identical.
                 h.update(oct(stat.S_IMODE(path.stat().st_mode)).encode())
                 h.update(b"\x00")
-            # mtime + user.* xattrs are state: a touch-only edit or
+            # mtime + recorded xattrs are state: a touch-only edit or
             # a stripped xattr must not hash-identical. atime is
             # not (reads update it, the recorder included).
             h.update(str(path.stat().st_mtime_ns).encode())
@@ -4979,7 +4979,7 @@ class Transaction:
                     and not path.is_symlink() \
                     and xattr_state(path)[1] != prior_meta[2]:
                 conflicts.append(
-                    f"file {rel} (user xattrs over the stored cap "
+                    f"file {rel} (xattrs over the stored cap "
                     "were not restored; values not journaled)")
                 return
             restored.append(f"file {rel} (already at prior state)")
@@ -5142,12 +5142,12 @@ class Transaction:
                 and prior is not None and os.path.lexists(path) \
                 and not path.is_symlink() \
                 and xattr_state(path)[1] != prior_meta[2]:
-            # Bytes/mode/mtime restored, but oversize user xattrs
+            # Bytes/mode/mtime restored, but oversize xattrs
             # were detected, not stored: name it, never clean.
             if restored and restored[-1].startswith(f"file {rel} ("):
                 restored.pop()
             conflicts.append(
-                f"file {rel} (user xattrs over the stored cap were "
+                f"file {rel} (xattrs over the stored cap were "
                 "not restored; values not journaled)")
 
     def _hardlink_sibling(self, rel: str, prior_link: str,
@@ -5207,7 +5207,7 @@ class Transaction:
             if prior.xattrs_oversize and not path.is_symlink() \
                     and xattr_state(path)[1] != prior.xattrs_digest:
                 conflicts.append(
-                    f"file {rel} (user xattrs over the stored cap "
+                    f"file {rel} (xattrs over the stored cap "
                     "were not restored; values not journaled)")
                 return
             restored.append(f"file {rel} (already at prior state)")
@@ -5281,7 +5281,7 @@ class Transaction:
                 and not path.is_symlink() \
                 and xattr_state(path)[1] != prior.xattrs_digest:
             conflicts.append(
-                f"file {rel} (user xattrs over the stored cap were "
+                f"file {rel} (xattrs over the stored cap were "
                 "not restored; values not journaled)")
             return
         if prior.directory:

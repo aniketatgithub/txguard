@@ -47,7 +47,7 @@ except ImportError:  # POSIX
     msvcrt = None  # type: ignore[assignment]
 
 MAX_FILE_BYTES = 2_000_000
-MAX_XATTR_BYTES = 65_536  # stored user.* xattr values per path
+MAX_XATTR_BYTES = 65_536  # stored recorded-xattr values per path
 MAX_MANIFEST_FILES = 5_000
 MAX_MANIFEST_BYTES = 50_000_000
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".tox"}
@@ -200,19 +200,40 @@ def restore_owner(path: Path, owner) -> None:
     os.lchown(path, wanted[0], wanted[1])
 
 
-def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
-    """user.* extended attributes of a path: (stored, digest, oversize).
+# Privilege-granting xattrs recorded alongside user.*: a POSIX ACL
+# hands named users/groups access the mode bits do not show, and
+# security.capability hands an executable file capabilities (the
+# setuid family). Both used to be invisible: granting either
+# recorded zero changes and undo claimed clean with the grant left
+# in place. ACLs are owner-manageable; capability set/remove needs
+# CAP_SETFCAP, so a restore this process cannot perform raises and
+# callers name it a conflict, never a clean undo. Other security.*
+# (SELinux/IMA labels) and trusted.* stay unrecorded.
+PRIVILEGED_XATTRS = ("security.capability",
+                     "system.posix_acl_access",
+                     "system.posix_acl_default")
+# Stored-pair sentinel (not a real xattr name) marking that the
+# privileged names above were recorded, so their absence in
+# ``stored`` means "none present", not "legacy journal that never
+# looked": undoing a legacy entry must not strip a pre-existing
+# ACL/capability it never recorded.
+_PRIVILEGED_RECORDED = "txguard:privileged-xattrs-recorded"
 
-    ``stored`` is a sorted tuple of (name, base64 value) pairs when
-    the total value bytes fit MAX_XATTR_BYTES, else None with
-    ``oversize`` True: the change is still detected via ``digest``
-    (SHA-256 over name/value pairs) but the values are not copied
-    into the journal, so undo names it not-undoable instead of
-    claiming success. Only the user.* namespace is recorded:
-    security.* (capabilities, SELinux labels), system.* (POSIX ACLs),
-    and trusted.* need privilege to restore and are documented as
-    not restored. Platforms without os.listxattr (macOS, Windows)
-    return (None, None, False): xattrs are simply not state there.
+
+def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
+    """Recorded extended attributes: (stored, digest, oversize).
+
+    Covers user.* plus PRIVILEGED_XATTRS (POSIX ACLs, file
+    capabilities). ``stored`` is a sorted tuple of (name, base64
+    value) pairs when the total value bytes fit MAX_XATTR_BYTES,
+    else None with ``oversize`` True: the change is still detected
+    via ``digest`` (SHA-256 over name/value pairs) but the values
+    are not copied into the journal, so undo names it not-undoable
+    instead of claiming success. A listed name whose value cannot
+    be read is digested as unreadable and also sets ``oversize``:
+    presence changes are detected, values are not invented.
+    Platforms without os.listxattr (macOS, Windows) return
+    (None, None, False): xattrs are simply not state there.
     A symlink's own xattrs are never read (user.* on a link is not
     settable on Linux); callers pass real files/directories only.
     """
@@ -220,36 +241,61 @@ def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
         return None, None, False
     try:
         names = sorted(n for n in os.listxattr(path)
-                       if n.startswith("user."))
-        pairs = [(n, os.getxattr(path, n)) for n in names]
+                       if n.startswith("user.")
+                       or n in PRIVILEGED_XATTRS)
     except OSError:
         return None, None, False
+    pairs = []
+    unreadable = False
+    for name in names:
+        try:
+            pairs.append((name, os.getxattr(path, name)))
+        except OSError:
+            pairs.append((name, None))
+            unreadable = True
     h = hashlib.sha256()
     total = 0
     for name, value in pairs:
         h.update(name.encode())
         h.update(b"\x00")
-        h.update(value)
+        h.update(b"\x01unreadable" if value is None else value)
         h.update(b"\x00")
-        total += len(value)
-    if total > MAX_XATTR_BYTES:
+        total += len(value or b"")
+    if unreadable or total > MAX_XATTR_BYTES:
         return None, h.hexdigest(), True
     stored = tuple((n, base64.b64encode(v).decode("ascii"))
                    for n, v in pairs)
-    return stored, h.hexdigest(), False
+    return stored + ((_PRIVILEGED_RECORDED, ""),), h.hexdigest(), False
 
 
 def apply_xattrs(path: Path, stored: Optional[tuple]) -> None:
-    """Make path's user.* xattrs exactly ``stored`` (None: no-op,
-    meaning not recorded on this platform or oversize)."""
+    """Make path's recorded xattrs exactly ``stored`` (None: no-op,
+    meaning not recorded on this platform or oversize).
+
+    Privileged names go first: a capability restore this process
+    lacks privilege for fails before anything else changes, so the
+    conflict callers name leaves the file as it was. Legacy stored
+    tuples without the sentinel only exact-match user.*."""
     if stored is None or not hasattr(os, "listxattr"):
         return
-    wanted = {n: base64.b64decode(v) for n, v in stored}
-    for name in os.listxattr(path):
+    privileged_recorded = any(n == _PRIVILEGED_RECORDED
+                              for n, _ in stored)
+    wanted = {n: base64.b64decode(v) for n, v in stored
+              if n != _PRIVILEGED_RECORDED}
+    current = os.listxattr(path)
+    for name in PRIVILEGED_XATTRS:
+        if not privileged_recorded:
+            break
+        if name in current and name not in wanted:
+            os.removexattr(path, name)
+        if name in wanted:
+            os.setxattr(path, name, wanted[name])
+    for name in current:
         if name.startswith("user.") and name not in wanted:
             os.removexattr(path, name)
     for name, value in wanted.items():
-        os.setxattr(path, name, value)
+        if name not in PRIVILEGED_XATTRS:
+            os.setxattr(path, name, value)
 
 
 def restore_meta(path: Path, mtime_ns: Optional[int],
@@ -644,7 +690,7 @@ class Journal:
         stores the blob only when every link is inside the
         workspace (see _manifest).
         """
-        # mtime and user.* xattrs are state too: a touch-only edit
+        # mtime and recorded xattrs are state too: a touch-only edit
         # (mtime reset to hide a change, build-cache poisoning) or
         # a stripped xattr (quarantine tag, build metadata) with no
         # byte/mode change must register. Directory mtime is the
@@ -1449,7 +1495,7 @@ class Journal:
                         current.get("xattrs_digest") != \
                         change.get("before_xattrs_digest"):
                     report.conflicts.append(
-                        f"{path} (user xattrs over "
+                        f"{path} (xattrs over "
                         f"{MAX_XATTR_BYTES} bytes; values not stored, "
                         f"not undoable)")
                     continue
@@ -1540,7 +1586,7 @@ class Journal:
                     change.get("before_xattrs_digest") != \
                     change.get("after_xattrs_digest"):
                 report.conflicts.append(
-                    f"{path} (bytes restored; user xattrs over "
+                    f"{path} (bytes restored; xattrs over "
                     f"{MAX_XATTR_BYTES} bytes were not stored, "
                     f"not undoable)")
                 continue

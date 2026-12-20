@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.90 - 2026-12-19
+
+POSIX ACLs and file capabilities are journaled state, closing
+the privilege family ownership opened in 0.21.89. An ACL grants
+a named user access the mode bits do not show (with the mask
+equal to the group bits, not even the mode moves), and
+security.capability grants an executable capabilities like a
+setuid bit; both recorded zero changes, a Guard transaction
+reported hash-identical with the grant left in place, and undo
+claimed clean. system.posix_acl_access,
+system.posix_acl_default, and security.capability now record
+alongside user.* xattrs on every surface (hook recorder, Guard
+memory and git backends, state hash, concurrent manifest).
+ACLs are owner-manageable; capability set/remove needs
+CAP_SETFCAP, so a restore this process cannot perform is named
+a conflict, never clean, and privileged names restore first so
+that failure leaves the file untouched. A stored sentinel marks
+that privileged names were recorded, so undoing a legacy
+journal entry never strips a pre-existing ACL or capability it
+never saw. Other security.*/trusted.* labels stay unrecorded.
+
+- 446 tests (5 new: hook ACL grant record/undo + human-grant
+  conflict, hook capability grant record/undo, Guard journaled
+  ACL rollback, untouched capability grant concurrent, git
+  snapshot match/restore; ACL/capability tests skip where the
+  process cannot set them), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.89 - 2026-12-19
 
 Ownership is journaled state. A chown hands a file to another
