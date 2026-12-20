@@ -1208,7 +1208,7 @@ _SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "ash", "csh", "tcsh"}
 _INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php",
                  "deno", "bun"}
 _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
-                "clickhouse-client", "duckdb"}
+                "clickhouse-client", "duckdb", "cockroach"}
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
@@ -2617,6 +2617,16 @@ _GLOBAL_VALUE_FLAGS = {
                   "-c", "--column"},
     "linode-cli": {"--profile", "--as-user"},
     "vultr-cli": {"--api-key", "-o", "--output"},
+    "heroku": {"-a", "--app", "-r", "--remote", "--team"},
+    "rake": {"-f", "--rakefile", "-I", "--libdir", "-r",
+             "--require", "-C", "--directory"},
+    "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
+                   "--port", "-S", "--socket", "--protocol",
+                   "--default-character-set"},
+    "alembic": {"-c", "--config", "-n", "--name", "-x"},
+    "flask": {"-A", "--app", "--env"},
+    "django-admin": {"--settings", "--pythonpath"},
+    "manage.py": {"--settings", "--pythonpath"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3030,6 +3040,46 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("terraform", "tofu") and sub[:2] == [
             "workspace", "delete"]:
+        hits.append("infra_destroy")
+    # Whole-database reset/drop through the framework and
+    # provider CLIs an agent reaches for instead of raw SQL:
+    # the data is gone the same way, with no undo on the far
+    # side. Migrate/status/info/upgrade forms stay allowed, as
+    # does a one-step downgrade; only the to-base form, which
+    # unwinds every migration, is gated. The wrappers these
+    # tools are normally run through (bundle exec, npx,
+    # python manage.py) do not hide the subcommand.
+    db_cmd, db_sub = cmd, sub
+    if cmd == "bundle" and sub[:1] == ["exec"] and len(sub) > 1:
+        db_cmd = sub[1].rsplit("/", 1)[-1]
+        db_sub = _subcommand_args(db_cmd, sub[2:])
+    elif cmd in ("npx", "bunx") and sub:
+        db_cmd = sub[0].rsplit("/", 1)[-1]
+        db_sub = sub[1:]
+    elif cmd in ("python", "python3"):
+        for i, arg in enumerate(args):
+            if arg.rsplit("/", 1)[-1] == "manage.py":
+                db_cmd = "manage.py"
+                db_sub = _subcommand_args(
+                    "django-admin", args[i + 1:])
+                break
+    if cmd == "heroku" and sub[:1] == ["pg:reset"]:
+        hits.append("infra_destroy")
+    if db_cmd in ("rails", "rake") and db_sub[:1] in (
+            ["db:drop"], ["db:reset"], ["db:schema:load"]):
+        hits.append("infra_destroy")
+    if db_cmd == "prisma" and db_sub[:2] == ["migrate", "reset"]:
+        hits.append("infra_destroy")
+    if cmd == "supabase" and sub[:2] == ["db", "reset"]:
+        hits.append("infra_destroy")
+    if cmd == "mysqladmin" and sub[:1] == ["drop"]:
+        hits.append("infra_destroy")
+    if db_cmd in ("django-admin", "manage.py") \
+            and db_sub[:1] == ["flush"]:
+        hits.append("infra_destroy")
+    if cmd == "alembic" and sub[:2] == ["downgrade", "base"]:
+        hits.append("infra_destroy")
+    if cmd == "flask" and sub[:3] == ["db", "downgrade", "base"]:
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

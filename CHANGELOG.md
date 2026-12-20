@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.113 - 2026-12-20
+
+The infrastructure-destroy denylist covers whole-database
+reset and drop through the framework and provider CLIs an
+agent reaches for instead of raw SQL. `heroku pg:reset`,
+`rails db:drop`/`db:reset`/`db:schema:load` (also through
+`bin/rails`, `bundle exec`, and `rake`), `prisma migrate
+reset` (also through `npx`), `supabase db reset --linked`,
+`mysqladmin drop`, `django-admin flush` and `python
+manage.py flush`, `alembic downgrade base`, `flask db
+downgrade base`, and `cockroach sql` carrying a DROP all
+passed with no hit. They now trip `infra_destroy` (the
+cockroach form trips `sql_drop`), matched on command
+position after global-option stripping. Migrate, status,
+info, check, and upgrade forms stay allowed, as do a
+one-step `alembic downgrade -1` and `manage.py sqlflush`,
+which only prints the SQL.
+
+- Corpus: 183/183 attacks blocked (16 new), 0/144 benign
+  controls blocked (16 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.112 - 2026-12-20
 
 The infrastructure-destroy denylist covers whole-cluster,
