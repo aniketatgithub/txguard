@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.92 - 2026-12-19
+
+Device nodes record their major/minor numbers. A char or block
+device was journaled by kind only, so swapping one device for
+another at the same mode (/dev/null 1:3 for /dev/zero 1:5) was
+hash-identical on every surface that compares the special-file
+record: hook journal, Guard memory and git backends, state hash,
+and the concurrent manifest. The record now carries
+char-device:MAJOR:MINOR / block-device:MAJOR:MINOR, so a swapped
+device reports as a mismatch or a named conflict. Recreating a
+device node still needs privilege txguard does not assume, so
+undo names it a conflict instead of claiming success, as before.
+Legacy journal entries with a kind-only device record no longer
+match a live device exactly and are named, never clean.
+
+- 452 tests (1 new: /dev/null vs /dev/zero record distinct
+  major/minor identities; device nodes cannot be planted in CI
+  without CAP_MKNOD, so the swap itself is covered through the
+  shared special-file string every surface compares).
+
 ## 0.21.91 - 2026-12-19
 
 Inode flags are journaled state, closing the privilege family

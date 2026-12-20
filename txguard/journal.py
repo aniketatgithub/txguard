@@ -116,19 +116,23 @@ def special_type(path: Path) -> Optional[str]:
 
     A special file is state: planting a FIFO, deleting one, or
     swapping a file for one must register, and nothing may ever
-    read_bytes() it (opening a FIFO blocks)."""
+    read_bytes() it (opening a FIFO blocks). A device node also
+    carries its major/minor numbers: /dev/null (1:3) swapped for
+    /dev/zero (1:5) at the same mode is a different device, and a
+    kind-only record reported that swap hash-identical."""
     try:
-        mode = path.lstat().st_mode
+        st = path.lstat()
     except OSError:
         return None
+    mode = st.st_mode
     if stat.S_ISFIFO(mode):
         return "fifo"
     if stat.S_ISSOCK(mode):
         return "socket"
     if stat.S_ISCHR(mode):
-        return "char-device"
+        return f"char-device:{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}"
     if stat.S_ISBLK(mode):
-        return "block-device"
+        return f"block-device:{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}"
     if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
         return None
     return "other"

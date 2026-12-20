@@ -19,9 +19,27 @@ from pathlib import Path
 
 from txguard import Blocked, Guard, Journal, register_builtins
 from txguard.git_journal import GitJournal
+from txguard.journal import special_type
 
 GIT = shutil.which("git")
 POSIX = os.name == "posix" and hasattr(os, "mkfifo") and hasattr(os, "link")
+
+
+@unittest.skipUnless(POSIX, "POSIX device nodes only")
+class DeviceIdentityTests(unittest.TestCase):
+    def test_device_nodes_record_major_minor(self):
+        # /dev/null (1:3) and /dev/zero (1:5) at the same mode are
+        # different devices; a kind-only record made swapping one
+        # for the other hash-identical on every surface that
+        # compares the special string.
+        null, zero = Path("/dev/null"), Path("/dev/zero")
+        if not (null.exists() and zero.exists()
+                and stat.S_ISCHR(null.lstat().st_mode)
+                and stat.S_ISCHR(zero.lstat().st_mode)):
+            self.skipTest("no /dev/null + /dev/zero char devices")
+        self.assertEqual(special_type(null), "char-device:1:3")
+        self.assertEqual(special_type(zero), "char-device:1:5")
+        self.assertNotEqual(special_type(null), special_type(zero))
 
 
 @unittest.skipUnless(POSIX, "POSIX hardlinks/FIFOs only")
