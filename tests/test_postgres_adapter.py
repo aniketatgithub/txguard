@@ -852,15 +852,46 @@ def _create_index(conn, name, table, unique, columns):
     )
 
 
+def _index_valid(conn, table, name):
+    """indisvalid as Postgres reports it: a plain index is
+    valid unless a failed concurrent build left it invalid,
+    and a partitioned index is invalid until every partition
+    has an index attached to it (an ON ONLY index starts
+    that way, and detaching a partition index returns it
+    there)."""
+    if not conn._index_validity.get((table, name), (True, True))[0]:
+        return False
+    if not _inheritance_state(conn, table)["partition_key"]:
+        return True
+    children = [
+        child
+        for child, state in conn._inheritance.items()
+        for p in state["parents"]
+        if p["name"] == table and p["is_partition"]
+    ]
+    return all(
+        any(
+            key[0] == child and value[1] == name
+            for key, value in conn._index_attachments.items()
+        )
+        for child in children
+    )
+
+
 def _clone_indexes(conn, parent_table, only_child=None,
                    only_index=None):
     """Propagate a partitioned table's indexes to its
     partitions, as Postgres does on CREATE INDEX and ATTACH
     PARTITION: a partition index already matching the parent
     index (same uniqueness and columns) attaches under its
-    own name, custom names included; otherwise the clone
+    own name, custom names included, but only when it is
+    valid; an invalid matching partitioned index (ON ONLY,
+    its own partition indexes not yet attached) is passed
+    over and a fresh clone takes the auto-generated name,
+    adopting the leaf indexes instead. Otherwise the clone
     takes the auto-generated <child>_<columns>_idx name,
-    numbered when a local index already occupies it."""
+    numbered when a local index already occupies it. The
+    clone recurses into subpartitions."""
     for child, state in list(conn._inheritance.items()):
         links = [
             p for p in state["parents"]
@@ -887,6 +918,7 @@ def _clone_indexes(conn, parent_table, only_child=None,
                     and entry_columns == columns
                     and (child, entry_name)
                     not in conn._index_attachments
+                    and _index_valid(conn, child, entry_name)
                 ),
                 None,
             )
@@ -895,6 +927,7 @@ def _clone_indexes(conn, parent_table, only_child=None,
                     "public",
                     name,
                 )
+                _clone_indexes(conn, child, only_index=matching)
                 continue
             cols = "_".join(
                 c.strip().strip('"').split()[0]
@@ -916,6 +949,7 @@ def _clone_indexes(conn, parent_table, only_child=None,
                 "public",
                 name,
             )
+            _clone_indexes(conn, child, only_index=clone)
 
 
 def _parse_index(conn, sql):
@@ -1004,23 +1038,88 @@ def _parse_index(conn, sql):
         r'"?([A-Za-z_][A-Za-z0-9_]*)"?$',
         text,
     )
+    if m:
+        parent_index, verb, child_index = m.groups()
+        row = conn._sqlite.execute(
+            "SELECT tbl_name FROM sqlite_master "
+            "WHERE type = 'index' AND name = ?",
+            (child_index,),
+        ).fetchone()
+        if row is None:
+            raise Exception(
+                f'index "{child_index}" does not exist'
+            )
+        if verb == "ATTACH":
+            # Postgres refuses when the parent index does not
+            # exist, the child index is already attached, or
+            # the parent already has a partition index for
+            # that table.
+            parent = conn._sqlite.execute(
+                "SELECT tbl_name FROM sqlite_master "
+                "WHERE type = 'index' AND name = ?",
+                (parent_index,),
+            ).fetchone()
+            if parent is None:
+                raise Exception(
+                    f'index "{parent_index}" does not exist'
+                )
+            if (row[0], child_index) in conn._index_attachments:
+                raise Exception(
+                    f'cannot attach index "{child_index}" as a '
+                    f'partition of index "{parent_index}"'
+                )
+            if any(
+                key[0] == row[0] and value[1] == parent_index
+                for key, value in conn._index_attachments.items()
+            ):
+                raise Exception(
+                    f'cannot attach index "{child_index}" as a '
+                    f'partition of index "{parent_index}"'
+                )
+            conn._index_attachments[(row[0], child_index)] = (
+                "public",
+                parent_index,
+            )
+        else:
+            conn._index_attachments.pop(
+                (row[0], child_index), None
+            )
+        return True
+    m = re.match(
+        r'ALTER INDEX (?:(?:\"public\"|public)\\.)?'
+        r'\"?([A-Za-z_][A-Za-z0-9_]*)\"? '
+        r'RENAME TO \"?([A-Za-z_][A-Za-z0-9_]*)\"?$',
+        text,
+    )
     if not m:
         return False
-    parent_index, verb, child_index = m.groups()
+    old, new = m.groups()
     row = conn._sqlite.execute(
-        "SELECT tbl_name FROM sqlite_master WHERE type = 'index' "
-        "AND name = ?",
-        (child_index,),
+        "SELECT tbl_name, sql FROM sqlite_master "
+        "WHERE type = 'index' AND name = ?",
+        (old,),
     ).fetchone()
     if row is None:
-        raise Exception(f'index "{child_index}" does not exist')
-    if verb == "ATTACH":
-        conn._index_attachments[(row[0], child_index)] = (
-            "public",
-            parent_index,
+        raise Exception(f'index "{old}" does not exist')
+    table, sql = row
+    entries = dict(
+        (name, (unique, columns))
+        for name, unique, columns in _index_entries(conn, table)
+    )
+    unique, columns = entries[old]
+    conn._sqlite.execute(f'DROP INDEX "{old}"')
+    _create_index(conn, new, table, unique, columns)
+    for state in (conn._index_validity,):
+        if (table, old) in state:
+            state[(table, new)] = state.pop((table, old))
+    if (table, old) in conn._index_attachments:
+        conn._index_attachments[(table, new)] = (
+            conn._index_attachments.pop((table, old))
         )
-    else:
-        conn._index_attachments.pop((row[0], child_index), None)
+    # Attachments pointing at the renamed index follow it.
+    for key, value in list(conn._index_attachments.items()):
+        if value[1] == old:
+            conn._index_attachments[key] = ("public", new)
     return True
 
 
@@ -2247,9 +2346,10 @@ class _ShimCursor:
                     *self._conn._index_attachments.get(
                         (params[1], name), (None, None)
                     ),
-                    *self._conn._index_validity.get(
+                    _index_valid(self._conn, params[1], name),
+                    self._conn._index_validity.get(
                         (params[1], name), (True, True)
-                    ),
+                    )[1],
                     "I" if partitioned else "i",
                     False,
                     False,
@@ -2646,16 +2746,24 @@ class _ShimCursor:
                 )
             if drop_m:
                 # Dropping a partitioned table drops its partitions
-                # with it, as Postgres does.
-                children = [
-                    child
+                # with it, subpartitions included, as Postgres
+                # does.
+                children = []
+                frontier = [drop_m.group(1)]
+                while frontier:
+                    parent = frontier.pop()
                     for child, state in list(
                         self._conn._inheritance.items()
-                    )
-                    for p in state["parents"]
-                    if p["name"] == drop_m.group(1)
-                    and p["is_partition"]
-                ]
+                    ):
+                        if child in children:
+                            continue
+                        if any(
+                            p["name"] == parent
+                            and p["is_partition"]
+                            for p in state["parents"]
+                        ):
+                            children.append(child)
+                            frontier.append(child)
                 for child in children:
                     self._cur.execute(f'DROP TABLE IF EXISTS "{child}"')
                     self._conn._inheritance.pop(child, None)
@@ -5033,6 +5141,193 @@ class PostgresAdapterShimTests(unittest.TestCase):
             "events",
         )
 
+    # A subpartitioned partition carrying a partitioned
+    # index: the clone on the middle partition is itself a
+    # partitioned index, deparsed ON ONLY and invalid until
+    # its leaf indexes attach. Replaying it with the
+    # dependents, after the reattach, left the fresh
+    # auto-named clone the attach created in place and the
+    # captured index invalid and standalone beside it, so
+    # rollback reported a mismatch it could have restored
+    # exactly. It now replays before the reattach with its
+    # leaf indexes attached first, the order Postgres needs
+    # to adopt it as the clone under its captured name.
+    _SUBPART_TABLES = [
+        "CREATE TABLE events (id BIGINT, k BIGINT) "
+        "PARTITION BY RANGE (k)",
+        "CREATE TABLE events_a (id BIGINT, k BIGINT) "
+        "PARTITION BY RANGE (id)",
+        "CREATE TABLE events_a1 (id BIGINT, k BIGINT)",
+        "CREATE TABLE events_a2 (id BIGINT, k BIGINT)",
+        "ALTER TABLE events_a ATTACH PARTITION events_a1 "
+        "FOR VALUES FROM (0) TO (100)",
+        "ALTER TABLE events_a ATTACH PARTITION events_a2 "
+        "FOR VALUES FROM (100) TO (200)",
+    ]
+    _SUBPART_ATTACHED = _SUBPART_TABLES + [
+        "ALTER TABLE events ATTACH PARTITION events_a "
+        "FOR VALUES FROM (0) TO (10)",
+    ]
+    _SUBPART_RENAMED_CLONE = _SUBPART_ATTACHED + [
+        "CREATE INDEX events_id_idx ON events (id)",
+        "ALTER INDEX events_a_id_idx RENAME TO my_mid_idx",
+    ]
+    _SUBPART_PRE_ATTACH = _SUBPART_TABLES + [
+        "CREATE INDEX my_mid_idx ON events_a (id)",
+        "CREATE INDEX events_id_idx ON events (id)",
+        "ALTER TABLE events ATTACH PARTITION events_a "
+        "FOR VALUES FROM (0) TO (10)",
+    ]
+    _SUBPART_LOCAL_OCCUPIES = _SUBPART_ATTACHED + [
+        "CREATE INDEX events_a_id_idx ON events_a (k)",
+        "CREATE INDEX events_id_idx ON events (id)",
+    ]
+
+    def _subpartitioned_indexes(self):
+        return (
+            {
+                table: _index_entries(self.conn, table)
+                for table in (
+                    "events",
+                    "events_a",
+                    "events_a1",
+                    "events_a2",
+                )
+            },
+            dict(self.conn._index_attachments),
+        )
+
+    def _assert_subpartitioned_index_names(self, setup, drop):
+        cur = self.conn.cursor()
+        for statement in setup:
+            cur.execute(statement)
+        # The shim does not route rows into partitions, so
+        # keep the row on the table being dropped.
+        cur.execute(f"INSERT INTO {drop} VALUES (1, 1)")
+        self.conn.commit()
+        expected = self._subpartitioned_indexes()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table=drop)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self._subpartitioned_indexes(), expected
+        )
+        return expected
+
+    def test_drop_subpartition_restores_renamed_clone_index(self):
+        indexes, attachments = (
+            self._assert_subpartitioned_index_names(
+                self._SUBPART_RENAMED_CLONE, "events_a"
+            )
+        )
+        self.assertEqual(
+            indexes["events_a"], [("my_mid_idx", False, "id")]
+        )
+        self.assertEqual(
+            attachments[("events_a", "my_mid_idx")],
+            ("public", "events_id_idx"),
+        )
+        self.assertEqual(
+            attachments[("events_a1", "events_a1_id_idx")],
+            ("public", "my_mid_idx"),
+        )
+
+    def test_drop_parent_restores_renamed_subpartition_clone(self):
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_RENAMED_CLONE, "events"
+        )
+
+    def test_drop_subpartition_restores_pre_attach_merge(self):
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_PRE_ATTACH, "events_a"
+        )
+
+    def test_drop_parent_restores_pre_attach_subpartition(self):
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_PRE_ATTACH, "events"
+        )
+
+    def test_drop_subpartition_restores_suffixed_clone_index(self):
+        # A local partitioned index occupying the
+        # auto-generated clone name pushes the clone to a
+        # suffixed name; attaching first gave the plain name
+        # to the fresh clone and the local index came back
+        # invalid, its leaf indexes adopted by the clone.
+        indexes, attachments = (
+            self._assert_subpartitioned_index_names(
+                self._SUBPART_LOCAL_OCCUPIES, "events_a"
+            )
+        )
+        self.assertEqual(
+            indexes["events_a"],
+            [
+                ("events_a_id_idx", False, "k"),
+                ("events_a_id_idx1", False, "id"),
+            ],
+        )
+        self.assertEqual(
+            attachments[("events_a1", "events_a1_k_idx")],
+            ("public", "events_a_id_idx"),
+        )
+        self.assertEqual(
+            attachments[("events_a1", "events_a1_id_idx")],
+            ("public", "events_a_id_idx1"),
+        )
+
+    def test_drop_parent_restores_suffixed_subpartition_clone(self):
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_LOCAL_OCCUPIES, "events"
+        )
+
+    def test_drop_subpartition_restores_unique_renamed_clone(self):
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_ATTACHED
+            + [
+                "CREATE UNIQUE INDEX events_uq_idx "
+                "ON events (id, k)",
+                "ALTER INDEX events_a_id_k_idx "
+                "RENAME TO my_uq_idx",
+            ],
+            "events_a",
+        )
+
+    def test_drop_subpartition_restores_mid_only_index(self):
+        # A partitioned index that exists only on the
+        # subpartitioned partition, with no parent index to
+        # merge into, restores the same way.
+        self._assert_subpartitioned_index_names(
+            self._SUBPART_ATTACHED
+            + ["CREATE INDEX my_mid_idx ON events_a (id)"],
+            "events_a",
+        )
+
+    def test_human_takes_subpartition_clone_name(self):
+        # A name a human took for another relation after the
+        # drop cannot be reclaimed: the clone comes back
+        # auto-named, the rows still restore, and the
+        # mismatch is reported instead of an exact claim.
+        cur = self.conn.cursor()
+        for statement in self._SUBPART_RENAMED_CLONE:
+            cur.execute(statement)
+        cur.execute("CREATE TABLE other (id BIGINT)")
+        cur.execute("INSERT INTO events_a VALUES (1, 1)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events_a")
+        cur.execute("CREATE INDEX my_mid_idx ON other (id)")
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.db.get_table("events_a"),
+            [{"id": 1, "k": 1}],
+        )
+        self.assertIn(
+            ("events_a_id_idx", False, "id"),
+            _index_entries(self.conn, "events_a"),
+        )
+
     def _pk_entries(self):
         return {
             table: {
@@ -6863,6 +7158,132 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.assertEqual(cur.fetchall(), [(1,)])
             cur.execute("DROP TABLE other, scratch CASCADE")
         self.raw.commit()
+
+    def test_drop_rollback_restores_subpartition_index_names(self):
+        # A subpartitioned partition's partitioned index is
+        # itself a clone of the parent index, deparsed ON
+        # ONLY and invalid until its leaf indexes attach.
+        # Replaying it with the dependents, after the
+        # reattach, left the fresh auto-named clone the
+        # attach created in place and the captured index
+        # invalid and standalone beside it (renamed clone,
+        # pre-attach merge, and clone suffixed past a local
+        # partitioned index occupying the auto-generated
+        # name, whose leaf indexes the fresh clone adopted).
+        # It now replays before the reattach with its leaf
+        # indexes attached first, which is the order
+        # Postgres needs to adopt it under its captured
+        # name. Dropping the parent already restored
+        # exactly and still does.
+        attached = [
+            "CREATE TABLE events (id BIGINT, k BIGINT) "
+            "PARTITION BY RANGE (k)",
+            "CREATE TABLE events_a PARTITION OF events "
+            "FOR VALUES FROM (0) TO (10) "
+            "PARTITION BY RANGE (id)",
+            "CREATE TABLE events_a1 PARTITION OF events_a "
+            "FOR VALUES FROM (0) TO (100)",
+            "CREATE TABLE events_a2 PARTITION OF events_a "
+            "FOR VALUES FROM (100) TO (200)",
+        ]
+        scenarios = [
+            attached
+            + [
+                "CREATE INDEX events_id_idx ON events (id)",
+                "ALTER INDEX events_a_id_idx "
+                "RENAME TO my_mid_idx",
+            ],
+            [
+                "CREATE TABLE events (id BIGINT, k BIGINT) "
+                "PARTITION BY RANGE (k)",
+                "CREATE INDEX events_id_idx ON events (id)",
+                "CREATE TABLE events_a (id BIGINT, "
+                "k BIGINT) PARTITION BY RANGE (id)",
+                "CREATE TABLE events_a1 PARTITION OF "
+                "events_a FOR VALUES FROM (0) TO (100)",
+                "CREATE TABLE events_a2 PARTITION OF "
+                "events_a FOR VALUES FROM (100) TO (200)",
+                "CREATE INDEX my_mid_idx ON events_a (id)",
+                "ALTER TABLE events ATTACH PARTITION "
+                "events_a FOR VALUES FROM (0) TO (10)",
+            ],
+            attached
+            + [
+                "CREATE INDEX events_a_id_idx "
+                "ON events_a (k)",
+                "CREATE INDEX events_id_idx ON events (id)",
+            ],
+            attached
+            + [
+                "CREATE UNIQUE INDEX events_uq_idx "
+                "ON events (id, k)",
+                "ALTER INDEX events_a_id_k_idx "
+                "RENAME TO my_uq_idx",
+            ],
+        ]
+        for setup in scenarios:
+            for drop in ("events_a", "events"):
+                with self.subTest(setup=setup, drop=drop):
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "DROP TABLE IF EXISTS events CASCADE"
+                        )
+                        for statement in setup:
+                            cur.execute(statement)
+                        cur.execute(
+                            "INSERT INTO events VALUES "
+                            "(1, 1), (150, 2)"
+                        )
+                        cur.execute(
+                            "SELECT t.relname, ix.relname, "
+                            "ix.relkind, i.indisvalid, "
+                            "pix.relname FROM pg_index i "
+                            "JOIN pg_class t "
+                            "ON t.oid = i.indrelid "
+                            "JOIN pg_class ix "
+                            "ON ix.oid = i.indexrelid "
+                            "LEFT JOIN pg_inherits inh "
+                            "ON inh.inhrelid = ix.oid "
+                            "LEFT JOIN pg_class pix "
+                            "ON pix.oid = inh.inhparent "
+                            "WHERE t.relname LIKE 'events%' "
+                            "ORDER BY t.relname, ix.relname"
+                        )
+                        expected = cur.fetchall()
+                    self.raw.commit()
+                    with self.guard.transaction() as tx:
+                        tx.call("db_drop_table", table=drop)
+                    report = tx.rollback()
+                    self.assertTrue(
+                        report.hash_match, report.conflicts
+                    )
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "SELECT t.relname, ix.relname, "
+                            "ix.relkind, i.indisvalid, "
+                            "pix.relname FROM pg_index i "
+                            "JOIN pg_class t "
+                            "ON t.oid = i.indrelid "
+                            "JOIN pg_class ix "
+                            "ON ix.oid = i.indexrelid "
+                            "LEFT JOIN pg_inherits inh "
+                            "ON inh.inhrelid = ix.oid "
+                            "LEFT JOIN pg_class pix "
+                            "ON pix.oid = inh.inhparent "
+                            "WHERE t.relname LIKE 'events%' "
+                            "ORDER BY t.relname, ix.relname"
+                        )
+                        self.assertEqual(
+                            cur.fetchall(), expected
+                        )
+                        cur.execute(
+                            "SELECT * FROM events ORDER BY id"
+                        )
+                        self.assertEqual(
+                            cur.fetchall(),
+                            [(1, 1), (150, 2)],
+                        )
+                    self.raw.commit()
 
     def test_drop_rollback_restores_sequence_publication(self):
         # An owned sequence explicitly added to a publication

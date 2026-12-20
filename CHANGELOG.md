@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.74 - 2026-12-19
+
+Postgres subpartitioned-partition index names are now
+restored exactly. A partitioned index on a partition that
+is itself partitioned is a clone of the parent index,
+deparsed ON ONLY and invalid until its leaf indexes
+attach. Drop-undo replayed it with the dependents, after
+the reattach, so a renamed clone, one that predated the
+attach, and a clone suffixed past a local partitioned
+index occupying the auto-generated name all came back
+under a fresh auto-named clone with the captured index
+invalid and standalone beside it, the local index losing
+its leaf indexes to the fresh clone, while rollback
+reported a mismatch it could have restored exactly. The
+partitioned index now replays before the reattach with
+its leaf indexes attached first, the order Postgres
+needs to adopt it as the clone under its captured name.
+A name a human took for another relation after the drop
+still reports a hash mismatch with the rows restored.
+
+- 414 tests (10 new: 9 shim, 1 live Postgres in CI),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.73 - 2026-12-19
 
 Postgres primary-key names are now restored exactly.

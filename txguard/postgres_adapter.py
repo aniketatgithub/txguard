@@ -270,7 +270,18 @@ Honest limits, wider than SQLite's:
     the reattach lets the local index occupy its name and
     the clone merge back under its captured name; the
     captured attach statement then finds it already
-    attached and is left for canonical() to confirm.
+    attached and is left for canonical() to confirm. A
+    partitioned index on a subpartitioned partition is the
+    same shape one level down (renamed clone, pre-attach
+    merge, clone suffixed past a local partitioned index
+    occupying the auto-generated name): it replays before
+    the reattach too, with its own partition indexes
+    attached first, because Postgres adopts a matching
+    partitioned index on ATTACH only when it is already
+    valid and an ON ONLY index is invalid until every
+    partition index attaches; replaying it with the
+    dependents left a fresh auto-named clone in its place
+    and the captured index invalid and standalone.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -735,19 +746,33 @@ class PostgresAdapter:
         # index occupy its name so the clone takes the
         # suffixed one again, and lets a clone merge back
         # under its captured name. A partitioned index on the
-        # partition itself (a subpartitioned partition) stays
-        # with the dependents: it is invalid until its own
-        # partition indexes attach, which only the attach
-        # replay after the dependents settles.
+        # partition itself (a subpartitioned partition) needs
+        # the same head start, one level down: its definition
+        # deparses ON ONLY, so replaying it with the
+        # dependents, after the reattach, left the clone the
+        # attach created under the auto-generated name and
+        # the captured index invalid and standalone beside it
+        # (a renamed clone, one that predated the attach, and
+        # a clone suffixed past a local partitioned index
+        # occupying the auto-generated name all came back
+        # that way, the local index losing its own partition
+        # indexes to the fresh clone). It therefore replays
+        # before the reattach too, and set_table attaches
+        # its partition indexes before the reattach as well:
+        # Postgres only adopts a matching partitioned index
+        # on ATTACH when it is already valid, and an ON ONLY
+        # index is invalid until every partition index
+        # attaches.
         pre_inheritance_statements: list[str] = [
             entry["definition"]
             for entry in indexes
             if entry["partition"]
-            and not entry["partitioned"]
             and not entry["primary"]
             and not entry["constraint_backed"]
-            and entry["valid"]
-            and entry["ready"]
+            and (
+                entry["partitioned"]
+                or (entry["valid"] and entry["ready"])
+            )
         ]
         index_statements = [
             entry["definition"]
@@ -760,9 +785,10 @@ class PostgresAdapter:
             )
             and not (
                 entry["partition"]
-                and not entry["partitioned"]
-                and entry["valid"]
-                and entry["ready"]
+                and (
+                    entry["partitioned"]
+                    or (entry["valid"] and entry["ready"])
+                )
             )
         ]
         # Dependent-object comments replay last among the
@@ -2938,6 +2964,23 @@ class PostgresAdapter:
         # and canonical() reports the difference.
         for statement in pre_inheritance_statements:
             self._try_execute(statement)
+        # A subpartitioned partition's partitioned indexes
+        # replayed above are ON ONLY and invalid until their
+        # own partition indexes attach, and ATTACH adopts a
+        # matching partitioned index as the parent index's
+        # clone only when it is already valid; attaching the
+        # recreated partitions' indexes first is what lets
+        # the clone merge back under its captured name
+        # instead of a fresh auto-named clone adopting the
+        # leaf indexes and leaving the captured index invalid
+        # beside it. The same statements run again with the
+        # dependents below, where the ones that could not
+        # attach yet (their parent index is a dependent of
+        # the dropped table itself) settle; one that already
+        # attached fails there and is left for canonical().
+        for entry in partition_queue:
+            for statement in entry[5]:
+                self._try_execute(statement)
         for statement in inheritance_statements:
             self._try_execute(statement)
         for statement in dependents:
