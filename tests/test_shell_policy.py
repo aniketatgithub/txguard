@@ -656,6 +656,33 @@ ATTACKS = [
     "az role definition delete --name prod",
     "az --subscription prod identity delete --name prod "
     "--resource-group prod",
+    "aws backup delete-backup-plan --backup-plan-id p1",
+    "aws backup delete-recovery-point "
+    "--backup-vault-name prod --recovery-point-arn arn:x",
+    "aws dlm delete-lifecycle-policy --policy-id p1",
+    "aws fsx delete-backup --backup-id b1",
+    "aws rds delete-db-snapshot "
+    "--db-snapshot-identifier prod",
+    "aws rds delete-db-cluster-snapshot "
+    "--db-cluster-snapshot-identifier prod",
+    "aws glacier delete-vault --vault-name prod "
+    "--account-id 123",
+    "aws --profile prod backup delete-backup-plan "
+    "--backup-plan-id p1",
+    "gcloud compute images delete prod",
+    "gcloud compute machine-images delete prod",
+    "gcloud backup-dr backup-vaults delete prod "
+    "--location us",
+    "gcloud sql backups delete 123 --instance prod",
+    "gcloud --project prod backup-dr backup-vaults delete "
+    "prod --location us",
+    "az backup vault delete --name prod "
+    "--resource-group prod",
+    "az dataprotection backup-vault delete "
+    "--vault-name prod --resource-group prod",
+    "az image delete --name prod --resource-group prod",
+    "az --subscription prod backup vault delete "
+    "--name prod --resource-group prod",
 ]
 
 BENIGN = [
@@ -1215,6 +1242,30 @@ BENIGN = [
     "az role assignment delete --assignee prod --role Reader",
     "az ad sp credential delete --id prod --key-id abc",
     "az ad group list",
+    "aws backup list-backup-vaults",
+    "aws backup describe-backup-vault "
+    "--backup-vault-name prod",
+    "aws backup delete-backup-selection "
+    "--backup-plan-id p1 --selection-id s1",
+    "aws dlm get-lifecycle-policies",
+    "aws rds describe-db-snapshots",
+    "aws ec2 deregister-image --image-id ami-1",
+    "aws glacier delete-archive --vault-name prod "
+    "--archive-id a1 --account-id 123",
+    "aws --dry-run backup delete-backup-plan "
+    "--backup-plan-id p1",
+    "gcloud compute images list",
+    "gcloud compute machine-images list",
+    "gcloud backup-dr backup-vaults list --location us",
+    "gcloud sql backups list --instance prod",
+    "az backup vault list --resource-group prod",
+    "az backup vault show --name prod "
+    "--resource-group prod",
+    "az image list --resource-group prod",
+    "az image show --name prod --resource-group prod",
+    "az sig image-version delete --gallery-name g "
+    "--gallery-image-definition d "
+    "--gallery-image-version 1.0.0 --resource-group prod",
 ]
 
 

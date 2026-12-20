@@ -3367,13 +3367,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     # Whole-storage destruction: the bucket, filesystem, volume,
     # disk, snapshot, or backup vault the data itself sits in,
-    # with no undo on the far side. Scoped forms stay allowed:
-    # deleting one object or blob, detaching a volume, creating
-    # or listing snapshots, and read forms.
+    # with no undo on the far side. The recovery remnants are
+    # the same shape: the backup plan or lifecycle policy that
+    # makes future recovery points, a recovery point, database
+    # or filesystem backup, or machine image itself, and the
+    # archive vault. Scoped forms stay allowed: deleting one
+    # object, blob, or archive, one backup selection inside a
+    # surviving plan, deregistering an image whose snapshot
+    # remains, detaching a volume, creating or listing
+    # snapshots, and read forms.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["efs", "delete-file-system"],
             ["fsx", "delete-file-system"],
+            ["fsx", "delete-backup"],
             ["backup", "delete-backup-vault"],
+            ["backup", "delete-backup-plan"],
+            ["backup", "delete-recovery-point"],
+            ["dlm", "delete-lifecycle-policy"],
+            ["rds", "delete-db-snapshot"],
+            ["rds", "delete-db-cluster-snapshot"],
+            ["glacier", "delete-vault"],
             ["ec2", "delete-volume"],
             ["ec2", "delete-snapshot"]):
         hits.append("infra_destroy")
@@ -3381,6 +3394,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:3] in (["storage", "buckets", "delete"],
                         ["compute", "disks", "delete"],
                         ["compute", "snapshots", "delete"],
+                        ["compute", "images", "delete"],
+                        ["compute", "machine-images", "delete"],
+                        ["backup-dr", "backup-vaults", "delete"],
+                        ["sql", "backups", "delete"],
                         ["filestore", "instances", "delete"])
             or (sub[:2] == ["storage", "rm"]
                 and any(a in ("-r", "--recursive") for a in sub)
@@ -3388,10 +3405,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     r"gs://[^/]+/?(?:\*\*)?", a) for a in sub))):
         hits.append("infra_destroy")
     if cmd == "az" and (sub[:2] in (
-            ["disk", "delete"], ["snapshot", "delete"])
+            ["disk", "delete"], ["snapshot", "delete"],
+            ["image", "delete"])
             or sub[:3] in (["storage", "account", "delete"],
                            ["storage", "container", "delete"],
-                           ["storage", "share", "delete"])):
+                           ["storage", "share", "delete"],
+                           ["backup", "vault", "delete"],
+                           ["dataprotection", "backup-vault",
+                            "delete"])):
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] in (
             ["compute", "volume", "delete"],

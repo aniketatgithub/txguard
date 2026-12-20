@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.129 - 2026-12-20
+
+The denylist covers the backup and recovery remnants:
+the plan or lifecycle policy that makes future recovery
+points, a recovery point, database or filesystem backup,
+or machine image itself, and the archive or backup vault,
+where the undo path is gone with no copy on the far side.
+AWS backup delete-backup-plan and delete-recovery-point,
+dlm delete-lifecycle-policy, fsx delete-backup, rds
+delete-db-snapshot and delete-db-cluster-snapshot, and
+glacier delete-vault, gcloud compute images and
+machine-images delete, backup-dr backup-vaults delete,
+and sql backups delete, and Azure backup vault,
+dataprotection backup-vault, and image delete all passed
+with no hit. They now trip `infra_destroy`, matched on
+command position after global-option stripping. Scoped
+forms stay allowed: one archive, one backup selection
+inside a surviving plan, deregistering an image whose
+snapshot remains, one gallery image version, read forms,
+and dry runs.
+
+- Corpus: 535/535 attacks blocked (17 new), 0/501 benign
+  controls blocked (17 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.128 - 2026-12-20
 
 The denylist covers the remaining whole-identity forms:
