@@ -367,8 +367,11 @@ hashes, and the before-image blobs undo needs.
   real egress tools with the same flags (`egress=True`,
   `irreversible=True`, `private=True`, `untrusted=True`) to enforce the
   same policy on a live stack.
-- **SQLite undo has edges.** An `AUTOINCREMENT` sequence is not rewound
-  (restored rows are hash-identical; future ids may skip). Restore
+- **SQLite undo has edges.** An `AUTOINCREMENT` counter is hashed
+  state and rollback rewinds ids the agent consumed, including
+  after a drop destroys the counter row; a counter a human moved
+  concurrently is preserved and named as a conflict, and counters
+  in ATTACHed databases are hashed only. Restore
   writes fire triggers and foreign-key actions on the rows they touch,
   like any write. Drop-undo recreates the table's indexes and triggers
   after its rows; a dependent that cannot be recreated (concurrent

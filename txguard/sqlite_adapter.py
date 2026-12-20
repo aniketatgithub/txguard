@@ -72,10 +72,18 @@ Safety rules:
     database the user actually has; refusing a pre-existing
     ``order items`` table crashed canonical() instead of recording
     it.
-  - Internal sqlite_* tables (sqlite_sequence) are excluded from
-    snapshots and hashing. An AUTOINCREMENT sequence is therefore not
-    rewound by rollback: restored rows are hash-identical, but future
-    auto-assigned ids may skip values the agent consumed.
+  - Internal sqlite_* tables are excluded from table snapshots,
+    with one exception: sqlite_sequence, the AUTOINCREMENT counter
+    table, is canonical state. Excluding it let an agent consume
+    ids (or rewrite the counter directly, arming id reuse or
+    exhaustion) and still report a hash-identical rollback. The
+    Guard snapshots the counter for every touched table and
+    rollback rewinds it, unless a concurrent change moved it
+    after the agent's after-image, which is preserved and
+    reported like any other concurrent edit. Counters in
+    ATTACHed databases are hashed only, like the rest of their
+    state. Other sqlite_* tables (sqlite_stat1 planner stats)
+    stay excluded.
   - Restore writes fire triggers and foreign-key actions on the rows
     they touch, exactly like any other write. Tables whose triggers
     have side effects outside the table are outside the undo contract.
@@ -590,6 +598,50 @@ class SQLiteAdapter:
             for name in ("user_version", "application_id")
         }
 
+    def _sequences(self, schema: str = "main") -> dict[str, list]:
+        # sqlite_sequence holds one counter row per AUTOINCREMENT
+        # table, created lazily on first insert. It has no unique
+        # constraint, so a tampered database can carry duplicate
+        # rows for one table; keep every value, in rowid order, so
+        # the hash and the restore are exact rather than assumed.
+        quoted = '"' + schema.replace('"', '""') + '"'
+        exists = self._conn.execute(
+            f"SELECT 1 FROM {quoted}.sqlite_master "
+            "WHERE type='table' AND name='sqlite_sequence'"
+        ).fetchone()
+        if exists is None:
+            return {}
+        sequences: dict[str, list] = {}
+        for name, seq in self._conn.execute(
+            f"SELECT name, seq FROM {quoted}.sqlite_sequence "
+            "ORDER BY rowid"
+        ):
+            sequences.setdefault(name, []).append(seq)
+        return sequences
+
+    def get_sequence(self, table: str) -> list:
+        """AUTOINCREMENT counter values for ``table`` (usually zero
+        or one). The Guard snapshots this beside the rows so
+        rollback can rewind ids the agent consumed."""
+        return self._sequences().get(table, [])
+
+    def set_sequence(self, table: str, values: list) -> None:
+        """Restore ``table``'s AUTOINCREMENT counter to exactly
+        ``values``. Rewinding below the largest live id is safe:
+        SQLite assigns max(counter, max rowid) + 1, so a preserved
+        concurrent row can never be collided with."""
+        if not self._sequences() and not values:
+            return
+        self._conn.execute(
+            "DELETE FROM sqlite_sequence WHERE name = ?", (table,)
+        )
+        for value in values:
+            self._conn.execute(
+                "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+                (table, value),
+            )
+        self._conn.commit()
+
     def _attached_state(self) -> dict[str, Any]:
         # sqlite_master only describes the main database, so tables
         # in an ATTACHed database were invisible to the hash: a
@@ -664,6 +716,7 @@ class SQLiteAdapter:
                     ).fetchone()[0]
                     for field in ("user_version", "application_id")
                 },
+                "sequences": self._sequences(schema),
                 "tables": tables,
             }
         return state
@@ -680,6 +733,7 @@ class SQLiteAdapter:
                 "views": self._views(),
                 "view_triggers": self._view_triggers(),
                 "header": self._header_state(),
+                "sequences": self._sequences(),
                 "attached": self._attached_state(),
                 "tables": self.tables,
             }

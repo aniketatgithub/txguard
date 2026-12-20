@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.101 - 2026-12-20
+
+SQLite AUTOINCREMENT counters are hashed state and rollback
+rewinds them. sqlite_sequence was excluded from snapshots and
+hashing, so an agent insert consumed an id that rollback never
+gave back (future ids skipped a value under a hash-identical
+report), and rewriting the counter directly, arming id reuse
+or exhaustion, was invisible to canonical() entirely. The
+counter for every table, duplicate tampered rows included, now
+joins canonical() in the main and ATTACHed databases. The
+Guard snapshots the counter beside the rows of every touched
+table and rollback restores it after the rows, including when
+the agent inserted and deleted its own row and when a drop
+destroyed the counter row. A counter moved after the agent's
+after-image is a concurrent edit: preserved, named as a
+sequence conflict, overwritten only by force=True. Rewinding
+below the largest live id cannot collide, since SQLite
+assigns max(counter, max rowid) + 1.
+
+- 470 tests (2 new: counter rewound after insert, insert plus
+  own delete, and drop, with the counter ahead of the largest
+  live id; direct counter tamper changes canonical() and a
+  concurrent human insert preserves row and counter with a
+  named sequence conflict).
+
 ## 0.21.100 - 2026-12-20
 
 Postgres large-object state joins the canonical hash. A

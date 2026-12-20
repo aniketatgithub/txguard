@@ -4253,6 +4253,12 @@ class Guard:
         if table in tx._table_snapshots:
             return
         tx._table_snapshots[table] = self.db.get_table(table)
+        # Adapters with an id counter beside the rows (SQLite
+        # AUTOINCREMENT) snapshot it too: consuming ids is state,
+        # and rollback rewinds it like the rows.
+        get_sequence = getattr(self.db, "get_sequence", None)
+        if get_sequence is not None:
+            tx._table_sequences[table] = get_sequence(table)
 
     def _manifests(self) -> tuple[dict[str, tuple], dict[str, str]]:
         """Cheap state fingerprint for concurrent-change detection on
@@ -4743,8 +4749,10 @@ class Transaction:
         self._file_link_ids: dict[str, Optional[str]] = {}
         self._file_meta: dict[str, Optional[tuple]] = {}
         self._table_snapshots: dict[str, Optional[list]] = {}
+        self._table_sequences: dict[str, list] = {}
         self._file_after: dict[str, Any] = {}
         self._table_after: dict[str, Optional[list]] = {}
+        self._table_sequence_after: dict[str, list] = {}
         self._touched_files: set[str] = set()
         self._touched_tables: set[str] = set()
         self._restores: list[tuple[str, Callable[[], None]]] = []
@@ -4838,6 +4846,9 @@ class Transaction:
                 self._file_after[rel] = None
         for table in self._touched_tables:
             self._table_after[table] = guard.db.get_table(table)
+            get_sequence = getattr(guard.db, "get_sequence", None)
+            if get_sequence is not None:
+                self._table_sequence_after[table] = get_sequence(table)
         self._touched_files.clear()
         self._touched_tables.clear()
         # This call's own changes join the baseline; anything that
@@ -4884,8 +4895,10 @@ class Transaction:
         self._file_link_ids.clear()
         self._file_meta.clear()
         self._table_snapshots.clear()
+        self._table_sequences.clear()
         self._file_after.clear()
         self._table_after.clear()
+        self._table_sequence_after.clear()
         self._restores.clear()
         self._concurrent.clear()
         return report
@@ -5331,6 +5344,32 @@ class Transaction:
         else:
             restored.append(f"file {rel} (prior bytes restored)")
 
+    def _restore_sequence(
+        self,
+        table: str,
+        force: bool,
+        conflicts: list[str],
+        sequence_current: Optional[list],
+    ) -> None:
+        # Rewind the id counter the agent consumed, after the rows
+        # are back (reinserting explicit ids moves it again). A
+        # counter someone else moved after the agent's after-image
+        # is a concurrent edit: preserve it and name it, exactly
+        # like a concurrent row. force=True overwrites it too.
+        if table not in self._table_sequences or sequence_current is None:
+            return
+        prior = self._table_sequences[table]
+        after = self._table_sequence_after.get(table, sequence_current)
+        if not force and sequence_current != after:
+            conflicts.append(
+                f"table {table} sequence (concurrent change "
+                "preserved; rollback skipped sequence)"
+            )
+            return
+        set_sequence = getattr(self.guard.db, "set_sequence", None)
+        if set_sequence is not None:
+            set_sequence(table, prior)
+
     def _rollback_table(
         self,
         table: str,
@@ -5342,6 +5381,10 @@ class Transaction:
         guard = self.guard
         current = guard.db.get_table(table)
         after = self._table_after.get(table, current)
+        get_sequence = getattr(guard.db, "get_sequence", None)
+        sequence_current = (
+            get_sequence(table) if get_sequence is not None else None
+        )
         if _rows_equal(current, prior):
             # The parent rows can be back at prior state (the agent
             # re-inserted what it deleted) while a foreign-key cascade
@@ -5357,6 +5400,10 @@ class Transaction:
                 )
             else:
                 restored.append(f"table {table} (already at prior state)")
+            if prior is not None:
+                self._restore_sequence(
+                    table, force, conflicts, sequence_current
+                )
             return
         if current is None and after is not None and not force:
             # Someone dropped the table after the agent touched it.
@@ -5378,6 +5425,9 @@ class Transaction:
             else:
                 guard.db.set_table(table, prior)
                 restored.append(f"table {table} ({len(prior)} row(s) restored)")
+                self._restore_sequence(
+                    table, force, conflicts, sequence_current
+                )
             return
         # Row-level merge: undo the agent's row changes, preserve
         # concurrent rows. A concurrent edit to a row the agent added
@@ -5414,6 +5464,10 @@ class Transaction:
                 f"table {table} (agent row changes undone, "
                 "concurrent rows preserved)"
             )
+            if prior is not None:
+                self._restore_sequence(
+                    table, force, conflicts, sequence_current
+                )
         # Any residual divergence from prior state is preserved
         # concurrent work; name it so hash_match=False is explained.
         residual = working if not (prior is None and not working) else None

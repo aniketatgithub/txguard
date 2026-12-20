@@ -765,6 +765,110 @@ class SQLiteAdapterTests(unittest.TestCase):
         self.assertEqual(rows[0][0], 1)
         self.assertEqual(str(rows[0][1]), "0.0")
 
+    def _autoincrement_table(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "CREATE TABLE events "
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)"
+        )
+        conn.executemany(
+            "INSERT INTO events(v) VALUES (?)", [("a",), ("b",)]
+        )
+        # Counter ahead of the largest live id, as after deletes.
+        conn.execute(
+            "UPDATE sqlite_sequence SET seq = 100 WHERE name = 'events'"
+        )
+        conn.commit()
+        conn.close()
+
+    def test_autoincrement_sequence_rewound_by_rollback(self):
+        self._autoincrement_table()
+        # Agent consumes an id; rollback removes the row and must
+        # rewind the counter, or the next id skips a value while
+        # the report claims hash-identical.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="events", row={"v": "agent"})
+        self.assertEqual(
+            self.raw("SELECT seq FROM sqlite_sequence WHERE name='events'"),
+            [(101,)],
+        )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT seq FROM sqlite_sequence WHERE name='events'"),
+            [(100,)],
+        )
+        # Agent inserts and deletes its own row: rows are already
+        # at prior state, but the counter still moved.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="events", row={"v": "agent"})
+            tx.call(
+                "db_delete_rows",
+                table="events",
+                where_key="v",
+                where_value="agent",
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT seq FROM sqlite_sequence WHERE name='events'"),
+            [(100,)],
+        )
+        # Dropping the table destroys its counter row; recreating
+        # the rows alone would leave the counter at the largest
+        # restored id, not the prior 100.
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="events")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT seq FROM sqlite_sequence WHERE name='events'"),
+            [(100,)],
+        )
+
+    def test_autoincrement_sequence_tamper_and_concurrent_preserved(self):
+        self._autoincrement_table()
+        # Rewriting the counter directly is state: arming id reuse
+        # or exhaustion must not hash-identical.
+        before = self.db.canonical()
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "UPDATE sqlite_sequence SET seq = 999999 "
+            "WHERE name = 'events'"
+        )
+        conn.commit()
+        conn.close()
+        self.assertNotEqual(before, self.db.canonical())
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "UPDATE sqlite_sequence SET seq = 100 WHERE name = 'events'"
+        )
+        conn.commit()
+        conn.close()
+        # A human insert after the agent's writes moves the counter
+        # past the after-image: rollback preserves the human row
+        # and the counter, and names the sequence conflict.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="events", row={"v": "agent"})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO events(v) VALUES ('human')")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(
+            any("sequence" in c for c in report.conflicts),
+            report.conflicts,
+        )
+        self.assertEqual(
+            self.raw("SELECT v FROM events ORDER BY id"),
+            [("a",), ("b",), ("human",)],
+        )
+        self.assertEqual(
+            self.raw("SELECT seq FROM sqlite_sequence WHERE name='events'"),
+            [(102,)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
