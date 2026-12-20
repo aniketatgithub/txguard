@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.80 - 2026-12-19
+
+The SQLite adapter now covers databases whose existing
+tables and columns carry names outside [A-Za-z_][A-Za-z0-9_]*,
+like a table named "order items" or a column containing a
+quote. canonical() crashed on such a table name and restore
+crashed building SQL around such a column, so the recorder
+could neither hash nor undo anything in that database.
+Existing names are matched against sqlite_master and the
+table's own columns, then quote-escaped; creating a table
+still follows the strict identifier rule, and a delete
+where_key must name a real column.
+
+- 423 tests (1 new: unusual pre-existing table and column
+  names hash, delete, insert, drop, and roll back exact,
+  while creation and where_key injection stay rejected),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.79 - 2026-12-19
 
 Canonical state encoding is type-faithful now. Hashed rows

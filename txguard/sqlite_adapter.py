@@ -51,10 +51,17 @@ concurrent human edit to a child row is preserved and surfaces as a
 hash mismatch instead of being overwritten.
 
 Safety rules:
-  - Table and column identifiers must match [A-Za-z_][A-Za-z0-9_]*.
-    Anything else is rejected before SQL is built, so an agent cannot
-    smuggle SQL through an identifier. Values are always bound
-    parameters, never interpolated.
+  - Identifiers for tables the adapter creates must match
+    [A-Za-z_][A-Za-z0-9_]*. A table that already exists in the
+    database may carry any name SQLite allows (spaces, quotes,
+    leading digits): it is matched against ``sqlite_master`` and
+    quote-escaped before SQL is built, and its columns must match
+    the existing schema exactly, so an agent still cannot smuggle
+    SQL through an identifier. Values are always bound parameters,
+    never interpolated. Hashing and rollback must cover the whole
+    database the user actually has; refusing a pre-existing
+    ``order items`` table crashed canonical() instead of recording
+    it.
   - Internal sqlite_* tables (sqlite_sequence) are excluded from
     snapshots and hashing. An AUTOINCREMENT sequence is therefore not
     rewound by rollback: restored rows are hash-identical, but future
@@ -93,6 +100,14 @@ def _check_ident(name: Any, kind: str = "table") -> str:
     if name.lower().startswith("sqlite_"):
         raise ValueError(f"invalid {kind} identifier {name!r}: sqlite_ is reserved")
     return name
+
+
+def _quote(name: str) -> str:
+    """Quote an identifier for SQL, escaping embedded quotes. Used
+    for names read back from the schema, which may contain anything
+    SQLite allows; a name that was never validated against the
+    existing schema must not reach SQL through here alone."""
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _infer_type(value: Any) -> str:
@@ -173,6 +188,16 @@ class SQLiteAdapter:
             self._dropped_dependents[table] = self._dependent_sql(table)
         return sql
 
+    def _exists(self, table: Any) -> bool:
+        """True for a real user table in the database, whatever its
+        name. Internal sqlite_* tables stay outside the adapter
+        even though they exist."""
+        return (
+            isinstance(table, str)
+            and not table.lower().startswith("sqlite_")
+            and self._schema_sql(table) is not None
+        )
+
     def _fk_child_tables(self, table: str) -> list[str]:
         """Tables that reference ``table`` through a foreign key,
         transitively (a cascade into a child can cascade further),
@@ -181,7 +206,7 @@ class SQLiteAdapter:
         snapshots."""
         children: dict[str, list[str]] = {}
         for name in self.table_names():
-            for fk in self._conn.execute(f'PRAGMA foreign_key_list("{name}")'):
+            for fk in self._conn.execute(f"PRAGMA foreign_key_list({_quote(name)})"):
                 children.setdefault(fk[2], []).append(name)
         ordered: list[str] = []
         seen = {table}
@@ -226,7 +251,7 @@ class SQLiteAdapter:
         return bool(self._cascade_undo.get(table))
 
     def _pk_columns(self, table: str) -> list[str]:
-        rows = self._conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+        rows = self._conn.execute(f"PRAGMA table_info({_quote(table)})").fetchall()
         return [r[1] for r in sorted(rows, key=lambda r: r[5]) if r[5]]
 
     def _undo_cascade(self, table: str) -> None:
@@ -268,14 +293,14 @@ class SQLiteAdapter:
                 params: list[Any] = []
                 for col in columns:
                     if row.get(col) is None:
-                        clauses.append(f'"{col}" IS NULL')
+                        clauses.append(f"{_quote(col)} IS NULL")
                     else:
-                        clauses.append(f'"{col}" = ?')
+                        clauses.append(f"{_quote(col)} = ?")
                         params.append(row[col])
                 try:
                     self._conn.execute(
-                        f'UPDATE "{child}" SET '
-                        + ", ".join(f'"{c}" = ?' for c in set_cols)
+                        f"UPDATE {_quote(child)} SET "
+                        + ", ".join(f"{_quote(c)} = ?" for c in set_cols)
                         + f' WHERE {" AND ".join(clauses)}',
                         [original.get(c) for c in set_cols] + params,
                     )
@@ -374,7 +399,7 @@ class SQLiteAdapter:
         return [r[0] for r in rows if r[0] not in shadows]
 
     def _columns(self, table: str) -> list[str]:
-        return [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
+        return [r[1] for r in self._conn.execute(f"PRAGMA table_info({_quote(table)})")]
 
     @staticmethod
     def _row_key(row: dict) -> tuple:
@@ -426,7 +451,7 @@ class SQLiteAdapter:
         for rowid in remembered:
             try:
                 taken = self._conn.execute(
-                    f'SELECT 1 FROM "{table}" WHERE {alias} = ?', (rowid,)
+                    f"SELECT 1 FROM {_quote(table)} WHERE {alias} = ?", (rowid,)
                 ).fetchone()
             except sqlite3.Error:
                 break
@@ -434,8 +459,8 @@ class SQLiteAdapter:
                 continue
             try:
                 self._conn.execute(
-                    f'INSERT INTO "{table}" ({alias}'
-                    + "".join(f', "{c}"' for c in cols)
+                    f"INSERT INTO {_quote(table)} ({alias}"
+                    + "".join(f", {_quote(c)}" for c in cols)
                     + ") VALUES (?" + ", ?" * len(cols) + ")",
                     [rowid] + [row[c] for c in cols],
                 )
@@ -449,16 +474,17 @@ class SQLiteAdapter:
             except sqlite3.Error:
                 break
         self._conn.execute(
-            f'INSERT INTO "{table}" '
-            f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+            f"INSERT INTO {_quote(table)} "
+            f'({", ".join(_quote(c) for c in cols)}) '
             f'VALUES ({", ".join("?" for _ in cols)})',
             [row[c] for c in cols],
         )
 
     def get_table(self, table: str) -> Optional[list[dict]]:
-        """Rows as dicts in rowid order, or None if no such table."""
-        _check_ident(table)
-        if self._schema_sql(table) is None:
+        """Rows as dicts in rowid order, or None if no such table.
+        Any existing table is readable, whatever its name; a name
+        that matches no table is simply absent, never SQL."""
+        if not self._exists(table):
             return None
         columns = self._columns(table)
         alias = self._rowid_alias(columns)
@@ -473,7 +499,7 @@ class SQLiteAdapter:
                 result_alias += "_"
             try:
                 cur = self._conn.execute(
-                    f'SELECT {alias} AS "{result_alias}", * FROM "{table}" '
+                    f"SELECT {alias} AS {_quote(result_alias)}, * FROM {_quote(table)} "
                     f"ORDER BY {alias}"
                 )
                 fetched = [dict(r) for r in cur.fetchall()]
@@ -483,7 +509,7 @@ class SQLiteAdapter:
             except sqlite3.OperationalError:
                 # WITHOUT ROWID table: no rowid to order by or keep.
                 pass
-        cur = self._conn.execute(f'SELECT * FROM "{table}"')
+        cur = self._conn.execute(f"SELECT * FROM {_quote(table)}")
         return [dict(r) for r in cur.fetchall()]
 
     @property
@@ -609,20 +635,21 @@ class SQLiteAdapter:
             if key == "id" and isinstance(value, int) and not isinstance(value, bool):
                 cols.append('"id" INTEGER PRIMARY KEY')
             else:
-                cols.append(f'"{key}" {_infer_type(value)}')
-        self._conn.execute(f'CREATE TABLE "{table}" ({", ".join(cols)})')
+                cols.append(f"{_quote(key)} {_infer_type(value)}")
+        self._conn.execute(f"CREATE TABLE {_quote(table)} ({', '.join(cols)})")
 
     def insert_row(self, table: str, row: dict) -> None:
-        _check_ident(table)
         if not isinstance(row, dict):
             raise ValueError("row must be a dict of column -> value")
-        if self._schema_sql(table) is None:
+        if not self._exists(table):
+            # Creating a table is where the strict identifier rule
+            # applies; an existing table keeps whatever name and
+            # column names the database already has.
+            _check_ident(table)
             self._create_table(table, row)
             self._dropped_schemas.pop(table, None)
             self._dropped_dependents.pop(table, None)
         cols = [c for c in row if c in self._columns(table)]
-        for col in cols:
-            _check_ident(col, "column")
         unknown = [c for c in row if c not in cols]
         if unknown:
             raise ValueError(
@@ -631,33 +658,37 @@ class SQLiteAdapter:
             )
         if cols:
             sql = (
-                f'INSERT INTO "{table}" ({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+                f"INSERT INTO {_quote(table)} ({', '.join(_quote(c) for c in cols)}) "
                 f'VALUES ({", ".join("?" for _ in cols)})'
             )
             self._conn.execute(sql, [row[c] for c in cols])
         else:
-            self._conn.execute(f'INSERT INTO "{table}" DEFAULT VALUES')
+            self._conn.execute(f"INSERT INTO {_quote(table)} DEFAULT VALUES")
         self._conn.commit()
 
     def delete_rows(
         self, table: str, where_key: Optional[str] = None, where_value: Any = None
     ) -> int:
         """Delete matching rows; returns how many were removed."""
-        _check_ident(table)
-        if self._schema_sql(table) is None:
+        if not self._exists(table):
+            _check_ident(table)
             return 0
         cascade_before = self._cascade_before(table)
         if where_key is None:
-            cur = self._conn.execute(f'DELETE FROM "{table}"')
+            cur = self._conn.execute(f"DELETE FROM {_quote(table)}")
         else:
-            _check_ident(where_key, "column")
+            if where_key not in self._columns(table):
+                raise ValueError(
+                    f"unknown column {where_key!r} for table {table!r}; "
+                    f"columns are {self._columns(table)}"
+                )
             if where_value is None:
                 cur = self._conn.execute(
-                    f'DELETE FROM "{table}" WHERE "{where_key}" IS NULL'
+                    f"DELETE FROM {_quote(table)} WHERE {_quote(where_key)} IS NULL"
                 )
             else:
                 cur = self._conn.execute(
-                    f'DELETE FROM "{table}" WHERE "{where_key}" = ?',
+                    f"DELETE FROM {_quote(table)} WHERE {_quote(where_key)} = ?",
                     (where_value,),
                 )
         self._conn.commit()
@@ -667,14 +698,14 @@ class SQLiteAdapter:
     def drop_table(self, table: str) -> int:
         """Drop a table, capturing its schema for rollback. Returns the
         row count destroyed (0 if the table did not exist)."""
-        _check_ident(table)
-        schema = self._schema_sql(table)
-        if schema is None:
+        if not self._exists(table):
+            _check_ident(table)
             return 0
+        schema = self._schema_sql(table)
         n = len(self.get_table(table) or [])
         self._dropped_schemas[table] = schema
         cascade_before = self._cascade_before(table)
-        self._conn.execute(f'DROP TABLE "{table}"')
+        self._conn.execute(f"DROP TABLE {_quote(table)}")
         self._conn.commit()
         self._cascade_after(table, cascade_before)
         return n
@@ -684,19 +715,20 @@ class SQLiteAdapter:
         by deleting only excess rows and inserting only missing ones.
         Untouched rows keep their rowids; triggers fire only on rows
         that actually change."""
-        _check_ident(table)
         dependents: list[str] = []
-        if self._schema_sql(table) is None:
+        if not self._exists(table):
             schema = self._dropped_schemas.pop(table, None)
             if schema is not None:
                 self._conn.execute(schema)
                 dependents = self._dropped_dependents.pop(table, [])
             elif rows:
+                _check_ident(table)
                 self._create_table(table, rows[0])
             else:
                 # Restoring an empty table that never had a captured
                 # schema: nothing to recreate rows into.
-                self._conn.execute(f'CREATE TABLE "{table}" ("id" INTEGER)')
+                _check_ident(table)
+                self._conn.execute(f"CREATE TABLE {_quote(table)} (\"id\" INTEGER)")
         current = self.get_table(table) or []
         # Multiset diff: identical duplicate rows are handled by count.
         excess = list(current)
@@ -735,9 +767,9 @@ class SQLiteAdapter:
         for col in columns:
             value = row.get(col)
             if value is None:
-                clauses.append(f'"{col}" IS NULL')
+                clauses.append(f"{_quote(col)} IS NULL")
             else:
-                clauses.append(f'"{col}" = ?')
+                clauses.append(f"{_quote(col)} = ?")
                 params.append(value)
         where = " AND ".join(clauses) if clauses else "1=1"
         alias = self._rowid_alias(columns)
@@ -745,14 +777,14 @@ class SQLiteAdapter:
             if alias is None:
                 raise sqlite3.OperationalError("rowid fully shadowed")
             self._conn.execute(
-                f'DELETE FROM "{table}" WHERE {alias} IN '
-                f'(SELECT {alias} FROM "{table}" WHERE {where} LIMIT 1)',
+                f"DELETE FROM {_quote(table)} WHERE {alias} IN "
+                f"(SELECT {alias} FROM {_quote(table)} WHERE {where} LIMIT 1)",
                 params,
             )
         except sqlite3.OperationalError:
             # WITHOUT ROWID: the primary key makes the full-row match
             # unique, so a plain delete removes at most one row.
-            self._conn.execute(f'DELETE FROM "{table}" WHERE {where}', params)
+            self._conn.execute(f"DELETE FROM {_quote(table)} WHERE {where}", params)
 
     def close(self) -> None:
         self._conn.close()

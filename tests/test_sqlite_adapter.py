@@ -617,6 +617,60 @@ class SQLiteAdapterTests(unittest.TestCase):
             self.raw("SELECT __txguard_rowid FROM odd"), [("changed",)]
         )
 
+    def test_preexisting_table_with_unusual_names(self):
+        # A database the user already has may name a table
+        # "order items" and a column weird"name. canonical()
+        # crashed on the table name and restore crashed building
+        # SQL around the column name, so the recorder could not
+        # hash or undo anything in such a database.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            'CREATE TABLE "order items" '
+            '("unit price" REAL, "weird""name" TEXT)'
+        )
+        conn.executemany(
+            'INSERT INTO "order items" VALUES (?, ?)',
+            [(1.5, "x"), (2.5, "y")],
+        )
+        conn.commit()
+        conn.close()
+        self.assertIn("order items", self.db.table_names())
+        self.assertTrue(self.db.canonical())
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows",
+                table="order items",
+                where_key='weird"name',
+                where_value="x",
+            )
+            tx.call(
+                "db_insert",
+                table="order items",
+                row={"unit price": 9.5, 'weird"name': "z"},
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw('SELECT * FROM "order items" ORDER BY rowid'),
+            [(1.5, "x"), (2.5, "y")],
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="order items")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw('SELECT * FROM "order items" ORDER BY rowid'),
+            [(1.5, "x"), (2.5, "y")],
+        )
+        # Creating a table still follows the strict identifier
+        # rule, and a where_key must name a real column.
+        with self.assertRaises(ValueError):
+            self.db.insert_row("new table", {"id": 1})
+        with self.assertRaises(ValueError):
+            self.db.delete_rows(
+                "order items", "id=1; DROP TABLE users", 1
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
