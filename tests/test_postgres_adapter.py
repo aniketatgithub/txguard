@@ -348,8 +348,9 @@ def _is_partition(conn, table):
 
 def _clone_constraints(conn, parent_table, only_child=None):
     """Propagate a table's constraints to its descendants, as
-    Postgres does on ADD CONSTRAINT, ATTACH PARTITION, and
-    INHERIT: every constraint clones onto partitions (same name
+    Postgres does on ADD CONSTRAINT and ATTACH PARTITION
+    (INHERIT does not propagate; see
+    _inherit_check_constraints): every constraint clones onto partitions (same name
     and definition, conparentid linkage, validation state
     copied), while only check constraints propagate to
     inheritance children. A descendant that already carries a
@@ -410,6 +411,42 @@ def _clone_constraints(conn, parent_table, only_child=None):
                     )
         entries.sort(key=lambda e: e["name"])
         _clone_constraints(conn, child)
+
+
+def _inherit_check_constraints(conn, parent_table, child):
+    """Merge a parent's check constraints into a child taking
+    it as an inheritance parent. INHERIT does not clone: the
+    child must already carry a same-named, same-definition
+    check constraint for each of the parent's, or Postgres
+    refuses it as missing that constraint. A matching local
+    constraint merges, keeping conislocal and its validation
+    state and gaining an inheritance count; a NOT VALID one
+    refuses to merge under a validated parent constraint."""
+    entries = conn._constraints.setdefault(child, [])
+    for entry in conn._constraints.get(parent_table, []):
+        if entry["contype"] != "c":
+            continue
+        existing = next(
+            (e for e in entries if e["name"] == entry["name"]),
+            None,
+        )
+        if (
+            existing is None
+            or existing["definition"] != entry["definition"]
+        ):
+            raise Exception(
+                f'child table is missing constraint '
+                f'"{entry["name"]}"'
+            )
+        if entry["validated"] and not existing["validated"]:
+            raise Exception(
+                f'constraint "{entry["name"]}" conflicts with '
+                f'NOT VALID constraint on relation "{child}"'
+            )
+        existing["parent"] = entry["name"]
+        if parent_table not in existing["inherited_from"]:
+            existing["inherited_from"].add(parent_table)
+            existing["inhcount"] = len(existing["inherited_from"])
 
 
 def _parse_constraint(conn, sql):
@@ -501,17 +538,13 @@ def _parse_constraint(conn, sql):
             ),
             None,
         )
-        if entry is not None and not entry["local"]:
-            raise Exception(
-                f'cannot drop constraint "{name}" on table '
-                f'"{table}" because it is inherited'
-            )
         if entry is not None and entry["inhcount"]:
-            # Merged local and inherited: dropping on this
-            # table removes only the local definition; the
-            # inherited one (and its propagation below) stands.
-            entry["local"] = False
-            return True
+            # Inherited, merged local or not: Postgres refuses
+            # to drop it on this table at all.
+            raise Exception(
+                f'cannot drop inherited constraint "{name}" '
+                f'of relation "{table}"'
+            )
         # A plain local drop recurses: each descendant loses
         # one inheritance parent, a merged descendant keeps its
         # local definition, and a purely inherited one goes.
@@ -1056,9 +1089,10 @@ def _parse_inheritance(conn, sql):
                 "bound": None,
             }
         ]
-        # Inheriting propagates the parent's check constraints,
-        # merging with same-named local ones on the child.
-        _clone_constraints(conn, parent, only_child=child)
+        # Inheriting merges the parent's check constraints
+        # into matching local ones on the child, and refuses
+        # a child missing one.
+        _inherit_check_constraints(conn, parent, child)
         return True
     m = re.match(
         r'ALTER TABLE (?:"public"\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
@@ -2004,6 +2038,7 @@ class _ShimCursor:
                         _comment_state(self._conn, params[1])[
                             "dependents"
                         ].get(("constraint", e["name"])),
+                        _is_partition(self._conn, params[1]),
                     )
                     for e in entries
                 ]
@@ -4091,17 +4126,15 @@ class PostgresAdapterShimTests(unittest.TestCase):
         return cur
 
     def test_drop_rollback_restores_merged_local_check(self):
-        # Drop-undo recreates the child and re-inherits, which
-        # propagates the parent's NOT VALID constraint as a
-        # purely inherited clone; replaying the captured
-        # validated definition then collides with it (a
-        # validated addition refuses to merge into a NOT VALID
-        # constraint) and is swallowed, so the merged local,
-        # validated constraint came back purely inherited and
-        # NOT VALID and rollback reported a mismatch it could
-        # have restored exactly. A merged constraint replays
-        # VALIDATE CONSTRAINT first, then its own definition,
-        # which merges back in as the local definition.
+        # Drop-undo recreates the child and re-inherits before
+        # replaying dependents, and INHERIT refuses a child
+        # missing the parent's check constraint, so the
+        # re-inherit failed and the merged constraint came
+        # back purely local with no inheritance count while
+        # rollback reported a mismatch it could have restored
+        # exactly. An inherited check constraint now replays
+        # its definition before the re-inherit, which merges
+        # it back into the parent's NOT VALID constraint.
         self._seed_merged_check()
         child = self.conn._constraints["legacy_child"][0]
         self.assertTrue(child["local"])
@@ -5334,13 +5367,12 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         # child first, then NOT VALID on the parent: Postgres
         # merges them, so the child's constraint stays local
         # and validated with coninhcount 1. Drop-undo
-        # re-inherits, which propagates the parent's NOT VALID
-        # form as a purely inherited clone, and replaying the
-        # captured validated definition collided with it (a
-        # validated addition refuses to merge into a NOT VALID
-        # constraint), so the merged constraint came back
-        # purely inherited and NOT VALID. Merged constraints
-        # replay VALIDATE CONSTRAINT, then their definition.
+        # re-inherited before replaying dependents, and
+        # INHERIT refuses a child missing the parent's check
+        # constraint, so the re-inherit failed and the merged
+        # constraint came back purely local. Inherited check
+        # constraints now replay their definition before the
+        # re-inherit, which merges it back in.
         with self.raw.cursor() as cur:
             cur.execute(
                 "CREATE TABLE legacy "

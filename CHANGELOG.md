@@ -9,18 +9,17 @@ constraint stays local and validated and gains only an
 inheritance count (a partition merge is never local, and
 that case already restored). Capture linked check clones
 only when conislocal was false, so a merged constraint
-looked purely local: drop-undo re-inherited, which
-propagated the parent's NOT VALID form as a purely
-inherited clone, replaying the captured validated
-definition collided with it and was swallowed, and the
-merged constraint came back purely inherited and NOT
-VALID while rollback reported a mismatch it could have
+looked purely local: drop-undo re-inherited before
+replaying it, INHERIT refuses a child missing the parent's
+check constraint, so the re-inherit failed and the merged
+constraint came back purely local with no inheritance
+count while rollback reported a mismatch it could have
 restored exactly. The inheritance count is now the link
-test, and a merged constraint replays VALIDATE CONSTRAINT
-first, then its own definition, which merges back in as
-the local definition. The linkage joins canonical(), so a
-human merge on a surviving table is a hash mismatch, never
-silently reversed.
+test, and an inherited check constraint replays its own
+definition before the re-inherit, which merges it back
+into the parent's constraint. The linkage joins
+canonical(), so a human merge on a surviving table is a
+hash mismatch, never silently reversed.
 
 - 376 tests (3 new: 2 shim, 1 live Postgres in CI), bench
   unchanged 24/24, 0/60 benign.

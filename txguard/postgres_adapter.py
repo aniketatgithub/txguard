@@ -200,16 +200,24 @@ Honest limits, wider than SQLite's:
     constraint added on an inheritance child first and then
     on its parent merges instead of cloning: it stays local
     and keeps its own validation state under a NOT VALID
-    parent, gaining only an inheritance count. Re-inheriting
-    on drop-undo propagates the parent's NOT VALID form as a
-    purely inherited clone, and replaying the captured
-    validated definition collided with it and was swallowed,
-    so the merged constraint came back purely inherited and
-    NOT VALID. A merged constraint therefore replays VALIDATE
-    CONSTRAINT first and then its own definition, which
-    merges back in as the local definition; the linkage and
-    counts join canonical(), so a human merge on a surviving
-    table is a hash mismatch, never silently reversed.
+    parent, gaining only an inheritance count. Capture
+    linked check clones only when conislocal was false, so a
+    merged constraint looked purely local, and drop-undo
+    re-inherited before replaying it: INHERIT refuses a child
+    missing the parent's check constraint, so the re-inherit
+    failed and the constraint came back purely local with no
+    inheritance count, while rollback reported a mismatch it
+    could have restored exactly. An inherited check
+    constraint therefore
+    replays its own definition before the table re-inherits
+    (INHERIT refuses a child missing the parent's check
+    constraints, and merges a matching local one), which
+    restores a merged constraint exactly; a purely inherited
+    clone comes back merged local and inherited instead,
+    which canonical() reports as a mismatch rather than
+    claiming exact. The linkage and counts join canonical(),
+    so a human merge on a surviving table is a hash
+    mismatch, never silently reversed.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -714,13 +722,17 @@ class PostgresAdapter:
         # added on an inheritance child first and then on its
         # parent merges, staying local (conislocal true) with
         # coninhcount > 0 and its own validation state, where a
-        # partition merge is never local. Such a merged
-        # constraint replays VALIDATE first (a validated
-        # addition refuses to merge into the NOT VALID clone
-        # re-inheriting propagated) and then its own definition,
-        # which merges back in as the local definition; a
-        # NOT VALID merged constraint replays only the ADD,
-        # whose definition carries NOT VALID.
+        # partition merge is never local. INHERIT does not
+        # propagate check constraints either: it refuses a
+        # child missing the parent's, and merges a matching
+        # local one (keeping its validation state). An
+        # inherited check constraint on a non-partition
+        # therefore replays its own definition before the
+        # re-inherit statement, in pre_inheritance_statements
+        # below: a merged constraint comes back exact, and a
+        # purely inherited clone comes back merged local and
+        # inherited, which canonical() reports as a mismatch
+        # (Postgres has no way to shed the local flag).
         constraint_rows = self._fetchall(
             "SELECT c.conname, pg_get_constraintdef(c.oid), "
             "c.contype, c.convalidated, "
@@ -735,7 +747,8 @@ class PostgresAdapter:
             "AND c.contype = 'c' AND c.coninhcount > 0 "
             "LIMIT 1)), "
             "c.conislocal, c.coninhcount, "
-            "obj_description(c.oid, 'pg_constraint') "
+            "obj_description(c.oid, 'pg_constraint'), "
+            "t.relispartition "
             "FROM pg_constraint c "
             "JOIN pg_class t ON t.oid = c.conrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -754,6 +767,7 @@ class PostgresAdapter:
                 "local": bool(is_local),
                 "inherited_count": inherited_count,
                 "comment": comment,
+                "partition": bool(is_partition),
             }
             for (
                 name,
@@ -764,9 +778,11 @@ class PostgresAdapter:
                 is_local,
                 inherited_count,
                 comment,
+                is_partition,
             ) in constraint_rows
         ]
         constraint_statements: list[str] = []
+        pre_inheritance_statements: list[str] = []
         for entry in constraints:
             quoted = '"' + entry["name"].replace(
                 chr(34), chr(34) * 2
@@ -781,17 +797,12 @@ class PostgresAdapter:
                     f"ADD CONSTRAINT {quoted} "
                     f"{entry['definition']}"
                 )
-            elif entry["local"] and entry["type"] == "c":
-                # Merged local and inherited (see above): the
-                # inherited clone is already back, so validate
-                # it if the captured constraint was validated,
-                # then merge the local definition back in.
-                if entry["validated"]:
-                    constraint_statements.append(
-                        f"ALTER TABLE {self._q(table)} "
-                        f"VALIDATE CONSTRAINT {quoted}"
-                    )
-                constraint_statements.append(
+            elif entry["type"] == "c" and not entry["partition"]:
+                # Inherited check constraint (see above): add
+                # the captured definition before re-inheriting,
+                # so INHERIT merges it instead of refusing the
+                # child for missing the parent's constraint.
+                pre_inheritance_statements.append(
                     f"ALTER TABLE {self._q(table)} "
                     f"ADD CONSTRAINT {quoted} "
                     f"{entry['definition']}"
@@ -1733,6 +1744,14 @@ class PostgresAdapter:
             # own reattach runs after its rows and before its
             # indexes. See set_table.
             "inheritance_statements": inheritance_statements,
+            # Replayed before inheritance_statements on a
+            # recreated table: INHERIT merges a matching local
+            # check constraint and refuses a child missing one
+            # (see the constraint capture above). In
+            # canonical() like the statements it precedes.
+            "pre_inheritance_statements": (
+                pre_inheritance_statements
+            ),
             # In canonical(), so a human index detach (or a
             # restore that could not reattach) is a hash
             # mismatch. Replayed separately from dependents:
@@ -2563,6 +2582,7 @@ class PostgresAdapter:
         sequence_dependent_statements: list[str] = []
         sequence_owner_statements: list[str] = []
         inheritance_statements: list[str] = []
+        pre_inheritance_statements: list[str] = []
         partition_queue: list = []
         sequences: list[dict] = []
         owner: Optional[str] = None
@@ -2597,6 +2617,9 @@ class PostgresAdapter:
                 )
                 inheritance_statements = captured.get(
                     "inheritance_statements", []
+                )
+                pre_inheritance_statements = captured.get(
+                    "pre_inheritance_statements", []
                 )
                 dependents = captured.get("dependents", [])
                 index_attach_statements = captured.get(
@@ -2653,6 +2676,8 @@ class PostgresAdapter:
         # of colliding. Only on a recreated table: a table that
         # was never dropped keeps whatever a human did to its
         # attachment, and canonical() reports the difference.
+        for statement in pre_inheritance_statements:
+            self._try_execute(statement)
         for statement in inheritance_statements:
             self._try_execute(statement)
         for statement in dependents:
