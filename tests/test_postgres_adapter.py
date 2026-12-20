@@ -1363,6 +1363,8 @@ def _table_settings_state(conn, table):
             "reloptions": [],
             "replica_identity": "d",
             "replica_index": None,
+            "toast_reloptions": [],
+            "toast_tablespace": None,
         },
     )
 
@@ -1395,10 +1397,11 @@ def _parse_table_settings(conn, sql):
         text,
     )
     if m:
-        # TABLESPACE never recurses, ONLY or not.
-        _table_settings_state(conn, m.group(2))["tablespace"] = (
-            m.group(3)
-        )
+        # TABLESPACE never recurses, ONLY or not. The toast
+        # table moves along with its table.
+        state = _table_settings_state(conn, m.group(2))
+        state["tablespace"] = m.group(3)
+        state["toast_tablespace"] = m.group(3)
         return True
     m = re.match(
         r'ALTER TABLE (ONLY )?(?:"public"\.)?'
@@ -1423,17 +1426,30 @@ def _parse_table_settings(conn, sql):
         only, table, body = m.groups()
         for target in _alter_targets(conn, table, only):
             state = _table_settings_state(conn, target)
-            options = dict(
-                option.split("=", 1)
-                for option in state["reloptions"]
-                if "=" in option
-            )
-            for item in body.split(","):
-                key, _, value = item.strip().partition("=")
-                options[key] = value
-            state["reloptions"] = sorted(
-                f"{key}={value}" for key, value in options.items()
-            )
+            # toast.* parameters live on the toast relation,
+            # prefix stripped, not in the table's reloptions.
+            for field, prefix in (
+                ("reloptions", ""),
+                ("toast_reloptions", "toast."),
+            ):
+                options = dict(
+                    option.split("=", 1)
+                    for option in state[field]
+                    if "=" in option
+                )
+                for item in body.split(","):
+                    key, _, value = item.strip().partition("=")
+                    if prefix:
+                        if not key.startswith(prefix):
+                            continue
+                        key = key[len(prefix) :]
+                    elif key.startswith("toast."):
+                        continue
+                    options[key] = value
+                state[field] = sorted(
+                    f"{key}={value}"
+                    for key, value in options.items()
+                )
         return True
     m = re.match(
         r'ALTER TABLE (ONLY )?(?:"public"\.)?'
@@ -1480,6 +1496,16 @@ def _parse_table_settings(conn, sql):
                 option
                 for option in state["reloptions"]
                 if option.split("=", 1)[0] not in gone
+            ]
+            toast_gone = {
+                item[len("toast.") :]
+                for item in gone
+                if item.startswith("toast.")
+            }
+            state["toast_reloptions"] = [
+                option
+                for option in state["toast_reloptions"]
+                if option.split("=", 1)[0] not in toast_gone
             ]
         return True
     return False
@@ -2406,6 +2432,8 @@ class _ShimCursor:
                     list(physical["reloptions"]) or None,
                     physical["replica_identity"],
                     physical["replica_index"],
+                    list(physical["toast_reloptions"]) or None,
+                    physical["toast_tablespace"],
                 )
             ]
         elif "pg_get_partkeydef" in sql:
@@ -4009,10 +4037,57 @@ class PostgresAdapterShimTests(unittest.TestCase):
                 ],
                 "replica_identity": "d",
                 "replica_index": None,
+                "toast_reloptions": [],
+                "toast_tablespace": "fast_ssd",
             },
         )
         self.assertEqual(
             self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_drop_rollback_restores_toast_settings(self):
+        # toast.* storage parameters live on the toast relation,
+        # not in the table's reloptions, so capture missed them:
+        # a drop-undo reset toast autovacuum tuning to defaults
+        # while rollback claimed hash-identical, and a human
+        # toast retune was invisible to canonical().
+        cur = self.conn.cursor()
+        cur.execute(
+            "ALTER TABLE notes SET (fillfactor=70, "
+            "toast.autovacuum_enabled=false, "
+            "toast.autovacuum_vacuum_scale_factor=0.01)"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        state = _table_settings_state(self.conn, "notes")
+        self.assertEqual(state["reloptions"], ["fillfactor=70"])
+        self.assertEqual(
+            state["toast_reloptions"],
+            [
+                "autovacuum_enabled=false",
+                "autovacuum_vacuum_scale_factor=0.01",
+            ],
+        )
+        # A concurrent human toast retune is a hash mismatch,
+        # never silently reversed.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "tmp"}
+            )
+        cur.execute(
+            "ALTER TABLE notes SET (toast.autovacuum_enabled=true)"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertIn(
+            "autovacuum_enabled=true",
+            _table_settings_state(self.conn, "notes")[
+                "toast_reloptions"
+            ],
         )
 
     def test_human_table_setting_change_is_hash_mismatch(self):
@@ -6552,6 +6627,38 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertEqual(
             sorted(reloptions),
             ["autovacuum_enabled=false", "fillfactor=70"],
+        )
+
+    def test_drop_rollback_restores_toast_settings(self):
+        # toast.* parameters are stored on the toast relation,
+        # not the table, so capture used to miss them and a
+        # drop-undo reset toast autovacuum tuning while claiming
+        # hash-identical.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE notes SET (fillfactor=70, "
+                "toast.autovacuum_enabled=false, "
+                "toast.autovacuum_vacuum_scale_factor=0.01)"
+            )
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT toast.reloptions FROM pg_class t "
+                "JOIN pg_class toast ON toast.oid = t.reltoastrelid "
+                "WHERE t.relname = 'notes'"
+            )
+            (toast_reloptions,) = cur.fetchone()
+        self.raw.commit()
+        self.assertEqual(
+            sorted(toast_reloptions),
+            [
+                "autovacuum_enabled=false",
+                "autovacuum_vacuum_scale_factor=0.01",
+            ],
         )
 
     def test_drop_rollback_restores_replica_identity_index(self):

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.85 - 2026-12-19
+
+Postgres toast storage parameters now capture and replay.
+toast.* parameters (toast autovacuum tuning and friends) are
+stored, prefix stripped, on the toast relation rather than in
+the table's own reloptions, so capture missed them entirely:
+a drop-undo silently reset them to defaults while rollback
+claimed hash-identical, and a human toast retune was
+invisible to canonical(). The toast tablespace captures for
+the hash too; SET TABLESPACE on the table moves its toast
+along, so a toast tablespace differing from the table's is
+reported as a mismatch instead of being claimed.
+
+- 431 tests (2 new: shim and live Postgres toast drop-undo
+  hashes identical, human toast retune is a hash mismatch),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.84 - 2026-12-19
 
 Postgres grants granted by several grantors now capture as

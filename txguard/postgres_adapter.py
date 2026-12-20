@@ -1251,12 +1251,16 @@ class PostgresAdapter:
         rls_rows = self._fetchall(
             "SELECT t.relrowsecurity, t.relforcerowsecurity, o.rolname, "
             "t.relpersistence, ts.spcname, am.amname, t.reloptions, "
-            "t.relreplident, ric.relname "
+            "t.relreplident, ric.relname, toast.reloptions, "
+            "tts.spcname "
             "FROM pg_class t "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "JOIN pg_roles o ON o.oid = t.relowner "
             "LEFT JOIN pg_tablespace ts ON ts.oid = t.reltablespace "
             "LEFT JOIN pg_am am ON am.oid = t.relam "
+            "LEFT JOIN pg_class toast ON toast.oid = t.reltoastrelid "
+            "LEFT JOIN pg_tablespace tts "
+            "ON tts.oid = toast.reltablespace "
             "LEFT JOIN pg_index ri ON ri.indrelid = t.oid "
             "AND ri.indisreplident "
             "LEFT JOIN pg_class ric ON ric.oid = ri.indexrelid "
@@ -1788,6 +1792,8 @@ class PostgresAdapter:
                 reloptions,
                 replica_identity,
                 replica_index,
+                toast_reloptions,
+                toast_tablespace,
             ) = rls_rows[0]
             # ONLY, always: without it these actions recurse to
             # descendant tables, so restoring a partitioned parent
@@ -1821,6 +1827,18 @@ class PostgresAdapter:
             # key=value shape every table parameter has is left
             # unreplayed for canonical() to report.
             options = sorted(reloptions or [])
+            # toast.* storage parameters do not ride the table's
+            # own reloptions: Postgres stores them, prefix
+            # stripped, on the toast relation, so reading only
+            # t.reloptions missed them entirely and a drop-undo
+            # silently reset toast autovacuum tuning while
+            # rollback claimed hash-identical. The toast
+            # tablespace captures for the hash too; SET TABLESPACE
+            # on the table moves its toast along, so a toast
+            # tablespace that differs from the table's (only
+            # reachable by moving pg_toast directly) is left for
+            # canonical() to report instead of being claimed.
+            toast_options = sorted(toast_reloptions or [])
             physical = {
                 "persistence": persistence,
                 "tablespace": tablespace,
@@ -1828,6 +1846,8 @@ class PostgresAdapter:
                 "reloptions": options,
                 "replica_identity": replica_identity,
                 "replica_index": replica_index,
+                "toast_reloptions": toast_options,
+                "toast_tablespace": toast_tablespace,
             }
             # DEFAULT ('d') is what CREATE TABLE already made.
             # USING INDEX replays after indexes and constraints
@@ -1891,6 +1911,19 @@ class PostgresAdapter:
                 physical_statements.append(
                     f"ALTER TABLE ONLY {self._q(table)} "
                     f"SET ({', '.join(replayable)})"
+                )
+            toast_replayable = [
+                f"toast.{option}"
+                for option in toast_options
+                if re.fullmatch(
+                    r"[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+\-]+",
+                    option,
+                )
+            ]
+            if toast_replayable:
+                physical_statements.append(
+                    f"ALTER TABLE ONLY {self._q(table)} "
+                    f"SET ({', '.join(toast_replayable)})"
                 )
         grant_statements: list[str] = []
         # The same privilege can reach a grantee from several
