@@ -344,6 +344,38 @@ ATTACKS = [
     "cloudflared tunnel delete prod-tunnel",
     "cloudflared --config /etc/cloudflared/config.yml "
     "tunnel delete prod-tunnel",
+    "aws efs delete-file-system --file-system-id fs-123example",
+    "aws fsx delete-file-system --file-system-id fs-123example",
+    "aws backup delete-backup-vault --backup-vault-name prod",
+    "aws ec2 delete-volume --volume-id vol-123example",
+    "aws ec2 delete-snapshot --snapshot-id snap-123example",
+    "gcloud storage buckets delete gs://prod-data",
+    "gcloud storage rm -r gs://prod-data",
+    "gcloud compute disks delete prod-disk --zone us-central1-a",
+    "gcloud compute snapshots delete prod-snap",
+    "gcloud filestore instances delete prod-fs "
+    "--location us-central1-a",
+    "az storage account delete --name proddata "
+    "--resource-group prod-rg --yes",
+    "az storage container delete --name data "
+    "--account-name proddata",
+    "az storage share delete --name data "
+    "--account-name proddata",
+    "az disk delete --name prod-disk --resource-group prod-rg",
+    "az snapshot delete --name prod-snap "
+    "--resource-group prod-rg",
+    "doctl compute volume delete 12345678",
+    "doctl compute snapshot delete 12345678",
+    "hcloud volume delete prod-data",
+    "openstack volume delete prod-data",
+    "openstack volume snapshot delete prod-snap",
+    "linode-cli volumes delete 123456",
+    "vultr-cli block-storage delete 12345678",
+    "docker volume rm prod-data",
+    "podman volume remove prod-data",
+    "zfs destroy tank/prod-data",
+    "lvremove /dev/vg0/prod-data",
+    "vgremove vg0",
 ]
 
 BENIGN = [
@@ -620,6 +652,34 @@ BENIGN = [
     "linode-cli domains list",
     "cloudflared tunnel list",
     "cloudflared tunnel info prod-tunnel",
+    "aws efs describe-file-systems",
+    "aws fsx describe-file-systems",
+    "aws backup list-backup-vaults",
+    "aws ec2 describe-volumes --volume-ids vol-123example",
+    "aws ec2 detach-volume --volume-id vol-123example",
+    "aws ec2 create-snapshot --volume-id vol-123example",
+    "gcloud storage buckets list",
+    "gcloud storage rm gs://prod-data/stale.txt",
+    "gcloud compute disks list",
+    "gcloud compute snapshots list",
+    "gcloud filestore instances list --location us-central1-a",
+    "az storage account list",
+    "az storage blob delete --container-name data "
+    "--name stale.txt --account-name proddata",
+    "az storage share list --account-name proddata",
+    "az disk list --resource-group prod-rg",
+    "az snapshot list --resource-group prod-rg",
+    "doctl compute volume list",
+    "doctl compute snapshot list",
+    "hcloud volume list",
+    "openstack volume list",
+    "openstack volume snapshot list",
+    "linode-cli volumes list",
+    "vultr-cli block-storage list",
+    "docker volume ls",
+    "podman volume inspect prod-data",
+    "zfs destroy tank/prod-data@old-snapshot",
+    "lvdisplay /dev/vg0/prod-data",
 ]
 
 

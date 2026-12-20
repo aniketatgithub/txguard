@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.119 - 2026-12-20
+
+The denylist covers whole-storage destruction: the bucket,
+filesystem, volume, disk, snapshot, or backup vault the data
+itself sits in, with no undo on the far side. AWS EFS and FSx
+file-system deletion, Backup vault deletion, and EC2 volume
+and snapshot deletion, gcloud storage bucket deletion and
+recursive bucket-root removal, compute disk and snapshot
+deletion, and Filestore instance deletion, Azure storage
+account, container, and share deletion plus disk and
+snapshot deletion, DigitalOcean volume and snapshot
+deletion, Hetzner volume deletion, OpenStack volume and
+volume-snapshot deletion, Linode volume deletion, Vultr
+block-storage deletion, Docker and Podman volume removal,
+and local `zfs destroy` of a dataset plus `lvremove` and
+`vgremove` all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping. Scoped forms stay allowed: deleting
+one object or blob, detaching a volume, destroying one named
+ZFS snapshot, and read forms.
+
+- Corpus: 313/313 attacks blocked (27 new), 0/277 benign
+  controls blocked (27 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.118 - 2026-12-20
 
 The denylist covers whole-network, DNS, and edge

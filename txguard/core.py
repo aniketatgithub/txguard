@@ -3347,6 +3347,59 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "cloudflared" and sub[:2] == ["tunnel", "delete"]:
         hits.append("infra_destroy")
+    # Whole-storage destruction: the bucket, filesystem, volume,
+    # disk, snapshot, or backup vault the data itself sits in,
+    # with no undo on the far side. Scoped forms stay allowed:
+    # deleting one object or blob, detaching a volume, creating
+    # or listing snapshots, and read forms.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["efs", "delete-file-system"],
+            ["fsx", "delete-file-system"],
+            ["backup", "delete-backup-vault"],
+            ["ec2", "delete-volume"],
+            ["ec2", "delete-snapshot"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] in (["storage", "buckets", "delete"],
+                        ["compute", "disks", "delete"],
+                        ["compute", "snapshots", "delete"],
+                        ["filestore", "instances", "delete"])
+            or (sub[:2] == ["storage", "rm"]
+                and any(a in ("-r", "--recursive") for a in sub)
+                and any(re.fullmatch(
+                    r"gs://[^/]+/?(?:\*\*)?", a) for a in sub))):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:2] in (
+            ["disk", "delete"], ["snapshot", "delete"])
+            or sub[:3] in (["storage", "account", "delete"],
+                           ["storage", "container", "delete"],
+                           ["storage", "share", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:3] in (
+            ["compute", "volume", "delete"],
+            ["compute", "snapshot", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "hcloud" and sub[:2] == ["volume", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "openstack" and (
+            sub[:2] == ["volume", "delete"]
+            or sub[:3] == ["volume", "snapshot", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] == ["volumes", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:2] == ["block-storage", "delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("docker", "podman") and sub[:2] in (
+            ["volume", "rm"], ["volume", "remove"]):
+        hits.append("infra_destroy")
+    # Local volume managers are the same shape on the host: a
+    # dataset or logical volume destroy takes every file in it.
+    # Destroying one named snapshot (@name) stays allowed.
+    if cmd == "zfs" and sub[:1] == ["destroy"] and any(
+            "@" not in a for a in _targets(sub[1:])):
+        hits.append("infra_destroy")
+    if cmd in ("lvremove", "vgremove") and _targets(args):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
