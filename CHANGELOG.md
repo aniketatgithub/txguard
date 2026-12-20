@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.95 - 2026-12-20
+
+Postgres views and routines join the canonical hash.
+table_names() lists base and foreign tables only, so
+replacing a view's query, flipping a function to SECURITY
+DEFINER, creating a materialized view, or dropping a view
+or function outright left canonical() unchanged while
+rollback claimed identical. View and materialized-view
+definitions, columns, options, tablespace, owners, and
+comments, and routine signatures (argument defaults
+included), bodies, language, volatility, security-definer
+and related flags, configuration, owners, and comments are
+now captured, grants collapsed to the effective privilege
+per grantee as table grants are. Extension-member objects
+are excluded. View and routine DDL is reported as a hash
+mismatch, never reversed: the adapter does not own it.
+
+- 458 tests (2 new: shim view replace rollback mismatch
+  with grantor collapse, live Postgres view replace,
+  SECURITY DEFINER function replace, materialized view,
+  grants, and drop hashed).
+
 ## 0.21.94 - 2026-12-20
 
 Postgres database state joins the canonical hash. A GRANT

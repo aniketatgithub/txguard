@@ -341,7 +341,16 @@ Honest limits, wider than SQLite's:
     ALTER DATABASE SET search_path left canonical() unchanged
     while handing out access to the whole database or
     retuning every future session in it. Reported, never
-    reversed, like schema DDL.
+    reversed, like schema DDL. Views, materialized views, and
+    routines (functions, procedures, aggregates) in the schema
+    are hashed the same way: table_names() lists base and
+    foreign tables only, so replacing a view's query, flipping
+    a function to SECURITY DEFINER, or dropping either outright
+    left canonical() unchanged. Definitions, owners, comments,
+    and grants are captured; extension-member objects are
+    excluded (an extension's own install state is not hashed).
+    Reported, never reversed: the adapter does not own view or
+    routine DDL.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -2506,6 +2515,180 @@ class PostgresAdapter:
             ),
         }
 
+
+    def _schema_objects(self) -> dict:
+        """Views, materialized views, and routines in the schema.
+
+        table_names() lists base and foreign tables only, so a
+        view or function is invisible to canonical() over tables:
+        CREATE OR REPLACE VIEW swapping the query, CREATE OR
+        REPLACE FUNCTION flipping a body or adding SECURITY
+        DEFINER, and DROP VIEW / DROP FUNCTION outright all left
+        the hash unchanged while rollback claimed identical.
+        Definitions (deparsed view query, routine body and
+        signature including argument defaults), owners, comments,
+        and grants are captured. Extension-member objects are
+        excluded: they arrive and leave with their extension, and
+        hashing a large extension's hundreds of routines on every
+        canonical() would tax every transaction for state the
+        adapter does not own either way. Grants collapse to the
+        effective privilege per grantee, as table grants do.
+        Hashed, never replayed or reversed: the adapter does not
+        own view or routine DDL, so a concurrent change reports
+        as a hash mismatch instead of being silently undone.
+        """
+        view_rows = self._fetchall(
+            "SELECT c.relname, c.relkind, o.rolname, "
+            "obj_description(c.oid, 'pg_class'), "
+            "pg_get_viewdef(c.oid, true), c.reloptions, "
+            "ts.spcname, "
+            "(SELECT array_agg(a.attname ORDER BY a.attnum) "
+            "FROM pg_attribute a WHERE a.attrelid = c.oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped) "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_roles o ON o.oid = c.relowner "
+            "LEFT JOIN pg_tablespace ts ON ts.oid = c.reltablespace "
+            "WHERE n.nspname = %s AND c.relkind IN ('v', 'm') "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_class'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        routine_rows = self._fetchall(
+            "SELECT p.proname, "
+            "pg_get_function_arguments(p.oid), p.prokind, "
+            "o.rolname, obj_description(p.oid, 'pg_proc'), "
+            "l.lanname, pg_get_function_result(p.oid), "
+            "p.provolatile, p.prosecdef, p.proisstrict, "
+            "p.proretset, p.proparallel, p.proleakproof, "
+            "p.procost, p.prorows, p.proconfig, p.prosrc, "
+            "p.probin, p.prosupport::regproc::text "
+            "FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "JOIN pg_roles o ON o.oid = p.proowner "
+            "JOIN pg_language l ON l.oid = p.prolang "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_proc'::regclass "
+            "AND d.objid = p.oid AND d.deptype = 'e') "
+            "ORDER BY 1, 2",
+            (self.schema,),
+        )
+        grant_rows = self._fetchall(
+            "SELECT 'view', c.relname, NULL, g.rolname, "
+            "ae.privilege_type, ae.is_grantable "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN LATERAL aclexplode(c.relacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s AND c.relkind IN ('v', 'm') "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_class'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "UNION ALL "
+            "SELECT 'routine', p.proname, "
+            "pg_get_function_identity_arguments(p.oid), "
+            "g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "CROSS JOIN LATERAL aclexplode(p.proacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_proc'::regclass "
+            "AND d.objid = p.oid AND d.deptype = 'e') "
+            "ORDER BY 1, 2, 3 NULLS FIRST, 4 NULLS FIRST, 5",
+            (self.schema, self.schema),
+        )
+        collapsed: dict[tuple, bool] = {}
+        for kind, name, identity, grantee, privilege, grantable in (
+            grant_rows
+        ):
+            key = (kind, name, identity, grantee, privilege)
+            collapsed[key] = collapsed.get(key, False) or bool(
+                grantable
+            )
+        return {
+            "views": [
+                [
+                    name,
+                    kind,
+                    owner,
+                    comment,
+                    definition,
+                    sorted(options or []),
+                    tablespace,
+                    list(columns or []),
+                ]
+                for (
+                    name,
+                    kind,
+                    owner,
+                    comment,
+                    definition,
+                    options,
+                    tablespace,
+                    columns,
+                ) in view_rows
+            ],
+            "routines": [
+                [
+                    name,
+                    arguments,
+                    kind,
+                    owner,
+                    comment,
+                    language,
+                    result,
+                    volatile,
+                    secdef,
+                    strict,
+                    retset,
+                    parallel,
+                    leakproof,
+                    cost,
+                    rows,
+                    sorted(config or []),
+                    src,
+                    bin_,
+                    support,
+                ]
+                for (
+                    name,
+                    arguments,
+                    kind,
+                    owner,
+                    comment,
+                    language,
+                    result,
+                    volatile,
+                    secdef,
+                    strict,
+                    retset,
+                    parallel,
+                    leakproof,
+                    cost,
+                    rows,
+                    config,
+                    src,
+                    bin_,
+                    support,
+                ) in routine_rows
+            ],
+            "grants": [
+                [*key, grantable]
+                for key, grantable in sorted(
+                    collapsed.items(),
+                    key=lambda item: [
+                        "" if part is None else part
+                        for part in item[0]
+                    ],
+                )
+            ],
+        }
+
     def canonical(self) -> str:
         schemas = {}
         for name in self.table_names():
@@ -2541,6 +2724,7 @@ class PostgresAdapter:
             {
                 "database_state": self._database_state(),
                 "schema_state": self._schema_state(),
+                "schema_objects": self._schema_objects(),
                 "schemas": schemas,
                 "tables": tables,
             }

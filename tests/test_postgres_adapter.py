@@ -2642,6 +2642,12 @@ class _ShimCursor:
             self._rows = list(self._conn._database_state["grants"])
         elif "pg_db_role_setting" in sql:
             self._rows = list(self._conn._database_state["settings"])
+        elif "pg_get_viewdef" in sql:
+            self._rows = list(self._conn._schema_objects["views"])
+        elif "pg_get_function_arguments" in sql:
+            self._rows = list(self._conn._schema_objects["routines"])
+        elif "aclexplode(c.relacl)" in sql:
+            self._rows = list(self._conn._schema_objects["grants"])
         elif "aclexplode(s.relacl)" in sql:
             state = self._conn._sequences.get(params[1])
             if state is None:
@@ -3040,6 +3046,7 @@ class _ShimConnection:
             "comment": None,
             "grants": [],
         }
+        self._schema_objects = {"views": [], "routines": [], "grants": []}
         self._database_state = {
             "name": "postgres",
             "owner": "postgres",
@@ -3599,6 +3606,76 @@ class PostgresAdapterShimTests(unittest.TestCase):
             self.conn._database_state["settings"],
         )
         self.assertEqual(self.conn._database_state["connlimit"], 5)
+
+    def test_view_and_routine_state_are_hashed(self):
+        # Views and routines are not base tables, so canonical()
+        # over tables alone called the database identical after a
+        # view query swap or a SECURITY DEFINER function replace.
+        self.conn._schema_objects["views"] = [
+            (
+                "note_view",
+                "v",
+                "postgres",
+                None,
+                " SELECT id FROM notes;",
+                None,
+                None,
+                ["id"],
+            ),
+        ]
+        self.conn._schema_objects["routines"] = [
+            (
+                "note_count",
+                "",
+                "f",
+                "postgres",
+                None,
+                "sql",
+                "bigint",
+                "v",
+                False,
+                False,
+                False,
+                "s",
+                False,
+                100.0,
+                0.0,
+                None,
+                "SELECT count(*) FROM notes",
+                None,
+                "-",
+            ),
+        ]
+        self.conn._schema_objects["grants"] = [
+            ("view", "note_view", None, "reader", "SELECT", True),
+        ]
+        granted = self.db.canonical()
+        # The same privilege from a second grantor is the same
+        # effective state, as with table grants.
+        self.conn._schema_objects["grants"].append(
+            ("view", "note_view", None, "reader", "SELECT", False)
+        )
+        self.assertEqual(self.db.canonical(), granted)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human replaces the view query mid-transaction.
+        view = list(self.conn._schema_objects["views"][0])
+        view[4] = " SELECT id, body FROM notes;"
+        view[7] = ["id", "body"]
+        self.conn._schema_objects["views"][0] = tuple(view)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's view replace stands,
+        # reported rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            self.conn._schema_objects["views"][0][4],
+            " SELECT id, body FROM notes;",
+        )
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -6556,6 +6633,79 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.execute(
                     f"ALTER DATABASE {quoted} CONNECTION LIMIT -1"
                 )
+            self.raw.commit()
+
+    def test_view_and_routine_state_are_hashed(self):
+        # Live mirror of the shim test: replacing a view query,
+        # flipping a function to SECURITY DEFINER, creating a
+        # materialized view, and dropping a view/function all
+        # touch no base table, so they were invisible to
+        # canonical() while changing what later readers see and
+        # whose privileges a call runs with.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute("CREATE VIEW note_view AS SELECT id FROM notes")
+            cur.execute(
+                "CREATE FUNCTION note_count() RETURNS bigint "
+                "LANGUAGE sql AS 'SELECT count(*) FROM notes'"
+            )
+        self.raw.commit()
+        try:
+            before = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "CREATE OR REPLACE VIEW note_view "
+                    "AS SELECT id, body FROM notes"
+                )
+                cur.execute(
+                    "CREATE OR REPLACE FUNCTION note_count() "
+                    "RETURNS bigint LANGUAGE sql SECURITY DEFINER "
+                    "AS 'SELECT 999'"
+                )
+                cur.execute(
+                    "CREATE MATERIALIZED VIEW note_mv "
+                    "AS SELECT id FROM notes"
+                )
+                cur.execute("GRANT SELECT ON note_view TO txguard_reader")
+                cur.execute(
+                    "GRANT EXECUTE ON FUNCTION note_count() "
+                    "TO txguard_reader"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            state = self.db._schema_objects()
+            views = {row[0]: row for row in state["views"]}
+            self.assertEqual(views["note_view"][1], "v")
+            self.assertEqual(views["note_view"][7], ["id", "body"])
+            self.assertEqual(views["note_mv"][1], "m")
+            routines = {row[0]: row for row in state["routines"]}
+            self.assertTrue(routines["note_count"][8])  # prosecdef
+            self.assertIn(
+                ["view", "note_view", None, "txguard_reader", "SELECT", False],
+                state["grants"],
+            )
+            self.assertIn(
+                [
+                    "routine",
+                    "note_count",
+                    "",
+                    "txguard_reader",
+                    "EXECUTE",
+                    False,
+                ],
+                state["grants"],
+            )
+            replaced = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP VIEW note_view")
+                cur.execute("DROP FUNCTION note_count()")
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), replaced)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute("DROP VIEW IF EXISTS note_view")
+                cur.execute("DROP MATERIALIZED VIEW IF EXISTS note_mv")
+                cur.execute("DROP FUNCTION IF EXISTS note_count()")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
