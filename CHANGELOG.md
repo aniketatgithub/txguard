@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.104 - 2026-12-20
+
+Guard sees the `.git` control surface. The hook journal already
+covered `.git/config`, `config.worktree`, `hooks/*`,
+`info/attributes`, and the same surface of submodule gitdirs,
+but Guard `state_hash` and the concurrent-change manifest
+excluded every path under `.git`, so a planted hook or a
+`core.hooksPath` line during a Guard transaction hash-matched
+and passed as no concurrent change. Guard now includes exactly
+that control surface (plus a `.git` pointer file or symlinked
+`.git` as an entry of its own), while objects, refs, and the
+index stay out: they churn on ordinary git commands, and the
+git-backend journal writes blob objects there, so hashing them
+would make a perfect rollback report a mismatch. A concurrent
+planted hook or config change is preserved and named as a
+conflict, never silently reversed.
+
+- 482 tests (4 new: control surface changes `state_hash` while
+  objects/refs churn does not, concurrent planted hook preserved
+  and reported, `.git` pointer retarget changes the hash,
+  concurrent git-backend config change preserved and reported
+  while blob-object writes stay hash-neutral).
+
 ## 0.21.103 - 2026-12-20
 
 The workspace root is journaled state. Directories were

@@ -62,7 +62,8 @@ from urllib.parse import quote, quote_plus, unquote_plus
 
 from ._canonical import canonical_json
 from .git_journal import GitJournal, GitSnapshot
-from .journal import (clear_blocking_flags, flags_state, hash_file,
+from .journal import (clear_blocking_flags, flags_state,
+                      git_control_paths, hash_file,
                       inode_id, link_id, link_mtime_ns, owner_state,
                       read_capped, restore_flags, restore_meta,
                       restore_owner, scan_file, special_type,
@@ -4019,10 +4020,17 @@ class Guard:
     # ------------------------------------------------ state hashing
 
     def _workspace_files(self) -> list[Path]:
-        """Files, symlinks, and directories under root, excluding any
-        .git directory. Git internals are not workspace state: the git
-        journal writes blob objects there, and hashing them would make
-        a perfect rollback report a hash mismatch. A symlink is state
+        """Files, symlinks, and directories under root. Git internals
+        are mostly not workspace state: the git journal writes blob
+        objects there, and hashing objects/refs/index would make a
+        perfect rollback report a hash mismatch. The executable/config
+        surface is state, though, exactly as in the hook journal:
+        .git/config, config.worktree, hooks/*, info/attributes, and
+        the same surface of submodule gitdirs under modules/ are
+        where persistence lives, so a planted hook or hooksPath line
+        must not hash-identical or pass as no concurrent change. A
+        .git file (worktree/submodule pointer) and a symlinked .git
+        are entries of their own. A symlink is state
         of its own (its target text), never followed: retargeting a
         link, planting a dangling one, or editing a target outside the
         workspace must not be invisible to, or pollute, the hash. A
@@ -4034,12 +4042,25 @@ class Guard:
         whoever the new mode admits, and a root-blind hash reported
         that hash-identical. Root mtime stays out, like any
         directory's: contents churn it."""
-        return ([self.root] if os.path.lexists(self.root) else []) + [
-            p for p in self.root.rglob("*")
-            if (p.is_symlink() or p.is_file() or p.is_dir()
-                or special_type(p) is not None)
-            and ".git" not in p.relative_to(self.root).parts
-        ]
+        found = list(self.root.rglob("*"))
+        paths = [p for p in found
+                 if (p.is_symlink() or p.is_file() or p.is_dir()
+                     or special_type(p) is not None)
+                 and ".git" not in p.relative_to(self.root).parts]
+        seen = set(paths)
+        for p in found:
+            if p.name != ".git" or ".git" in \
+                    p.relative_to(self.root).parts[:-1]:
+                continue
+            if p.is_symlink() or not p.is_dir():
+                control = [p]
+            else:
+                control = git_control_paths(p)
+            for c in control:
+                if c not in seen and os.path.lexists(c):
+                    seen.add(c)
+                    paths.append(c)
+        return ([self.root] if os.path.lexists(self.root) else []) + paths
 
     def state_hash(self) -> str:
         h = hashlib.sha256()

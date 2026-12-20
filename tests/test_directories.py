@@ -259,6 +259,57 @@ class GuardDirectoryTests(unittest.TestCase):
         self.assertTrue((self.root / "human-dir").is_dir())
         self.assertTrue(any("human-dir" in c for c in report.conflicts))
 
+    def _fake_gitdir(self):
+        gitdir = self.root / ".git"
+        (gitdir / "hooks").mkdir(parents=True)
+        (gitdir / "info").mkdir()
+        (gitdir / "objects").mkdir()
+        (gitdir / "refs" / "heads").mkdir(parents=True)
+        (gitdir / "config").write_text("[core]\n\trepositoryformatversion = 0\n")
+        return gitdir
+
+    def test_git_control_surface_changes_state_hash(self):
+        # The hook journal covers .git config/hooks; Guard must too,
+        # or a planted hook hash-matches a rollback. Objects and
+        # refs churn on ordinary git commands and stay out.
+        gitdir = self._fake_gitdir()
+        before = self.guard.state_hash()
+        (gitdir / "objects" / "ab").mkdir()
+        (gitdir / "objects" / "ab" / "cdef").write_bytes(b"blob")
+        (gitdir / "refs" / "heads" / "side").write_text("0" * 40 + "\n")
+        self.assertEqual(self.guard.state_hash(), before)
+        hook = gitdir / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\necho planted\n")
+        self.assertNotEqual(self.guard.state_hash(), before)
+        hook.unlink()
+        self.assertEqual(self.guard.state_hash(), before)
+        config = gitdir / "config"
+        st = config.stat()
+        config.write_text("[core]\n\thooksPath = /tmp/elsewhere\n")
+        self.assertNotEqual(self.guard.state_hash(), before)
+        config.write_text("[core]\n\trepositoryformatversion = 0\n")
+        os.utime(config, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.guard.state_hash(), before)
+
+    def test_concurrent_planted_hook_preserved_and_reported(self):
+        gitdir = self._fake_gitdir()
+        hook = gitdir / "hooks" / "pre-commit"
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            hook.write_text("#!/bin/sh\necho human\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(".git/hooks/pre-commit" in c
+                            for c in report.conflicts))
+        self.assertTrue(hook.is_file())
+
+    def test_git_pointer_file_changes_state_hash(self):
+        pointer = self.root / ".git"
+        pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")
+        before = self.guard.state_hash()
+        pointer.write_text("gitdir: ../attacker/.git/worktrees/ws\n")
+        self.assertNotEqual(self.guard.state_hash(), before)
+
 
 @unittest.skipUnless(GIT, "git not available")
 class GitBackendDirectoryTests(unittest.TestCase):
@@ -279,6 +330,28 @@ class GitBackendDirectoryTests(unittest.TestCase):
         report = tx.rollback()
         self.assertTrue(report.hash_match, report.conflicts)
         self.assertFalse((self.root / "a").exists())
+
+    def test_concurrent_git_config_change_preserved_and_reported(self):
+        # Git-backend rollback writes blob objects under .git, which
+        # must stay hash-neutral, but a config change in the same
+        # window is concurrent state: preserved and named.
+        config = self.root / ".git" / "config"
+        original = config.read_text()
+        if "filemode = true" in original:
+            flipped = original.replace("filemode = true",
+                                       "filemode = false")
+        else:
+            flipped = original.replace("filemode = false",
+                                       "filemode = true")
+        self.assertNotEqual(flipped, original)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            config.write_text(flipped)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(".git/config" in c
+                            for c in report.conflicts))
+        self.assertEqual(config.read_text(), flipped)
 
 
 if __name__ == "__main__":

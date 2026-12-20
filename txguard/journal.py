@@ -1829,3 +1829,8 @@ def hooks_config(command: str = "txguard") -> dict:
                  "hooks": [{"type": "command",
                             "command": f"{command} hook {phase}"}]}]
     return {"hooks": {"PreToolUse": hook("pre"), "PostToolUse": hook("post")}}
+
+
+def git_control_paths(gitdir: Path) -> list[Path]:
+    """Executable/config surface of a .git directory (see Journal)."""
+    return Journal._git_control_paths(gitdir)
