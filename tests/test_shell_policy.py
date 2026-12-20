@@ -638,6 +638,24 @@ ATTACKS = [
     "--profile-name prod --resource-group prod",
     "az --subscription prod apim delete --name prod "
     "--resource-group prod",
+    "aws iam delete-group --group-name prod",
+    "aws iam delete-policy --policy-arn "
+    "arn:aws:iam::123:policy/prod",
+    "aws identitystore delete-group --identity-store-id d-123 "
+    "--group-id g1",
+    "aws identitystore delete-user --identity-store-id d-123 "
+    "--user-id u1",
+    "aws verifiedpermissions delete-policy-store "
+    "--policy-store-id ps1",
+    "aws --profile prod iam delete-group --group-name prod",
+    "gcloud identity groups delete prod@example.com",
+    "gcloud iam roles delete prod --project prod",
+    "gcloud iam workforce-pools delete prod --location global",
+    "gcloud --project prod iam roles delete prod",
+    "az identity delete --name prod --resource-group prod",
+    "az role definition delete --name prod",
+    "az --subscription prod identity delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1179,6 +1197,24 @@ BENIGN = [
     "az afd profile list --resource-group prod",
     "az afd endpoint show --endpoint-name prod "
     "--profile-name prod --resource-group prod",
+    "aws iam list-groups",
+    "aws iam delete-access-key --user-name prod "
+    "--access-key-id AKIA",
+    "aws cognito-idp admin-delete-user --user-pool-id p "
+    "--username prod",
+    "aws --dry-run iam delete-group --group-name prod",
+    "gcloud identity groups list --customer C123",
+    "gcloud iam roles list --project prod",
+    "gcloud iam service-accounts keys delete abc "
+    "--iam-account prod@prod.iam.gserviceaccount.com",
+    "gcloud iam service-accounts disable "
+    "prod@prod.iam.gserviceaccount.com",
+    "gcloud iam workload-identity-pools providers delete prod "
+    "--workload-identity-pool prod --location global",
+    "az identity list --resource-group prod",
+    "az role assignment delete --assignee prod --role Reader",
+    "az ad sp credential delete --id prod --key-id abc",
+    "az ad group list",
 ]
 
 

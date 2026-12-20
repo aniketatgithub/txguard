@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.128 - 2026-12-20
+
+The denylist covers the remaining whole-identity forms:
+the group, customer-managed policy, custom role, workforce
+pool, policy store, or managed identity itself, where every
+principal or workload depending on it stops working with no
+undo on the far side. AWS iam delete-group and delete-policy,
+identitystore delete-user and delete-group, and
+verifiedpermissions delete-policy-store, gcloud identity
+groups delete, iam roles delete, and iam workforce-pools
+delete, and Azure identity delete and role definition
+delete all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping. Scoped credential rotation stays
+allowed: deleting one access key, service-account key, or
+app credential, one role assignment, one federation provider
+inside a surviving pool, and one app user, plus read forms,
+reversible disables, and dry runs.
+
+- Corpus: 518/518 attacks blocked (13 new), 0/484 benign
+  controls blocked (13 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.127 - 2026-12-20
 
 The denylist covers edge and API-management destruction:

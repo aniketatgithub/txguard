@@ -3279,6 +3279,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["iam", "delete-user"],
             ["iam", "delete-role"],
+            ["iam", "delete-group"],
+            ["iam", "delete-policy"],
+            ["identitystore", "delete-user"],
+            ["identitystore", "delete-group"],
+            ["verifiedpermissions", "delete-policy-store"],
             ["iam", "delete-saml-provider"],
             ["iam", "delete-open-id-connect-provider"],
             ["organizations", "close-account"],
@@ -3288,16 +3293,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:3] == ["iam", "service-accounts", "delete"]
+            or sub[:3] == ["identity", "groups", "delete"]
+            or sub[:3] == ["iam", "roles", "delete"]
+            or sub[:3] == ["iam", "workforce-pools", "delete"]
             or sub[:3] == ["iam", "workload-identity-pools",
                            "delete"]
             or sub[:3] == ["compute", "ssl-certificates",
                            "delete"]):
         hits.append("infra_destroy")
-    if cmd == "az" and sub[:3] in (
+    if cmd == "az" and (sub[:3] in (
             ["ad", "user", "delete"],
             ["ad", "sp", "delete"],
             ["ad", "app", "delete"],
-            ["ad", "group", "delete"]):
+            ["ad", "group", "delete"],
+            ["role", "definition", "delete"])
+            or sub[:2] == ["identity", "delete"]):
         hits.append("infra_destroy")
     if cmd == "vault" and sub[:2] == ["auth", "disable"]:
         hits.append("infra_destroy")
