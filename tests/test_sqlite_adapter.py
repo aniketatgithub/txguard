@@ -317,6 +317,55 @@ class SQLiteAdapterTests(unittest.TestCase):
         self.assertEqual(self.raw("PRAGMA user_version"), [(4,)])
         self.assertEqual(self.raw("PRAGMA application_id"), [(9999,)])
 
+    def test_attached_database_change_is_hash_mismatch_not_silent(self):
+        aux_path = Path(self.tmp.name) / "aux.db"
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("ATTACH ? AS aux", (str(aux_path),))
+        conn.execute(
+            "CREATE TABLE aux.ledger (id INTEGER PRIMARY KEY, amt INTEGER)"
+        )
+        conn.execute("INSERT INTO aux.ledger VALUES (1, 100)")
+        conn.commit()
+        db = SQLiteAdapter(conn)
+        guard = Guard(self.root, db=db)
+        register_builtins(guard)
+        try:
+            # Unchanged attached database: an exact undo still
+            # reports hash-identical.
+            with guard.transaction() as tx:
+                tx.call(
+                    "db_insert",
+                    table="users",
+                    row={"id": 4, "name": "mallory", "score": 0.0},
+                )
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            with guard.transaction() as tx:
+                tx.call(
+                    "db_insert",
+                    table="users",
+                    row={"id": 4, "name": "mallory", "score": 0.0},
+                )
+            # A human edits the attached database outside the
+            # adapter. sqlite_master only describes main, so table
+            # hashing alone never saw aux.ledger at all.
+            other = sqlite3.connect(aux_path)
+            other.execute("UPDATE ledger SET amt=999 WHERE id=1")
+            other.commit()
+            other.close()
+            report = tx.rollback()
+            # Main rows are undone, the attached change is not
+            # silently reversed, and the state no longer claims
+            # hash-identical.
+            self.assertFalse(report.hash_match)
+            self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+            self.assertEqual(
+                [tuple(r) for r in conn.execute("SELECT amt FROM aux.ledger")],
+                [(999,)],
+            )
+        finally:
+            db.close()
+
     def test_virtual_table_rollback_hash_identical_shadows_excluded(self):
         conn = sqlite3.connect(self.db_path)
         try:

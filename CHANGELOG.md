@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.78 - 2026-12-19
+
+SQLite canonical state now covers ATTACHed databases.
+`sqlite_master` only describes the main database, so tables
+in an attached database were invisible to the hash and a
+change there passed rollback as hash-identical. Each attached
+schema's tables, dependents, views, header fields, and rows
+are hashed now (virtual-table shadows excluded, as in main);
+an outside change, or attaching/detaching mid-transaction, is
+preserved and reported as a mismatch. Temp objects stay
+unhashed: connection-local scratch, not data.
+
+- 420 tests (1 new: attached-database edit reports a mismatch
+  with main rows undone and the edit preserved, exact undo
+  with an unchanged attached database still hash-identical),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.77 - 2026-12-19
 
 SQLite canonical state now covers the application-owned

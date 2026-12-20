@@ -32,7 +32,15 @@ has no surface to change them, so a migration bump outside it
 is preserved and reported as a hash mismatch, never silently
 ignored. Storage pragmas (journal mode, page size, encoding)
 are not hashed; they describe how the file is stored, not what
-the application put in it.
+the application put in it. Databases ATTACHed to a connection
+passed in are canonical state too (schema, dependents, views,
+header fields, and rows, per attached schema): the adapter's
+mutation surface only reaches the main database, so a change
+in an attached database is preserved and reported as a hash
+mismatch instead of passing silently because ``sqlite_master``
+only describes main. Attaching or detaching a database between
+snapshot and rollback likewise reports a mismatch. Temp objects
+stay unhashed; they are connection-local scratch, not data.
 
 With ``PRAGMA foreign_keys=ON``, deleting or dropping a parent table
 also cascades into child tables (ON DELETE CASCADE removes child
@@ -301,7 +309,7 @@ class SQLiteAdapter:
                 except sqlite3.Error:
                     pass
 
-    def _shadow_tables(self) -> set[str]:
+    def _shadow_tables(self, schema: str = "main") -> set[str]:
         """Shadow tables backing virtual tables (ft_data, ft_idx,
         rt_node, ...). SQLite creates them with a quoted name in
         their CREATE TABLE statement and a ``<vtab>_<suffix>`` name;
@@ -311,9 +319,10 @@ class SQLiteAdapter:
         restored directly, so enumerating or hashing shadow bytes
         only false-alarms an exact restore (an FTS5 index rebuilt
         from the same rows is not byte-identical)."""
+        quoted_schema = '"' + schema.replace('"', '""') + '"'
         rows = self._conn.execute(
-            "SELECT name, sql FROM sqlite_master WHERE type='table' "
-            "AND name NOT LIKE 'sqlite_%'"
+            f"SELECT name, sql FROM {quoted_schema}.sqlite_master "
+            "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         ).fetchall()
         vtabs = [
             name
@@ -484,6 +493,84 @@ class SQLiteAdapter:
             for name in ("user_version", "application_id")
         }
 
+    def _attached_state(self) -> dict[str, Any]:
+        # sqlite_master only describes the main database, so tables
+        # in an ATTACHed database were invisible to the hash: a
+        # change there passed rollback as hash-identical. The
+        # adapter cannot mutate attached schemas (its identifiers
+        # name main tables only), so their full state is hashed and
+        # an outside change is preserved and reported, like a
+        # human-dropped view. Temp is connection-local scratch and
+        # stays unhashed.
+        state: dict[str, Any] = {}
+        for _seq, schema, _file in self._conn.execute(
+            "PRAGMA database_list"
+        ).fetchall():
+            if schema in ("main", "temp"):
+                continue
+            quoted = '"' + schema.replace('"', '""') + '"'
+            master = self._conn.execute(
+                f"SELECT type, name, tbl_name, sql FROM "
+                f"{quoted}.sqlite_master ORDER BY type, name"
+            ).fetchall()
+            shadows = self._shadow_tables(schema)
+            tables: dict[str, list[dict]] = {}
+            for type_, name, _tbl, _sql in master:
+                if (
+                    type_ != "table"
+                    or name.startswith("sqlite_")
+                    or name in shadows
+                ):
+                    continue
+                qualified = f'{quoted}."{name.replace(chr(34), chr(34) * 2)}"'
+                try:
+                    cur = self._conn.execute(
+                        f"SELECT * FROM {qualified} ORDER BY rowid"
+                    )
+                except sqlite3.OperationalError:
+                    # WITHOUT ROWID table: no rowid to order by.
+                    cur = self._conn.execute(f"SELECT * FROM {qualified}")
+                tables[name] = [dict(r) for r in cur.fetchall()]
+            state[schema] = {
+                "schemas": {
+                    name: sql
+                    for type_, name, _tbl, sql in master
+                    if type_ == "table" and not name.startswith("sqlite_")
+                },
+                "dependents": {
+                    name: [
+                        sql
+                        for type_, _n, tbl, sql in master
+                        if type_ in ("index", "trigger")
+                        and tbl == name
+                        and sql is not None
+                    ]
+                    for name in tables
+                },
+                "views": {
+                    name: sql
+                    for type_, name, _tbl, sql in master
+                    if type_ == "view"
+                },
+                "view_triggers": {
+                    name: sql
+                    for type_, name, tbl, sql in master
+                    if type_ == "trigger"
+                    and tbl
+                    in {
+                        n for t, n, _b, _s in master if t == "view"
+                    }
+                },
+                "header": {
+                    field: self._conn.execute(
+                        f"PRAGMA {quoted}.{field}"
+                    ).fetchone()[0]
+                    for field in ("user_version", "application_id")
+                },
+                "tables": tables,
+            }
+        return state
+
     def canonical(self) -> str:
         schemas = {name: self._schema_sql(name) for name in self.table_names()}
         dependents = {
@@ -496,6 +583,7 @@ class SQLiteAdapter:
                 "views": self._views(),
                 "view_triggers": self._view_triggers(),
                 "header": self._header_state(),
+                "attached": self._attached_state(),
                 "tables": self.tables,
             },
             sort_keys=True,
