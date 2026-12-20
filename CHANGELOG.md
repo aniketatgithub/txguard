@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.109 - 2026-12-20
+
+The git control surface covers the operation pseudo-refs.
+A planted `.git/MERGE_HEAD` turns the user's next innocent
+commit into a merge commit with the planted parent
+(verified live); `CHERRY_PICK_HEAD` / `REVERT_HEAD` /
+`REBASE_HEAD` name what `--continue` concludes, `MERGE_MODE`
+/ `MERGE_RR` steer that merge, `FETCH_HEAD` and `ORIG_HEAD`
+are what `git merge FETCH_HEAD` and
+`git reset --hard ORIG_HEAD` resolve to, and `BISECT_START`
+/ `BISECT_LOG` decide where `git bisect reset` lands. All
+of it planted with the hook journal recording zero changes
+and Guard `state_hash` byte-identical. The ten files now
+join config, hooks, and the quiet info files in the shared
+control surface, for the root repo and submodule gitdirs
+alike, on both the hook recorder and Guard `state_hash` /
+concurrent manifest. `HEAD`, ordinary refs, and the `*_MSG`
+files stay out: they churn on every checkout, commit, and
+fetch.
+
+- 492 tests (2 new: the ten pseudo-refs recorded by the
+  hook journal and undone; a concurrent MERGE_HEAD /
+  ORIG_HEAD plant during a Guard transaction preserved and
+  reported as a conflict). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.108 - 2026-12-20
 
 The git control surface covers in-progress operation state.

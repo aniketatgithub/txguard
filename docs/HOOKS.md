@@ -41,7 +41,9 @@ project (or `~/.claude/settings.json` for every project):
   `objects/info/alternates`, loose `refs/replace/*`, `shallow`,
   `info/grafts`, `rr-cache/` recorded resolutions,
   `rebase-merge/`/`rebase-apply/`/`sequencer/` operation
-  state, and submodule gitdirs under
+  state, the operation pseudo-refs (`MERGE_HEAD`,
+  `CHERRY_PICK_HEAD`, `FETCH_HEAD`, `ORIG_HEAD`, and kin),
+  and submodule gitdirs under
   `.git/modules/`, since a planted hook or a `core.hooksPath`
   rewrite is persistence under your own git, an exclude entry
   hides a planted file from `git status`, an alternates

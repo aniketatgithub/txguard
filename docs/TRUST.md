@@ -81,7 +81,9 @@ the git control surface (`.git/config`, `hooks/`,
 `objects/info/alternates`, loose `refs/replace/*`, `shallow`,
 `info/grafts`, `rr-cache/` recorded resolutions,
 `rebase-merge/`/`rebase-apply/`/`sequencer/` operation
-state, submodule gitdirs under
+state, the operation pseudo-refs (`MERGE_HEAD`,
+`CHERRY_PICK_HEAD`, `FETCH_HEAD`, `ORIG_HEAD`, and kin),
+submodule gitdirs under
 `.git/modules/`):
 a planted hook or a `core.hooksPath` rewrite is persistence
 under your own git, so it is recorded and undoable, and the

@@ -637,6 +637,34 @@ class TestGitControlSurface(JournalCase):
         self.assertFalse((gitdir / "rebase-apply" / "0001").exists())
         self.assertFalse((gitdir / "sequencer" / "todo").exists())
 
+    def test_operation_pseudo_refs_recorded_and_undone(self):
+        # A planted MERGE_HEAD turns the user's next innocent
+        # commit into a merge commit with the planted parent
+        # (verified live); CHERRY_PICK_HEAD / REVERT_HEAD /
+        # REBASE_HEAD name what --continue concludes, FETCH_HEAD
+        # and ORIG_HEAD are what merge/reset resolve to, and
+        # BISECT_START decides where bisect reset lands. None of
+        # it churns on ordinary git commands, so the pseudo-refs
+        # are control state. HEAD and *_MSG stay out.
+        gitdir = self.make_repo()
+        names = ("MERGE_HEAD", "MERGE_MODE", "MERGE_RR",
+                 "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD",
+                 "FETCH_HEAD", "ORIG_HEAD", "BISECT_START",
+                 "BISECT_LOG")
+
+        def plant():
+            for name in names:
+                (gitdir / name).write_text("b" * 40 + "\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(changed, {".git/" + name for name in names})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        for name in names:
+            self.assertFalse((gitdir / name).exists(), name)
+
     def test_ordinary_git_churn_not_recorded(self):
         gitdir = self.make_repo()
         (gitdir / "objects" / "ab").mkdir(parents=True)

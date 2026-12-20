@@ -373,6 +373,24 @@ class GuardDirectoryTests(unittest.TestCase):
         self.assertTrue(
             (gitdir / "rebase-merge" / "git-rebase-todo").is_file())
 
+    def test_concurrent_merge_head_preserved_and_reported(self):
+        # A MERGE_HEAD planted mid-transaction turns the user's
+        # next commit into a merge commit with the planted
+        # parent; rollback must name it, not hash-match.
+        gitdir = self._fake_gitdir()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (gitdir / "MERGE_HEAD").write_text("b" * 40 + "\n")
+            (gitdir / "ORIG_HEAD").write_text("c" * 40 + "\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(".git/MERGE_HEAD" in c
+                            for c in report.conflicts))
+        self.assertTrue(any(".git/ORIG_HEAD" in c
+                            for c in report.conflicts))
+        self.assertTrue((gitdir / "MERGE_HEAD").is_file())
+        self.assertTrue((gitdir / "ORIG_HEAD").is_file())
+
     def test_git_pointer_file_changes_state_hash(self):
         pointer = self.root / ".git"
         pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")

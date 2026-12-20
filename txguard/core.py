@@ -4030,6 +4030,7 @@ class Guard:
         objects/info/alternates, loose refs/replace/*, shallow,
         info/grafts, rr-cache recorded resolutions,
         rebase-merge/rebase-apply/sequencer operation state,
+        the operation pseudo-refs (MERGE_HEAD and kin),
         and the same surface of submodule gitdirs
         under modules/ are
         where persistence lives, so a planted hook or hooksPath line

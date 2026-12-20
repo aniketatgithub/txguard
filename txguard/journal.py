@@ -912,10 +912,20 @@ class Journal:
         rebase --continue, rebase-apply/, whose planted patches
         am/rebase --continue applies, and sequencer/, whose todo
         decides what cherry-pick/revert --continue picks; and the
-        same surface of submodule gitdirs under modules/) are
-        journaled like any workspace file. Ordinary refs stay
-        out: they churn on every commit and fetch, and a replace
-        ref packed into packed-refs churns with them. A symlinked
+        operation pseudo-refs at the gitdir root: a planted
+        MERGE_HEAD turns the user's next innocent commit into a
+        merge commit with the planted parent, CHERRY_PICK_HEAD /
+        REVERT_HEAD / REBASE_HEAD name what --continue concludes,
+        MERGE_MODE / MERGE_RR steer that merge, FETCH_HEAD and
+        ORIG_HEAD are what `git merge FETCH_HEAD` and
+        `git reset --hard ORIG_HEAD` resolve to, and BISECT_START
+        / BISECT_LOG decide where `git bisect reset` lands; and
+        the same surface of submodule gitdirs under modules/) are
+        journaled like any workspace file. HEAD and ordinary refs
+        stay out: they churn on every checkout, commit, and fetch,
+        and a replace ref packed into packed-refs churns with
+        them. The *_MSG files stay out too: message text only,
+        churned by every commit. A symlinked
         hooks/info/objects/refs/rr-cache/rebase-merge/
         rebase-apply/sequencer/modules directory is recorded as a
         link only: following it would journal bytes outside the
@@ -932,6 +942,12 @@ class Journal:
             add(root / "config")
             add(root / "config.worktree")
             add(root / "shallow")
+            for pseudo_ref in ("MERGE_HEAD", "MERGE_MODE",
+                               "MERGE_RR", "CHERRY_PICK_HEAD",
+                               "REVERT_HEAD", "REBASE_HEAD",
+                               "FETCH_HEAD", "ORIG_HEAD",
+                               "BISECT_START", "BISECT_LOG"):
+                add(root / pseudo_ref)
             hooks = root / "hooks"
             add(hooks)
             if hooks.is_dir() and not hooks.is_symlink():
