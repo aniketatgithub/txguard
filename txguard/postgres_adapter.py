@@ -332,7 +332,16 @@ Honest limits, wider than SQLite's:
     DEFAULT PRIVILEGES left canonical() unchanged while handing
     out access to everything in the schema and everything
     created in it next. That state is reported, never reversed:
-    the adapter does not own schema DDL.
+    the adapter does not own schema DDL. The database's own
+    state is hashed the same way: owner, comment, database
+    grants, ALTER DATABASE ... SET settings (database-wide and
+    per-role in this database), connection limit, and the
+    allow-connections / template flags touch no table or
+    schema, so a GRANT CONNECT, CREATE ON DATABASE or an
+    ALTER DATABASE SET search_path left canonical() unchanged
+    while handing out access to the whole database or
+    retuning every future session in it. Reported, never
+    reversed, like schema DDL.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -2415,6 +2424,88 @@ class PostgresAdapter:
             ],
         }
 
+    def _database_state(self) -> Optional[dict]:
+        """State of the database itself, not just its schema.
+
+        A GRANT CONNECT, CREATE ON DATABASE hands every role
+        named access to the whole database, and ALTER DATABASE
+        ... SET decides the configuration every future session
+        in it starts with; neither touches a table or the
+        schema, so canonical() over those alone called the
+        database identical with both left in place. Owner,
+        comment, connection limit, and the allow-connections /
+        template flags join them, the same way schema owner and
+        comment are captured. Per-role settings scoped to this
+        database (ALTER ROLE ... IN DATABASE ... SET) are
+        captured alongside the database-wide ones; settings for
+        other databases and cluster-wide role settings are not
+        this database's state. Grants collapse to the effective
+        privilege per grantee, grantable if any grantor made it
+        so, as schema grants do. This state is hashed, never
+        replayed or reversed: the adapter does not own database
+        DDL, so a concurrent database grant reports as a hash
+        mismatch instead of being silently undone.
+        """
+        # pg_database is a shared catalog: its comments live in
+        # pg_shdescription, where obj_description reads NULL and
+        # shobj_description reads the comment.
+        rows = self._fetchall(
+            "SELECT d.datname, o.rolname, "
+            "shobj_description(d.oid, 'pg_database'), "
+            "d.datallowconn, d.datconnlimit, d.datistemplate "
+            "FROM pg_database d "
+            "JOIN pg_roles o ON o.oid = d.datdba "
+            "WHERE d.datname = current_database()",
+        )
+        if not rows:
+            return None
+        name, owner, comment, allowconn, connlimit, istemplate = (
+            rows[0]
+        )
+        grant_rows = self._fetchall(
+            "SELECT g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_database d "
+            "CROSS JOIN LATERAL aclexplode(d.datacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE d.datname = current_database()",
+        )
+        collapsed: dict[tuple, bool] = {}
+        for grantee, privilege, grantable in grant_rows:
+            key = (grantee, privilege)
+            collapsed[key] = collapsed.get(key, False) or bool(
+                grantable
+            )
+        setting_rows = self._fetchall(
+            "SELECT r.rolname, cfg "
+            "FROM pg_db_role_setting s "
+            "JOIN pg_database d ON d.oid = s.setdatabase "
+            "LEFT JOIN pg_roles r ON r.oid = s.setrole "
+            "CROSS JOIN LATERAL unnest(s.setconfig) cfg "
+            "WHERE d.datname = current_database()",
+        )
+        return {
+            "name": name,
+            "owner": owner,
+            "comment": comment,
+            "allowconn": allowconn,
+            "connlimit": connlimit,
+            "istemplate": istemplate,
+            "grants": [
+                [*key, grantable]
+                for key, grantable in sorted(
+                    collapsed.items(),
+                    key=lambda item: [
+                        "" if part is None else part
+                        for part in item[0]
+                    ],
+                )
+            ],
+            "settings": sorted(
+                ([role, cfg] for role, cfg in setting_rows),
+                key=lambda item: ["" if item[0] is None else item[0], item[1]],
+            ),
+        }
+
     def canonical(self) -> str:
         schemas = {}
         for name in self.table_names():
@@ -2448,6 +2539,7 @@ class PostgresAdapter:
         }
         return canonical_json(
             {
+                "database_state": self._database_state(),
                 "schema_state": self._schema_state(),
                 "schemas": schemas,
                 "tables": tables,

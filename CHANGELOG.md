@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.94 - 2026-12-20
+
+Postgres database state joins the canonical hash. A GRANT
+CONNECT, CREATE ON DATABASE and an ALTER DATABASE ... SET
+search_path touch no table or schema, so canonical() over
+those alone called the database identical with access handed
+out to the whole database and every future session in it
+retuned. Owner, comment, database grants, settings
+(database-wide and per-role in this database), connection
+limit, and the allow-connections / template flags are now
+captured, grants collapsed to the effective privilege per
+grantee as schema grants are. Database DDL is reported as a
+hash mismatch, never reversed: the adapter does not own it.
+Database comments read through shobj_description, since
+pg_database is a shared catalog and obj_description reads
+NULL for it.
+
+- 456 tests (2 new: shim database grant + setting rollback
+  mismatch with grantor collapse, live Postgres database
+  grant, settings, comment, and connection limit hashed).
+
 ## 0.21.93 - 2026-12-19
 
 Postgres schema state joins the canonical hash. A GRANT USAGE,

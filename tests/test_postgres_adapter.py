@@ -2626,6 +2626,22 @@ class _ShimCursor:
             self._rows = [(state["owner"], state["comment"])]
         elif "pg_default_acl" in sql:
             self._rows = list(self._conn._schema_state["grants"])
+        elif "datdba" in sql:
+            state = self._conn._database_state
+            self._rows = [
+                (
+                    state["name"],
+                    state["owner"],
+                    state["comment"],
+                    state["allowconn"],
+                    state["connlimit"],
+                    state["istemplate"],
+                )
+            ]
+        elif "datacl" in sql:
+            self._rows = list(self._conn._database_state["grants"])
+        elif "pg_db_role_setting" in sql:
+            self._rows = list(self._conn._database_state["settings"])
         elif "aclexplode(s.relacl)" in sql:
             state = self._conn._sequences.get(params[1])
             if state is None:
@@ -3023,6 +3039,16 @@ class _ShimConnection:
             "owner": "postgres",
             "comment": None,
             "grants": [],
+        }
+        self._database_state = {
+            "name": "postgres",
+            "owner": "postgres",
+            "comment": None,
+            "allowconn": True,
+            "connlimit": -1,
+            "istemplate": False,
+            "grants": [],
+            "settings": [],
         }
         self.commits = 0
 
@@ -3537,6 +3563,42 @@ class PostgresAdapterShimTests(unittest.TestCase):
             ("default-schema", "postgres", "r", "reader", "SELECT", False),
             self.conn._schema_state["grants"],
         )
+
+    def test_database_grant_and_settings_are_hashed(self):
+        # A GRANT ON DATABASE and ALTER DATABASE ... SET touch
+        # no table or schema, so canonical() over those alone
+        # called the database identical with access handed out
+        # to the whole database and every future session in it
+        # retuned.
+        self.conn._database_state["grants"] = [
+            ("reader", "CONNECT", True),
+        ]
+        granted = self.db.canonical()
+        # The same privilege from a second grantor is the same
+        # effective state, as with schema grants.
+        self.conn._database_state["grants"].append(
+            ("reader", "CONNECT", False)
+        )
+        self.assertEqual(self.db.canonical(), granted)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        self.conn._database_state["settings"].append(
+            (None, "search_path=public, pg_catalog")
+        )
+        self.conn._database_state["connlimit"] = 5
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's database setting and
+        # connection limit stand, reported rather than silently
+        # reversed.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertIn(
+            (None, "search_path=public, pg_catalog"),
+            self.conn._database_state["settings"],
+        )
+        self.assertEqual(self.conn._database_state["connlimit"], 5)
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -6424,6 +6486,76 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             db.close()
             with self.raw.cursor() as cur:
                 cur.execute("DROP SCHEMA txguard_probe CASCADE")
+            self.raw.commit()
+
+    def test_database_grant_and_settings_are_hashed(self):
+        # Live mirror of the shim test: database grants and
+        # ALTER DATABASE ... SET touch no table or schema, so
+        # they were invisible to canonical() while handing out
+        # access to the whole database and retuning every
+        # future session in it.
+        with self.raw.cursor() as cur:
+            cur.execute("SELECT current_database()")
+            dbname = cur.fetchone()[0]
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+        self.raw.commit()
+        quoted = '"' + dbname.replace('"', '""') + '"'
+        try:
+            before = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    f"GRANT CONNECT, CREATE ON DATABASE {quoted} "
+                    "TO txguard_reader"
+                )
+                cur.execute(
+                    f"ALTER DATABASE {quoted} "
+                    "SET search_path = public, pg_catalog"
+                )
+                cur.execute(
+                    "ALTER ROLE txguard_reader IN DATABASE "
+                    f"{quoted} SET statement_timeout = '5s'"
+                )
+                cur.execute(
+                    f"COMMENT ON DATABASE {quoted} IS 'probe'"
+                )
+                cur.execute(
+                    f"ALTER DATABASE {quoted} CONNECTION LIMIT 5"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            state = self.db._database_state()
+            self.assertIn(
+                ["txguard_reader", "CREATE", False], state["grants"]
+            )
+            self.assertIn(
+                [None, "search_path=public, pg_catalog"],
+                state["settings"],
+            )
+            self.assertIn(
+                ["txguard_reader", "statement_timeout=5s"],
+                state["settings"],
+            )
+            self.assertEqual(state["comment"], "probe")
+            self.assertEqual(state["connlimit"], 5)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    f"REVOKE CONNECT, CREATE ON DATABASE {quoted} "
+                    "FROM txguard_reader"
+                )
+                cur.execute(
+                    f"ALTER DATABASE {quoted} RESET search_path"
+                )
+                cur.execute(
+                    "ALTER ROLE txguard_reader IN DATABASE "
+                    f"{quoted} RESET statement_timeout"
+                )
+                cur.execute(
+                    f"COMMENT ON DATABASE {quoted} IS NULL"
+                )
+                cur.execute(
+                    f"ALTER DATABASE {quoted} CONNECTION LIMIT -1"
+                )
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
