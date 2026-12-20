@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.103 - 2026-12-20
+
+The workspace root is journaled state. Directories were
+entries, but the root itself was not: `chmod 777 .` (or an
+xattr, owner, or inode-flag change on the root) recorded zero
+changes in the hook journal and left a Guard rollback
+hash-identical, while handing every file inside to whoever
+the new mode admits. The root is now a directory entry in
+the hook manifest (first, so truncation still covers it) and
+in target-mode ancestor journaling, and in Guard `state_hash`
+and the concurrent-change manifest. Undo restores the root's
+mode, xattrs, owner, and flags like any directory; a human
+chmod of the root after the agent's is a conflict, preserved.
+Root mtime stays out, like any directory's: contents churn it.
+
+- 478 tests (6 new: root chmod and root xattr recorded and
+  undone in manifest mode, human root chmod after the agent
+  is a conflict, target mode journals the root, root chmod
+  changes `state_hash`, concurrent root chmod in a Guard
+  transaction is preserved and reported).
+
 ## 0.21.102 - 2026-12-20
 
 SQLite persistent storage settings are hashed state. Journal

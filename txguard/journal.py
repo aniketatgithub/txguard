@@ -949,6 +949,15 @@ class Journal:
         state: dict[str, dict] = {}
         total = 0
         truncated = False
+        # The workspace root itself is an entry, first so a
+        # truncated manifest still covers it: chmod 777 . (or an
+        # xattr, owner, or flag change on the root) hands every
+        # file inside to whoever the new mode admits, and a
+        # root-blind manifest recorded zero changes for it. Root
+        # mtime stays out, like any directory's.
+        if not self._is_own_state(workspace):
+            state[str(workspace)] = self._snapshot_file(
+                workspace, store_blob=False)
         for dirpath, dirnames, filenames in os.walk(workspace):
             # Git control surface first, so a truncated manifest
             # still covers the persistence paths of the root repo.
@@ -965,8 +974,7 @@ class Journal:
                            if (Path(dirpath) / d).is_symlink()]
             dirnames[:] = [d for d in dirnames if d not in linked_dirs]
             # Real subdirectories are entries too, so an empty-dir
-            # create/remove/chmod is not invisible. The workspace
-            # root itself is not an entry.
+            # create/remove/chmod is not invisible.
             candidates = git_paths + [
                 Path(dirpath) / name
                 for name in sorted(filenames + linked_dirs + dirnames)]
@@ -1062,6 +1070,12 @@ class Journal:
                     if parent not in expanded:
                         expanded.append(parent)
                     parent = parent.parent
+            # The workspace root is journaled too, like in manifest
+            # mode: a call that chmods or tags the root itself must
+            # not record zero changes just because it named a file.
+            if workspace not in expanded \
+                    and not self._is_own_state(workspace):
+                expanded.append(workspace)
             before = {str(p): self._snapshot_file(p) for p in expanded}
             mode, truncated = "targets", False
         else:

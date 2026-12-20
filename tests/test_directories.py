@@ -4,7 +4,9 @@ Regression coverage for the hole where creating, removing, or
 chmod-ing an empty directory recorded zero changes in the hook
 journal and hash-matched in a Guard transaction, a file swapped for
 a directory could not undo, and a directory swapped for a file
-undid to nothing. Undo removes only empty directories: contents a
+undid to nothing. The workspace root itself is a directory entry
+too: chmod-ing or tagging the root recorded zero changes and
+hash-matched. Undo removes only empty directories: contents a
 human added inside a directory the agent created are a conflict,
 never a recursive delete.
 """
@@ -124,6 +126,60 @@ class JournalDirectoryTests(unittest.TestCase):
             (self.ws / "newdir" / "human.txt").read_text(), "mine")
 
     @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_chmod_workspace_root_recorded_and_undone(self):
+        # The root is a directory entry too: chmod 777 . hands
+        # every file inside to whoever the new mode admits, and a
+        # root-blind manifest recorded zero changes for it.
+        os.chmod(self.ws, 0o755)
+        entry = self.bash(lambda: os.chmod(self.ws, 0o777))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertEqual(entry["changes"][0]["path"], str(self.ws))
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o755)
+
+    def test_xattr_on_workspace_root_recorded_and_undone(self):
+        if not hasattr(os, "setxattr"):
+            self.skipTest("no xattrs on this platform")
+        try:
+            os.setxattr(self.ws, "user.tag", b"before")
+        except OSError:
+            self.skipTest("xattrs not supported here")
+        entry = self.bash(
+            lambda: os.setxattr(self.ws, "user.tag", b"evil"))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(os.getxattr(self.ws, "user.tag"), b"before")
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_human_chmod_root_after_agent_is_conflict(self):
+        os.chmod(self.ws, 0o755)
+        entry = self.bash(lambda: os.chmod(self.ws, 0o700))
+        os.chmod(self.ws, 0o777)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o777)
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_targets_mode_journals_workspace_root(self):
+        os.chmod(self.ws, 0o755)
+        target = self.ws / "a.txt"
+        payload = {"cwd": str(self.ws), "session_id": "s1",
+                   "tool_name": "Write",
+                   "tool_input": {"file_path": str(target)}}
+        self.journal.record_pre(payload)
+        target.write_text("hi")
+        os.chmod(self.ws, 0o777)
+        entry = self.journal.record_post(payload)
+        paths = {c["path"] for c in entry["changes"]}
+        self.assertIn(str(self.ws), paths)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(stat.S_IMODE(self.ws.stat().st_mode), 0o755)
+        self.assertFalse(target.exists())
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
     def test_human_chmod_after_agent_is_conflict(self):
         target = self.ws / "d"
         target.mkdir()
@@ -157,6 +213,24 @@ class GuardDirectoryTests(unittest.TestCase):
         before = self.guard.state_hash()
         os.chmod(target, 0o777)
         self.assertNotEqual(self.guard.state_hash(), before)
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_root_chmod_changes_state_hash(self):
+        os.chmod(self.root, 0o755)
+        before = self.guard.state_hash()
+        os.chmod(self.root, 0o777)
+        self.assertNotEqual(self.guard.state_hash(), before)
+
+    @unittest.skipUnless(POSIX, "POSIX modes only")
+    def test_concurrent_root_chmod_preserved_and_reported(self):
+        os.chmod(self.root, 0o755)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            os.chmod(self.root, 0o777)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("file ." in c for c in report.conflicts))
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o777)
 
     def test_fs_write_created_parents_roll_back(self):
         with self.guard.transaction() as tx:

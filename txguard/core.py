@@ -4028,8 +4028,13 @@ class Guard:
         workspace must not be invisible to, or pollute, the hash. A
         target inside the workspace is hashed as its own entry. A
         directory is state too (existence + mode): creating, removing,
-        or chmod-ing an empty directory must not hash-identical."""
-        return [
+        or chmod-ing an empty directory must not hash-identical. The
+        workspace root itself is a directory entry too (rel "."):
+        chmod-ing or tagging the root handed every file inside to
+        whoever the new mode admits, and a root-blind hash reported
+        that hash-identical. Root mtime stays out, like any
+        directory's: contents churn it."""
+        return ([self.root] if os.path.lexists(self.root) else []) + [
             p for p in self.root.rglob("*")
             if (p.is_symlink() or p.is_file() or p.is_dir()
                 or special_type(p) is not None)
