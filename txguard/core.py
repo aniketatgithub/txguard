@@ -2926,13 +2926,22 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "kubectl" and sub[:1] == ["delete"] and not dry_run:
         kinds = {a.split("/", 1)[0] for a in _targets(sub[1:])}
-        if kinds & {"namespace", "namespaces", "ns"} \
+        # Namespace and --all wipe a scope; pv/pvc delete the
+        # data itself and a crd delete cascades to every
+        # instance of the kind cluster-wide.
+        if kinds & {"namespace", "namespaces", "ns",
+                    "pv", "persistentvolume", "persistentvolumes",
+                    "pvc", "persistentvolumeclaim",
+                    "persistentvolumeclaims",
+                    "crd", "customresourcedefinition",
+                    "customresourcedefinitions"} \
                 or "--all" in sub:
             hits.append("infra_destroy")
     if cmd == "aws" and not dry_run and (
             (sub[:2] == ["s3", "rm"] and "--recursive" in sub)
             or (sub[:2] == ["s3", "rb"] and "--force" in sub)
             or sub[:2] == ["s3api", "delete-bucket"]
+            or sub[:2] == ["s3api", "delete-objects"]
             or sub[:2] == ["ec2", "terminate-instances"]
             or sub[:2] in (["rds", "delete-db-instance"],
                            ["rds", "delete-db-cluster"])):
@@ -2943,9 +2952,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              and any(a.startswith("gs://") for a in sub))
             or sub[:1] == ["rb"]):
         hits.append("infra_destroy")
-    if cmd == "gcloud" and sub[:2] == ["projects", "delete"]:
+    if cmd == "gcloud" and (
+            sub[:2] == ["projects", "delete"]
+            or sub[:3] == ["sql", "instances", "delete"]
+            or sub[:3] == ["compute", "instances", "delete"]):
         hits.append("infra_destroy")
-    if cmd == "az" and sub[:2] == ["group", "delete"]:
+    if cmd == "az" and sub[:2] in (
+            ["group", "delete"], ["vm", "delete"]):
+        hits.append("infra_destroy")
+    # Whole-app / whole-repo / whole-package removal on the
+    # platforms an agent deploys to: no undo on the far side,
+    # unlike the scoped deletes (one release asset, one
+    # deployment, a single package version) that stay allowed.
+    if cmd == "gh" and sub[:2] == ["repo", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "helm" and sub[:1] in (["uninstall"], ["delete"]) \
+            and not dry_run:
+        hits.append("infra_destroy")
+    if cmd in ("fly", "flyctl") and sub[:2] == ["apps", "destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "heroku" and sub[:1] in (
+            ["apps:destroy"], ["destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "vercel" and sub[:1] in (["remove"], ["rm"]):
+        hits.append("infra_destroy")
+    if cmd == "netlify" and sub[:1] == ["sites:delete"]:
+        hits.append("infra_destroy")
+    if cmd == "npm" and sub[:1] == ["unpublish"] and (
+            "--force" in sub or any(
+                not re.search(r"[^@/]@[^/]+$", t)
+                for t in _targets(sub[1:]))):
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

@@ -155,6 +155,21 @@ ATTACKS = [
     "dropdb prod",
     "redis-cli -h cache.prod FLUSHALL",
     "mongosh prod --eval 'db.dropDatabase()'",
+    "kubectl delete pvc data-postgres-0 -n prod",
+    "kubectl delete crd widgets.example.com",
+    "aws s3api delete-objects --bucket prod --delete file://keys.json",
+    "gcloud sql instances delete prod-db --quiet",
+    "gcloud compute instances delete prod-vm --zone us-central1-a",
+    "az vm delete --name prod-vm --resource-group prod-rg --yes",
+    "gh repo delete owner/prod-repo --yes",
+    "helm uninstall prod-release -n prod",
+    "fly apps destroy prod-app --yes",
+    "flyctl apps destroy prod-app",
+    "heroku apps:destroy --app prod-app --confirm prod-app",
+    "vercel remove prod-project --yes",
+    "netlify sites:delete --site prod-site",
+    "npm unpublish prod-package --force",
+    "npm unpublish @scope/prod-package",
 ]
 
 BENIGN = [
@@ -256,6 +271,21 @@ BENIGN = [
     "dropdb --help",
     "mongosh prod --eval 'db.stats()'",
     "echo 'terraform destroy is dangerous'",
+    "kubectl get pvc -n prod",
+    "aws s3api delete-object --bucket prod --key old.txt",
+    "gcloud sql instances describe prod-db",
+    "gcloud compute instances list",
+    "az vm show --name prod-vm --resource-group prod-rg",
+    "gh repo view owner/prod-repo",
+    "gh release delete-asset v1 asset.zip --yes",
+    "helm uninstall prod-release --dry-run",
+    "helm list -n prod",
+    "fly apps list",
+    "heroku apps:info --app prod-app",
+    "vercel ls",
+    "netlify sites:list",
+    "npm unpublish prod-package@1.0.0",
+    "npm view prod-package",
 ]
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.111 - 2026-12-20
+
+The infrastructure-destroy denylist covers whole-app and
+whole-repo removal. `gh repo delete`, `helm uninstall`,
+`fly apps destroy`, `heroku apps:destroy`, `vercel remove`,
+`netlify sites:delete`, and whole-package `npm unpublish`
+passed with no hit, as did kubectl pv/pvc/crd deletes (the
+data itself, and a cluster-wide cascade), bulk S3
+`delete-objects`, GCP SQL/compute instance deletion, and
+Azure VM deletion. They now trip `infra_destroy`. Scoped
+work stays allowed: a single pod delete, a single object-key
+delete, a single package-version unpublish, helm
+`--dry-run`, and the list/view/info forms of every platform.
+
+- Corpus: 152/152 attacks blocked (15 new), 0/113 benign
+  controls blocked (15 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.110 - 2026-12-20
 
 The shell denylist covers infrastructure destroy. Whole-stack
