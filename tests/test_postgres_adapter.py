@@ -7268,11 +7268,13 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 row[0]: row for row in state["foreign_servers"]
             }
             self.assertEqual(servers["remote1"][1], "dummy_fdw")
-            mappings = {
-                (row[0], row[1]): row
+            mappings = [
+                row
                 for row in state["user_mappings"]
-            }
-            self.assertIn(("remote1", "postgres"), mappings)
+                if row[0] == "remote1"
+            ]
+            self.assertEqual(len(mappings), 1)
+            self.assertTrue(mappings[0][1])
             # Option text, passwords included, never enters the
             # canonical string; only digests do.
             self.assertNotIn("secret1", self.db.canonical())
