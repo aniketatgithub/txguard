@@ -542,6 +542,36 @@ class TestGitControlSurface(JournalCase):
         self.assertFalse(
             (gitdir / "objects" / "info" / "alternates").exists())
 
+    def test_replace_shallow_and_grafts_recorded_and_undone(self):
+        # A loose refs/replace entry substitutes one object for
+        # another everywhere git looks (HEAD can show an older
+        # tree), shallow truncates history at a planted boundary,
+        # and info/grafts is its legacy form. None churns on
+        # ordinary git commands, so all three are control state.
+        gitdir = self.make_repo()
+        (gitdir / "info").mkdir()
+        (gitdir / "refs" / "replace").mkdir(parents=True)
+        replaced = "a" * 40
+
+        def plant():
+            (gitdir / "refs" / "replace" / replaced).write_text(
+                "b" * 40 + "\n")
+            (gitdir / "shallow").write_text(replaced + "\n")
+            (gitdir / "info" / "grafts").write_text(replaced + "\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(changed, {".git/refs/replace/" + replaced,
+                                   ".git/shallow",
+                                   ".git/info/grafts"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse(
+            (gitdir / "refs" / "replace" / replaced).exists())
+        self.assertFalse((gitdir / "shallow").exists())
+        self.assertFalse((gitdir / "info" / "grafts").exists())
+
     def test_ordinary_git_churn_not_recorded(self):
         gitdir = self.make_repo()
         (gitdir / "objects" / "ab").mkdir(parents=True)

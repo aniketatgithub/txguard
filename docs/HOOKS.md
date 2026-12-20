@@ -38,11 +38,14 @@ project (or `~/.claude/settings.json` for every project):
   virtualenvs, and `.git` objects/refs, but journaling the git
   control surface: `.git/config`, `hooks/`, `info/attributes`,
   `info/exclude`, `info/sparse-checkout`,
-  `objects/info/alternates`, and submodule gitdirs under
+  `objects/info/alternates`, loose `refs/replace/*`, `shallow`,
+  `info/grafts`, and submodule gitdirs under
   `.git/modules/`, since a planted hook or a `core.hooksPath`
   rewrite is persistence under your own git, an exclude entry
-  hides a planted file from `git status`, and an alternates
-  entry redirects object lookup to another store; a linked
+  hides a planted file from `git status`, an alternates
+  entry redirects object lookup to another store, and a
+  replace ref, shallow boundary, or graft rewrites what
+  history shows; a linked
   worktree whose common git dir lives outside the workspace is
   outside this surface. Files over 2 MB are
   hashed but their bytes are not stored, and undo says so

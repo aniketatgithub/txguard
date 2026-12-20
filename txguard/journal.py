@@ -900,10 +900,17 @@ class Journal:
         git status; info/sparse-checkout, which decides what the
         working tree shows; objects/info/alternates and
         http-alternates, which redirect object lookup to another
-        store; and the same surface of submodule gitdirs under
-        modules/) are journaled like any workspace file. A symlinked
-        hooks/info/objects/modules directory is recorded as a link
-        only: following it would journal bytes outside the workspace.
+        store; and the history-rewriting files: loose
+        refs/replace/*, which substitute one object for another
+        everywhere git looks, shallow, which truncates history at
+        a planted boundary, and info/grafts, its legacy form; and
+        the same surface of submodule gitdirs under modules/) are
+        journaled like any workspace file. Ordinary refs stay out:
+        they churn on every commit and fetch, and a replace ref
+        packed into packed-refs churns with them. A symlinked
+        hooks/info/objects/refs/modules directory is recorded as a
+        link only: following it would journal bytes outside the
+        workspace.
         """
         paths: list[Path] = []
 
@@ -915,6 +922,7 @@ class Journal:
             add(root)
             add(root / "config")
             add(root / "config.worktree")
+            add(root / "shallow")
             hooks = root / "hooks"
             add(hooks)
             if hooks.is_dir() and not hooks.is_symlink():
@@ -931,6 +939,7 @@ class Journal:
                 add(info / "attributes")
                 add(info / "exclude")
                 add(info / "sparse-checkout")
+                add(info / "grafts")
             objects = root / "objects"
             add(objects)
             if not objects.is_symlink():
@@ -939,6 +948,19 @@ class Journal:
                 if not objects_info.is_symlink():
                     add(objects_info / "alternates")
                     add(objects_info / "http-alternates")
+            refs = root / "refs"
+            add(refs)
+            if not refs.is_symlink():
+                replace = refs / "replace"
+                add(replace)
+                if replace.is_dir() and not replace.is_symlink():
+                    try:
+                        entries = sorted(os.scandir(replace),
+                                           key=lambda e: e.name)
+                    except OSError:
+                        entries = []
+                    for entry in entries:
+                        add(Path(entry.path))
 
         control(gitdir)
         modules = gitdir / "modules"

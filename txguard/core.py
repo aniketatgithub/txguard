@@ -4027,7 +4027,9 @@ class Guard:
         surface is state, though, exactly as in the hook journal:
         .git/config, config.worktree, hooks/*, info/attributes,
         info/exclude, info/sparse-checkout,
-        objects/info/alternates, and the same surface of submodule gitdirs under modules/ are
+        objects/info/alternates, loose refs/replace/*, shallow,
+        info/grafts, and the same surface of submodule gitdirs
+        under modules/ are
         where persistence lives, so a planted hook or hooksPath line
         must not hash-identical or pass as no concurrent change. A
         .git file (worktree/submodule pointer) and a symlinked .git

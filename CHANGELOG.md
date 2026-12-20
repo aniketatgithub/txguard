@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.106 - 2026-12-20
+
+The git control surface covers the history-rewriting files.
+A loose `refs/replace/*` entry substitutes one object for
+another everywhere git looks, so HEAD can show an older tree
+than the branch names; `shallow` truncates history at a planted
+boundary and `info/grafts` is its legacy form. Verified live:
+all three planted inside a workspace with Guard `state_hash`
+byte-identical, and the replace ref changed what `git log` and
+`git show HEAD:` returned. They now join config, hooks, and
+the quiet info files in the shared control surface, for the
+root repo and submodule gitdirs alike, on both the hook
+recorder and Guard `state_hash` / concurrent manifest. A
+symlinked `refs/` or `refs/replace/` is recorded as a link
+only. Ordinary refs stay out, as before: they churn on every
+commit and fetch, and a replace ref packed into `packed-refs`
+churns with them, so only loose replace refs are covered.
+
+- 486 tests (2 new: replace ref, shallow, and grafts recorded
+  by the hook journal and undone; a concurrent replace-ref
+  plant during a Guard transaction preserved and reported as
+  a conflict).
+
 ## 0.21.105 - 2026-12-20
 
 The git control surface covers the quiet files too.

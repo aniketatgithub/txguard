@@ -319,6 +319,23 @@ class GuardDirectoryTests(unittest.TestCase):
         self.assertTrue(
             (gitdir / "objects" / "info" / "alternates").is_file())
 
+    def test_concurrent_replace_ref_preserved_and_reported(self):
+        # A replace ref planted mid-transaction rewrites what
+        # history shows; rollback must name it, not hash-match.
+        gitdir = self._fake_gitdir()
+        (gitdir / "refs" / "replace").mkdir(parents=True)
+        replaced = "a" * 40
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (gitdir / "refs" / "replace" / replaced).write_text(
+                "b" * 40 + "\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(".git/refs/replace/" + replaced in c
+                            for c in report.conflicts))
+        self.assertTrue(
+            (gitdir / "refs" / "replace" / replaced).is_file())
+
     def test_git_pointer_file_changes_state_hash(self):
         pointer = self.root / ".git"
         pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")
