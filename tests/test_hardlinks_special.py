@@ -37,8 +37,11 @@ class DeviceIdentityTests(unittest.TestCase):
                 and stat.S_ISCHR(null.lstat().st_mode)
                 and stat.S_ISCHR(zero.lstat().st_mode)):
             self.skipTest("no /dev/null + /dev/zero char devices")
-        self.assertEqual(special_type(null), "char-device:1:3")
-        self.assertEqual(special_type(zero), "char-device:1:5")
+        for path in (null, zero):
+            st = path.lstat()
+            self.assertEqual(
+                special_type(path),
+                f"char-device:{os.major(st.st_rdev)}:{os.minor(st.st_rdev)}")
         self.assertNotEqual(special_type(null), special_type(zero))
 
 
