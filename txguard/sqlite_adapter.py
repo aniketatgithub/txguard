@@ -18,6 +18,14 @@ snapshotted and restored through their own rows; their shadow
 tables are implementation storage whose bytes legitimately differ
 after an exact row restore, so shadows are excluded from table
 enumeration and hashing rather than false-alarming every undo.
+A restored row also gets its original rowid back when that rowid
+is still free: rows are read in rowid order, so reinserting a
+deleted middle row under a fresh rowid moved it to the end and
+an exact restore reported a hash mismatch. Rowids the adapter
+has seen are remembered per row content for this; a rowid a
+concurrent human row now occupies is never taken, and the row
+falls back to a fresh rowid (reported as a mismatch, like any
+other concurrent change).
 
 With ``PRAGMA foreign_keys=ON``, deleting or dropping a parent table
 also cascades into child tables (ON DELETE CASCADE removes child
@@ -117,6 +125,12 @@ class SQLiteAdapter:
         # brought the parent back while its cascaded children stayed
         # deleted (or their foreign keys stayed nulled).
         self._cascade_undo: dict[str, list[tuple[str, list[dict], list[dict]]]] = {}
+        # Rowids seen for each (table, row content), so a restored
+        # row can reclaim its original rowid instead of landing at
+        # the end under a fresh one. History, not last-seen state:
+        # reads after the agent's delete no longer contain the row,
+        # and its rowid must survive until rollback asks for it.
+        self._seen_rowids: dict[str, dict[tuple, list[int]]] = {}
 
     # ------------------------------------------------ introspection
 
@@ -275,14 +289,8 @@ class SQLiteAdapter:
                 if row in current:
                     current.remove(row)
                     continue
-                cols = [c for c in columns if c in row]
-                sql = (
-                    f'INSERT INTO "{child}" '
-                    f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
-                    f'VALUES ({", ".join("?" for _ in cols)})'
-                )
                 try:
-                    self._conn.execute(sql, [row[c] for c in cols])
+                    self._insert_restored(child, columns, row)
                 except sqlite3.Error:
                     pass
 
@@ -351,16 +359,105 @@ class SQLiteAdapter:
     def _columns(self, table: str) -> list[str]:
         return [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
 
+    @staticmethod
+    def _row_key(row: dict) -> tuple:
+        return tuple(sorted(row.items()))
+
+    @staticmethod
+    def _rowid_alias(columns: list[str]) -> Optional[str]:
+        # rowid, _rowid_, and oid are the same hidden column under
+        # three names; a real column can shadow any of them, so use
+        # the first name the table does not claim for itself.
+        claimed = {c.lower() for c in columns}
+        for alias in ("rowid", "_rowid_", "oid"):
+            if alias not in claimed:
+                return alias
+        return None
+
+    def _remember_rowids(self, table: str, rows: list[dict], rowids: list) -> None:
+        seen = self._seen_rowids.setdefault(table, {})
+        for row, rowid in zip(rows, rowids):
+            if not isinstance(rowid, int):
+                continue
+            known = seen.setdefault(self._row_key(row), [])
+            if rowid not in known:
+                known.append(rowid)
+        # Bound the history: oldest row contents are forgotten
+        # first, and a forgotten rowid only costs the exact-order
+        # restore, never correctness of the rows themselves.
+        while len(seen) > 50000:
+            seen.pop(next(iter(seen)))
+
+    def _insert_restored(self, table: str, columns: list[str], row: dict) -> None:
+        """Insert a row rollback is bringing back, reclaiming its
+        original rowid when one is remembered and still free. A
+        table with a real column shadowing rowid/_rowid_/oid, a
+        WITHOUT ROWID table, and a rowid a concurrent row now
+        holds all fall back to a plain insert under a fresh rowid;
+        canonical() then reports the divergence instead of the
+        restore crashing or stealing the rowid."""
+        cols = [c for c in columns if c in row]
+        alias = self._rowid_alias(columns)
+        remembered = []
+        if alias is not None:
+            try:
+                remembered = self._seen_rowids.get(table, {}).get(
+                    self._row_key(row), []
+                )
+            except TypeError:
+                remembered = []
+        for rowid in remembered:
+            try:
+                taken = self._conn.execute(
+                    f'SELECT 1 FROM "{table}" WHERE {alias} = ?', (rowid,)
+                ).fetchone()
+            except sqlite3.Error:
+                break
+            if taken:
+                continue
+            try:
+                self._conn.execute(
+                    f'INSERT INTO "{table}" ({alias}'
+                    + "".join(f', "{c}"' for c in cols)
+                    + ") VALUES (?" + ", ?" * len(cols) + ")",
+                    [rowid] + [row[c] for c in cols],
+                )
+                return
+            except sqlite3.IntegrityError as exc:
+                if "rowid" not in str(exc):
+                    raise
+                # A concurrent row took the rowid between the check
+                # and the insert; try the next remembered one.
+                continue
+            except sqlite3.Error:
+                break
+        self._conn.execute(
+            f'INSERT INTO "{table}" '
+            f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+            f'VALUES ({", ".join("?" for _ in cols)})',
+            [row[c] for c in cols],
+        )
+
     def get_table(self, table: str) -> Optional[list[dict]]:
         """Rows as dicts in rowid order, or None if no such table."""
         _check_ident(table)
         if self._schema_sql(table) is None:
             return None
-        try:
-            cur = self._conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid')
-        except sqlite3.OperationalError:
-            # WITHOUT ROWID table: no rowid to order by.
-            cur = self._conn.execute(f'SELECT * FROM "{table}"')
+        alias = self._rowid_alias(self._columns(table))
+        if alias is not None:
+            try:
+                cur = self._conn.execute(
+                    f'SELECT {alias} AS __txguard_rowid, * FROM "{table}" '
+                    f"ORDER BY {alias}"
+                )
+                fetched = [dict(r) for r in cur.fetchall()]
+                rowids = [r.pop("__txguard_rowid") for r in fetched]
+                self._remember_rowids(table, fetched, rowids)
+                return fetched
+            except sqlite3.OperationalError:
+                # WITHOUT ROWID table: no rowid to order by or keep.
+                pass
+        cur = self._conn.execute(f'SELECT * FROM "{table}"')
         return [dict(r) for r in cur.fetchall()]
 
     @property
@@ -498,12 +595,7 @@ class SQLiteAdapter:
         for row in excess:
             self._delete_one(table, columns, row)
         for row in missing:
-            cols = [c for c in columns if c in row]
-            sql = (
-                f'INSERT INTO "{table}" ({", ".join(chr(34) + c + chr(34) for c in cols)}) '
-                f'VALUES ({", ".join("?" for _ in cols)})'
-            )
-            self._conn.execute(sql, [row[c] for c in cols])
+            self._insert_restored(table, columns, row)
         # Recreate indexes and triggers last: a trigger restored before
         # the rows would fire on the restore itself, and a unique index
         # restored first would reject rows the merge is about to remove.
@@ -533,10 +625,13 @@ class SQLiteAdapter:
                 clauses.append(f'"{col}" = ?')
                 params.append(value)
         where = " AND ".join(clauses) if clauses else "1=1"
+        alias = self._rowid_alias(columns)
         try:
+            if alias is None:
+                raise sqlite3.OperationalError("rowid fully shadowed")
             self._conn.execute(
-                f'DELETE FROM "{table}" WHERE rowid IN '
-                f'(SELECT rowid FROM "{table}" WHERE {where} LIMIT 1)',
+                f'DELETE FROM "{table}" WHERE {alias} IN '
+                f'(SELECT {alias} FROM "{table}" WHERE {where} LIMIT 1)',
                 params,
             )
         except sqlite3.OperationalError:

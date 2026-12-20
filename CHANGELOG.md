@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.76 - 2026-12-19
+
+SQLite rollback now restores a deleted row under its
+original rowid. Rows are read in rowid order, so
+reinserting a deleted middle row under a fresh rowid
+moved it to the end of the table and an exact restore
+reported a hash mismatch with no conflict to explain it.
+Rowids the adapter has seen are remembered per row
+content, and a restored row reclaims its rowid when it
+is still free, including on tables whose real columns
+shadow the rowid name. A rowid a concurrent human row
+now occupies is never taken: the restored row falls back
+to a fresh rowid and the divergence reports as a
+mismatch, like any other concurrent change.
+
+- 418 tests (2 new: deleted middle row and shadowed
+  rowid column restore exactly, human row holding the
+  rowid is never displaced), bench unchanged 24/24,
+  0/60 benign.
+
 ## 0.21.75 - 2026-12-19
 
 SQLite canonical state now tells the truth about views

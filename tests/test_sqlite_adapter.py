@@ -411,6 +411,67 @@ class SQLiteAdapterTests(unittest.TestCase):
         self.assertTrue(report.hash_match, report.conflicts)
         self.assertEqual(self.raw("SELECT COUNT(*) FROM dup"), [(3,)])
 
+    def test_deleted_middle_row_restores_its_rowid(self):
+        # Rows read in rowid order: reinserting a deleted middle row
+        # under a fresh rowid moved it to the end, so an exact
+        # restore reported a hash mismatch with no conflict.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE plain (a TEXT)")
+        conn.executemany(
+            "INSERT INTO plain VALUES (?)", [("x",), ("y",), ("z",)]
+        )
+        conn.execute("CREATE TABLE shadowed (rowid TEXT, a TEXT)")
+        conn.executemany(
+            "INSERT INTO shadowed VALUES (?, ?)",
+            [("r1", "x"), ("r2", "y"), ("r3", "z")],
+        )
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="plain", where_key="a", where_value="y"
+            )
+            tx.call(
+                "db_delete_rows",
+                table="shadowed",
+                where_key="a",
+                where_value="y",
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT rowid, a FROM plain ORDER BY rowid"),
+            [(1, "x"), (2, "y"), (3, "z")],
+        )
+        self.assertEqual(
+            self.raw("SELECT _rowid_, rowid, a FROM shadowed ORDER BY _rowid_"),
+            [(1, "r1", "x"), (2, "r2", "y"), (3, "r3", "z")],
+        )
+
+    def test_human_row_holding_the_rowid_is_never_displaced(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE plain (a TEXT)")
+        conn.executemany(
+            "INSERT INTO plain VALUES (?)", [("x",), ("y",), ("z",)]
+        )
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="plain", where_key="a", where_value="z"
+            )
+        # The human insert reuses the freed max rowid.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO plain VALUES ('human')")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.raw("SELECT rowid, a FROM plain ORDER BY rowid"),
+            [(1, "x"), (2, "y"), (3, "human"), (4, "z")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

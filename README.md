@@ -106,9 +106,10 @@ report = tx.rollback()  # rows restored; a dropped table is recreated
 Identifiers must match `[A-Za-z_][A-Za-z0-9_]*` and values are always
 bound parameters, so neither can smuggle SQL. Restore is compensating
 and row-level: only excess rows are deleted and only missing rows are
-inserted, so concurrent human rows survive and untouched rows keep
-their rowids. Inserting into a missing table creates it with inferred
-columns; create your own schema for anything serious.
+inserted, so concurrent human rows survive, untouched rows keep
+their rowids, and a restored row reclaims its original rowid
+when it is still free. Inserting into a missing table creates
+it with inferred columns; create your own schema for anything serious.
 
 Postgres is the same shape, bring your own driver (txguard stays
 stdlib-only; the adapter speaks DB-API 2.0):
