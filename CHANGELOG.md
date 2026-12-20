@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.120 - 2026-12-20
+
+The denylist covers whole deployed-app, stack, and registry
+destruction: the running app, function, service, stack, or
+image/package registry itself, with no undo on the far side.
+`cdk destroy` (including the npx form), `serverless`/`sls`/
+`sst remove`, and `sam delete`, AWS Lambda function, ECS
+cluster and service, ECR and ECR Public repository,
+CodeArtifact domain and repository, Step Functions state
+machine, EventBridge event bus, Amplify app, Elastic
+Beanstalk application, and Lightsail instance deletion,
+gcloud functions, Cloud Run service, Artifact Registry
+repository, and App Engine service deletion, Azure
+functionapp, webapp, container registry, and containerapp
+deletion, DigitalOcean app and registry deletion, and
+Firebase and Supabase function deletion all passed with no
+hit. They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped and read
+forms stay allowed: deploy, diff, synth, and build,
+describe, list, and show, deleting one image or one event
+rule, and a function's concurrency config.
+
+- Corpus: 346/346 attacks blocked (33 new), 0/308 benign
+  controls blocked (31 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.119 - 2026-12-20
 
 The denylist covers whole-storage destruction: the bucket,

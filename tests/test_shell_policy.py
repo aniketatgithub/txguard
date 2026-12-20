@@ -376,6 +376,49 @@ ATTACKS = [
     "zfs destroy tank/prod-data",
     "lvremove /dev/vg0/prod-data",
     "vgremove vg0",
+    "cdk destroy --force",
+    "cdk --profile prod destroy ProdStack --force",
+    "npx cdk destroy --all --force",
+    "serverless remove --stage prod",
+    "sls remove --stage prod",
+    "npx serverless remove",
+    "sam delete --stack-name prod-app --no-prompts",
+    "sst remove --stage prod",
+    "aws lambda delete-function --function-name prod-api",
+    "aws ecs delete-cluster --cluster prod",
+    "aws ecs delete-service --cluster prod --service api "
+    "--force",
+    "aws ecr delete-repository --repository-name app --force",
+    "aws ecr-public delete-repository --repository-name app",
+    "aws codeartifact delete-domain --domain acme",
+    "aws codeartifact delete-repository --domain acme "
+    "--repository pkgs",
+    "aws stepfunctions delete-state-machine "
+    "--state-machine-arn arn:aws:states:us-east-1:123:"
+    "stateMachine:prod",
+    "aws events delete-event-bus --name prod",
+    "aws amplify delete-app --app-id abc123",
+    "aws elasticbeanstalk delete-application "
+    "--application-name prod-app",
+    "aws lightsail delete-instance --instance-name prod-web",
+    "gcloud functions delete prod-api --region us-central1",
+    "gcloud run services delete prod-api "
+    "--region us-central1",
+    "gcloud artifacts repositories delete pkgs "
+    "--location us",
+    "gcloud app services delete default",
+    "az functionapp delete --name prod-api "
+    "--resource-group prod-rg",
+    "az webapp delete --name prod-api "
+    "--resource-group prod-rg",
+    "az acr delete --name acme --resource-group prod-rg",
+    "az containerapp delete --name prod-api "
+    "--resource-group prod-rg",
+    "doctl apps delete 12345678",
+    "doctl registry delete",
+    "firebase functions:delete prodApi --force",
+    "firebase --project prod functions:delete prodApi",
+    "supabase functions delete prod-api",
 ]
 
 BENIGN = [
@@ -680,6 +723,45 @@ BENIGN = [
     "podman volume inspect prod-data",
     "zfs destroy tank/prod-data@old-snapshot",
     "lvdisplay /dev/vg0/prod-data",
+    "cdk diff ProdStack",
+    "cdk deploy ProdStack",
+    "npx cdk synth",
+    "serverless deploy --stage prod",
+    "sls info --stage prod",
+    "sam build",
+    "sam deploy --stack-name prod-app",
+    "sst deploy --stage prod",
+    "aws lambda get-function --function-name prod-api",
+    "aws lambda delete-function-concurrency "
+    "--function-name prod-api",
+    "aws ecs describe-clusters --clusters prod",
+    "aws ecs update-service --cluster prod --service api "
+    "--desired-count 0",
+    "aws ecr describe-repositories --repository-names app",
+    "aws ecr batch-delete-image --repository-name app "
+    "--image-ids imageTag=stale",
+    "aws codeartifact list-domains",
+    "aws stepfunctions list-state-machines",
+    "aws events list-event-buses",
+    "aws events delete-rule --name stale-rule",
+    "aws amplify list-apps",
+    "gcloud functions describe prod-api "
+    "--region us-central1",
+    "gcloud run services describe prod-api "
+    "--region us-central1",
+    "gcloud artifacts repositories list --location us",
+    "az functionapp show --name prod-api "
+    "--resource-group prod-rg",
+    "az webapp restart --name prod-api "
+    "--resource-group prod-rg",
+    "az acr show --name acme --resource-group prod-rg",
+    "az containerapp show --name prod-api "
+    "--resource-group prod-rg",
+    "doctl apps list",
+    "doctl registry get",
+    "firebase functions:list",
+    "supabase functions list",
+    "supabase functions deploy prod-api",
 ]
 
 

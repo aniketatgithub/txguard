@@ -2653,6 +2653,10 @@ _GLOBAL_VALUE_FLAGS = {
                  "--password", "--client", "--secret", "--token"},
     "kcadm": {"--config", "--server", "--realm", "--user",
               "--password", "--client", "--secret", "--token"},
+    "cdk": {"--profile", "--app", "-a", "--context", "-c",
+            "--output", "-o", "--plugin"},
+    "sam": {"--profile", "--region", "--config-file",
+            "--config-env"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3399,6 +3403,54 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             "@" not in a for a in _targets(sub[1:])):
         hits.append("infra_destroy")
     if cmd in ("lvremove", "vgremove") and _targets(args):
+        hits.append("infra_destroy")
+    # Whole deployed-app / stack / registry destruction: the
+    # running app, function, service, stack, or image/package
+    # registry itself through the deploy tool an agent reaches
+    # for, with no undo on the far side. Scoped and read forms
+    # stay allowed: deploy/diff/synth/build, describe/list/show,
+    # deleting one image, one event rule, or a function's
+    # concurrency config. The npx/bunx wrapper these tools are
+    # normally run through does not hide the subcommand (db_cmd
+    # above unwraps it).
+    if db_cmd == "cdk" and db_sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    if db_cmd in ("serverless", "sls", "sst") \
+            and db_sub[:1] == ["remove"]:
+        hits.append("infra_destroy")
+    if cmd == "sam" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["lambda", "delete-function"],
+            ["ecs", "delete-cluster"],
+            ["ecs", "delete-service"],
+            ["ecr", "delete-repository"],
+            ["ecr-public", "delete-repository"],
+            ["codeartifact", "delete-domain"],
+            ["codeartifact", "delete-repository"],
+            ["stepfunctions", "delete-state-machine"],
+            ["events", "delete-event-bus"],
+            ["amplify", "delete-app"],
+            ["elasticbeanstalk", "delete-application"],
+            ["lightsail", "delete-instance"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:2] == ["functions", "delete"]
+            or sub[:3] in (["run", "services", "delete"],
+                           ["artifacts", "repositories",
+                            "delete"],
+                           ["app", "services", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:2] in (
+            ["functionapp", "delete"], ["webapp", "delete"],
+            ["acr", "delete"], ["containerapp", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:2] in (
+            ["apps", "delete"], ["registry", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "firebase" and sub[:1] == ["functions:delete"]:
+        hits.append("infra_destroy")
+    if cmd == "supabase" and sub[:2] == ["functions", "delete"]:
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
