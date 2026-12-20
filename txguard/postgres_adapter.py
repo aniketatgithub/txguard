@@ -2538,10 +2538,11 @@ class PostgresAdapter:
         and sequence rowtypes and auto-created array types are
         excluded (their owners are captured), as are
         extension-member objects: they arrive and leave with
-        their extension, and hashing a large extension's
-        hundreds of routines on every canonical() would tax
-        every transaction for state the adapter does not own
-        either way. Grants collapse to the effective privilege
+        their extension (hashed itself, in _database_objects),
+        and hashing a large extension's hundreds of routines on
+        every canonical() would tax every transaction for state
+        the adapter does not own either way. Grants collapse to
+        the effective privilege
         per grantee, as table grants do. Hashed, never replayed
         or reversed: the adapter does not own this DDL, so a
         concurrent change reports as a hash mismatch instead of
@@ -2836,6 +2837,97 @@ class PostgresAdapter:
             ],
         }
 
+    def _database_objects(self) -> dict:
+        """Database-level objects: extensions and event triggers.
+
+        Extension-member objects are excluded from
+        _schema_objects, so until the extension itself was
+        hashed, CREATE EXTENSION, ALTER EXTENSION ... UPDATE /
+        SET SCHEMA, and DROP EXTENSION all left canonical()
+        byte-identical while installing or removing whole
+        function and type families. An event trigger's function
+        is a routine and is hashed as one, but the binding was
+        not: creating a trigger that runs on every DDL command,
+        disabling one, or dropping it outright touched no table
+        and no routine. Name, version, relocatability, target
+        schema, owner, comment, and config tables are captured
+        for extensions; event, function identity, enabled state,
+        tags, owner, and comment for event triggers. Hashed,
+        never replayed or reversed: the adapter does not own
+        this DDL, so a concurrent change reports as a hash
+        mismatch instead of being silently undone.
+        """
+        extension_rows = self._fetchall(
+            "SELECT e.extname, e.extversion, e.extrelocatable, "
+            "n.nspname, o.rolname, "
+            "obj_description(e.oid, 'pg_extension'), "
+            "e.extconfig::text[], e.extcondition "
+            "FROM pg_extension e "
+            "JOIN pg_namespace n ON n.oid = e.extnamespace "
+            "JOIN pg_roles o ON o.oid = e.extowner "
+            "ORDER BY 1",
+        )
+        trigger_rows = self._fetchall(
+            "SELECT t.evtname, t.evtevent, o.rolname, "
+            "obj_description(t.oid, 'pg_event_trigger'), "
+            "n.nspname, p.proname, "
+            "pg_get_function_identity_arguments(p.oid), "
+            "t.evtenabled, t.evttags "
+            "FROM pg_event_trigger t "
+            "JOIN pg_roles o ON o.oid = t.evtowner "
+            "JOIN pg_proc p ON p.oid = t.evtfoid "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "ORDER BY 1",
+        )
+        return {
+            "extensions": [
+                [
+                    name,
+                    version,
+                    relocatable,
+                    namespace,
+                    owner,
+                    comment,
+                    list(config or []),
+                    list(condition or []),
+                ]
+                for (
+                    name,
+                    version,
+                    relocatable,
+                    namespace,
+                    owner,
+                    comment,
+                    config,
+                    condition,
+                ) in extension_rows
+            ],
+            "event_triggers": [
+                [
+                    name,
+                    event,
+                    owner,
+                    comment,
+                    namespace,
+                    function,
+                    arguments,
+                    enabled,
+                    sorted(tags or []),
+                ]
+                for (
+                    name,
+                    event,
+                    owner,
+                    comment,
+                    namespace,
+                    function,
+                    arguments,
+                    enabled,
+                    tags,
+                ) in trigger_rows
+            ],
+        }
+
     def canonical(self) -> str:
         schemas = {}
         for name in self.table_names():
@@ -2870,6 +2962,7 @@ class PostgresAdapter:
         return canonical_json(
             {
                 "database_state": self._database_state(),
+                "database_objects": self._database_objects(),
                 "schema_state": self._schema_state(),
                 "schema_objects": self._schema_objects(),
                 "schemas": schemas,

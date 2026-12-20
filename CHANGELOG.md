@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.97 - 2026-12-20
+
+Postgres extensions and event triggers join the canonical
+hash. Extension-member objects are excluded from the schema
+hash, so until the extension itself was captured, CREATE
+EXTENSION, ALTER EXTENSION ... UPDATE / SET SCHEMA, and DROP
+EXTENSION left canonical() unchanged while installing or
+removing whole function and type families. An event trigger's
+function already hashed as a routine, but the binding did
+not: creating a trigger that runs on every DDL command,
+disabling one, or dropping it outright was invisible.
+Extension name, version, relocatability, target schema,
+owner, comment, and config tables are now captured, as are
+event trigger event, function identity, enabled state, tags,
+owner, and comment. This DDL is reported as a hash mismatch,
+never reversed: the adapter does not own it.
+
+- 462 tests (2 new: shim event-trigger disable rollback
+  mismatch, live Postgres extension and event trigger create,
+  disable, comment, and drop hashed).
+
 ## 0.21.96 - 2026-12-20
 
 Postgres sequences, types, and collations join the canonical

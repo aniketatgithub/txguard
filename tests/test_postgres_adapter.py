@@ -2652,6 +2652,12 @@ class _ShimCursor:
             self._rows = list(self._conn._schema_objects["types"])
         elif "collprovider" in sql:
             self._rows = list(self._conn._schema_objects["collations"])
+        elif "pg_extension" in sql:
+            self._rows = list(self._conn._database_objects["extensions"])
+        elif "pg_event_trigger" in sql:
+            self._rows = list(
+                self._conn._database_objects["event_triggers"]
+            )
         elif "aclexplode(c.relacl)" in sql:
             self._rows = list(self._conn._schema_objects["grants"])
         elif "aclexplode(s.relacl)" in sql:
@@ -3059,6 +3065,21 @@ class _ShimConnection:
             "types": [],
             "collations": [],
             "grants": [],
+        }
+        self._database_objects = {
+            "extensions": [
+                (
+                    "plpgsql",
+                    "1.0",
+                    False,
+                    "pg_catalog",
+                    "postgres",
+                    None,
+                    None,
+                    None,
+                ),
+            ],
+            "event_triggers": [],
         }
         self._database_state = {
             "name": "postgres",
@@ -3789,6 +3810,65 @@ class PostgresAdapterShimTests(unittest.TestCase):
             self.conn._schema_objects["types"][0][29],
             ["sad", "ok", "happy", "ecstatic"],
         )
+
+    def test_extension_and_event_trigger_state_are_hashed(self):
+        # Extension-member objects are excluded from the schema
+        # hash and an event trigger's function hashes as a
+        # routine, so canonical() over those alone called the
+        # database identical after CREATE EXTENSION installed a
+        # whole function family or an event trigger was bound
+        # to every DDL command, disabled, or dropped.
+        self.conn._database_objects["extensions"].append(
+            (
+                "pgcrypto",
+                "1.3",
+                True,
+                "public",
+                "postgres",
+                None,
+                None,
+                None,
+            )
+        )
+        self.conn._database_objects["event_triggers"] = [
+            (
+                "ddl_watch_trg",
+                "ddl_command_end",
+                "postgres",
+                None,
+                "public",
+                "ddl_watch",
+                "",
+                "O",
+                ["CREATE TABLE"],
+            ),
+        ]
+        installed = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human disables the event trigger mid-transaction.
+        trigger = list(self.conn._database_objects["event_triggers"][0])
+        trigger[7] = "D"
+        self.conn._database_objects["event_triggers"][0] = tuple(trigger)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's disabled trigger stands,
+        # reported rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            self.conn._database_objects["event_triggers"][0][7], "D"
+        )
+        # Dropping the extension is a different hash again.
+        self.conn._database_objects["extensions"] = [
+            row
+            for row in self.conn._database_objects["extensions"]
+            if row[0] != "pgcrypto"
+        ]
+        self.assertNotEqual(self.db.canonical(), installed)
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -6910,6 +6990,87 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.execute("DROP DOMAIN IF EXISTS positive_int")
                 cur.execute("DROP TYPE IF EXISTS addr")
                 cur.execute("DROP COLLATION IF EXISTS ci")
+            self.raw.commit()
+
+    def test_extension_and_event_trigger_state_are_hashed(self):
+        # Live mirror of the shim test: extension members are
+        # excluded from the schema hash and the event trigger's
+        # function hashes as a routine, so CREATE EXTENSION and
+        # the trigger binding, disable, and drop were invisible
+        # to canonical().
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE FUNCTION ddl_watch() RETURNS event_trigger "
+                "LANGUAGE plpgsql AS $$ BEGIN END $$"
+            )
+            cur.execute(
+                "SELECT name FROM pg_available_extensions "
+                "WHERE name IN ('pgcrypto', 'vector') "
+                "AND installed_version IS NULL "
+                "ORDER BY CASE name WHEN 'pgcrypto' THEN 0 ELSE 1 END "
+                "LIMIT 1"
+            )
+            row = cur.fetchone()
+            extension = row[0] if row else None
+        self.raw.commit()
+        before = self.db.canonical()
+        try:
+            if extension is not None:
+                with self.raw.cursor() as cur:
+                    cur.execute(f'CREATE EXTENSION "{extension}"')
+                self.raw.commit()
+                self.assertNotEqual(self.db.canonical(), before)
+                state = self.db._database_objects()
+                extensions = {row[0]: row for row in state["extensions"]}
+                self.assertIn(extension, extensions)
+                self.assertIn("plpgsql", extensions)
+            installed = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "CREATE EVENT TRIGGER ddl_watch_trg "
+                    "ON ddl_command_end "
+                    "WHEN TAG IN ('CREATE TABLE') "
+                    "EXECUTE FUNCTION ddl_watch()"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), installed)
+            state = self.db._database_objects()
+            triggers = {row[0]: row for row in state["event_triggers"]}
+            self.assertEqual(triggers["ddl_watch_trg"][1], "ddl_command_end")
+            self.assertEqual(triggers["ddl_watch_trg"][5], "ddl_watch")
+            self.assertEqual(triggers["ddl_watch_trg"][7], "O")
+            self.assertEqual(
+                triggers["ddl_watch_trg"][8], ["CREATE TABLE"]
+            )
+            bound = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "ALTER EVENT TRIGGER ddl_watch_trg DISABLE"
+                )
+                cur.execute(
+                    "COMMENT ON EVENT TRIGGER ddl_watch_trg "
+                    "IS 'probe'"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), bound)
+            disabled = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP EVENT TRIGGER ddl_watch_trg")
+                if extension is not None:
+                    cur.execute(f'DROP EXTENSION "{extension}"')
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), disabled)
+            self.assertEqual(self.db.canonical(), before)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "DROP EVENT TRIGGER IF EXISTS ddl_watch_trg"
+                )
+                if extension is not None:
+                    cur.execute(
+                        f'DROP EXTENSION IF EXISTS "{extension}"'
+                    )
+                cur.execute("DROP FUNCTION IF EXISTS ddl_watch()")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
