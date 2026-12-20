@@ -317,6 +317,113 @@ class SQLiteAdapterTests(unittest.TestCase):
         self.assertEqual(self.raw("PRAGMA user_version"), [(4,)])
         self.assertEqual(self.raw("PRAGMA application_id"), [(9999,)])
 
+    def test_storage_settings_are_hash_mismatch_not_silent(self):
+        # Unchanged storage settings: an exact undo still reports
+        # hash-identical.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        # Encoding is hashed state too; it cannot be changed on an
+        # existing database, so check the field is captured for
+        # both encodings a database can be created with.
+        self.assertIn('"encoding"', self.db.canonical())
+        self.assertIn('"UTF-8"', self.db.canonical())
+        u16_path = Path(self.tmp.name) / "u16.db"
+        conn = sqlite3.connect(u16_path)
+        conn.execute("PRAGMA encoding='UTF-16le'")
+        conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
+        conn.commit()
+        conn.close()
+        u16 = SQLiteAdapter(u16_path)
+        try:
+            self.assertIn('"UTF-16le"', u16.canonical())
+        finally:
+            u16.close()
+        # A human lands a new page size and auto-vacuum mode by
+        # VACUUM outside the adapter. Neither is a table, so table
+        # hashing alone absorbed both silently.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA page_size=8192")
+        conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        conn.execute("VACUUM")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        self.assertEqual(self.raw("PRAGMA page_size"), [(8192,)])
+        self.assertEqual(self.raw("PRAGMA auto_vacuum"), [(2,)])
+        # A flip to WAL changes the durability and concurrency
+        # contract recorded in the file header. The adapter
+        # connection caches journal mode, so this also pins the
+        # refresh read that keeps the hash honest.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        self.assertEqual(self.raw("PRAGMA journal_mode"), [("wal",)])
+
+    def test_attached_storage_settings_are_hash_mismatch_not_silent(self):
+        aux_path = Path(self.tmp.name) / "aux.db"
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("ATTACH ? AS aux", (str(aux_path),))
+        conn.execute(
+            "CREATE TABLE aux.ledger (id INTEGER PRIMARY KEY, amt INTEGER)"
+        )
+        conn.execute("INSERT INTO aux.ledger VALUES (1, 100)")
+        conn.commit()
+        db = SQLiteAdapter(conn)
+        guard = Guard(self.root, db=db)
+        register_builtins(guard)
+        try:
+            with guard.transaction() as tx:
+                tx.call(
+                    "db_insert",
+                    table="users",
+                    row={"id": 4, "name": "mallory", "score": 0.0},
+                )
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            with guard.transaction() as tx:
+                tx.call(
+                    "db_insert",
+                    table="users",
+                    row={"id": 4, "name": "mallory", "score": 0.0},
+                )
+            # The attached database is flipped to WAL outside the
+            # adapter; its storage settings are hashed like main's.
+            aux = sqlite3.connect(aux_path)
+            aux.execute("PRAGMA journal_mode=WAL")
+            aux.commit()
+            aux.close()
+            report = tx.rollback()
+            self.assertFalse(report.hash_match)
+            self.assertEqual(
+                self.raw("SELECT COUNT(*) FROM users"), [(3,)]
+            )
+        finally:
+            db.close()
+
     def test_attached_database_change_is_hash_mismatch_not_silent(self):
         aux_path = Path(self.tmp.name) / "aux.db"
         conn = sqlite3.connect(self.db_path)

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.102 - 2026-12-20
+
+SQLite persistent storage settings are hashed state. Journal
+mode, page size, text encoding, and auto-vacuum mode were
+excluded as "how the file is stored", so flipping a database
+to WAL outside the adapter (a different durability and
+concurrency contract, recorded in the file header), or
+landing a new page size or auto-vacuum mode by VACUUM, left
+canonical() byte-identical and rollback reported
+hash-identical over a changed file. All four now join the
+header state in the main and ATTACHed databases; an outside
+change is preserved and reported as a hash mismatch, never
+silently reversed. The pager caches journal mode, page size,
+and auto-vacuum per connection and only notices an outside
+change after a read, so the header read touches the schema
+first instead of trusting the connection's cached values.
+Per-connection pragmas (synchronous, cache size,
+secure_delete) are session state and stay unhashed, as does
+freelist compaction from a bare VACUUM.
+
+- 472 tests (2 new: page-size and auto-vacuum change by
+  VACUUM and a WAL flip each report a mismatch with rows
+  undone and the setting preserved, encoding captured for
+  UTF-8 and UTF-16le databases; an attached database flipped
+  to WAL reports a mismatch).
+
 ## 0.21.101 - 2026-12-20
 
 SQLite AUTOINCREMENT counters are hashed state and rollback

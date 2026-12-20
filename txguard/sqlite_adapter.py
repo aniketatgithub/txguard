@@ -30,9 +30,17 @@ other concurrent change). The application-owned header fields
 and ``application_id``) are canonical state too: the adapter
 has no surface to change them, so a migration bump outside it
 is preserved and reported as a hash mismatch, never silently
-ignored. Storage pragmas (journal mode, page size, encoding)
-are not hashed; they describe how the file is stored, not what
-the application put in it. Databases ATTACHed to a connection
+ignored. The persistent storage settings are canonical state
+too: journal mode (WAL is recorded in the file header and
+changes the durability and concurrency contract every reader
+gets), page size, text encoding, and auto-vacuum mode. An
+outside flip to WAL, or a page-size or auto-vacuum change
+landed by VACUUM, is preserved and reported as a hash
+mismatch, never silently absorbed into a hash-identical
+rollback. Per-connection pragmas (synchronous, cache size,
+secure_delete) are session state, not file state, and stay
+unhashed, as does freelist compaction from a bare VACUUM.
+Databases ATTACHed to a connection
 passed in are canonical state too (schema, dependents, views,
 header fields, and rows, per attached schema): the adapter's
 mutation surface only reaches the main database, so a change
@@ -587,15 +595,41 @@ class SQLiteAdapter:
         nothing in the database."""
         return {name: self.get_table(name) or [] for name in self.table_names()}
 
-    def _header_state(self) -> dict[str, int]:
+    def _header_state(self, schema: str = "main") -> dict[str, Any]:
         # user_version and application_id are the two header fields
         # SQLite reserves for the application; user_version is where
         # migration tools record the schema version. Neither is a
         # table, so table hashing alone let a concurrent migration
-        # bump pass as a hash-identical rollback.
+        # bump pass as a hash-identical rollback. The persistent
+        # storage settings join them: journal mode (WAL lives in
+        # the file header), page size, encoding, and auto-vacuum
+        # mode. None is a table either, so an outside WAL flip or
+        # a VACUUM that landed a new page size changed the file's
+        # durability and layout contract under a hash-identical
+        # report. Per-connection pragmas (synchronous, cache
+        # size, secure_delete) are session state and stay out.
+        quoted = '"' + schema.replace('"', '""') + '"'
+        # The pager caches journal mode, page size, and
+        # auto-vacuum per connection and only notices an outside
+        # change once a read touches the database; a pragma read
+        # on its own returns the stale cached value. Touch the
+        # schema first so the values below are the file's, not
+        # this connection's memory of them.
+        self._conn.execute(
+            f"SELECT count(*) FROM {quoted}.sqlite_master"
+        ).fetchone()
         return {
-            name: self._conn.execute(f"PRAGMA {name}").fetchone()[0]
-            for name in ("user_version", "application_id")
+            name: self._conn.execute(
+                f"PRAGMA {quoted}.{name}"
+            ).fetchone()[0]
+            for name in (
+                "user_version",
+                "application_id",
+                "journal_mode",
+                "page_size",
+                "encoding",
+                "auto_vacuum",
+            )
         }
 
     def _sequences(self, schema: str = "main") -> dict[str, list]:
@@ -710,12 +744,7 @@ class SQLiteAdapter:
                         n for t, n, _b, _s in master if t == "view"
                     }
                 },
-                "header": {
-                    field: self._conn.execute(
-                        f"PRAGMA {quoted}.{field}"
-                    ).fetchone()[0]
-                    for field in ("user_version", "application_id")
-                },
+                "header": self._header_state(schema),
                 "sequences": self._sequences(schema),
                 "tables": tables,
             }
