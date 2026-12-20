@@ -72,11 +72,12 @@ serious, create your schema yourself and let the adapter snapshot it.
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
+
+from ._canonical import canonical_json
 
 __all__ = ["SQLiteAdapter", "SQLiteDB"]
 
@@ -459,15 +460,24 @@ class SQLiteAdapter:
         _check_ident(table)
         if self._schema_sql(table) is None:
             return None
-        alias = self._rowid_alias(self._columns(table))
+        columns = self._columns(table)
+        alias = self._rowid_alias(columns)
         if alias is not None:
+            # The result alias must not claim a real column's name:
+            # dict(row) keeps only one value per name, so a table
+            # with its own __txguard_rowid column lost that column
+            # from every snapshot and hash.
+            claimed = {c.lower() for c in columns}
+            result_alias = "__txguard_rowid"
+            while result_alias in claimed:
+                result_alias += "_"
             try:
                 cur = self._conn.execute(
-                    f'SELECT {alias} AS __txguard_rowid, * FROM "{table}" '
+                    f'SELECT {alias} AS "{result_alias}", * FROM "{table}" '
                     f"ORDER BY {alias}"
                 )
                 fetched = [dict(r) for r in cur.fetchall()]
-                rowids = [r.pop("__txguard_rowid") for r in fetched]
+                rowids = [r.pop(result_alias) for r in fetched]
                 self._remember_rowids(table, fetched, rowids)
                 return fetched
             except sqlite3.OperationalError:
@@ -576,7 +586,7 @@ class SQLiteAdapter:
         dependents = {
             name: self._dependent_sql(name) for name in self.table_names()
         }
-        return json.dumps(
+        return canonical_json(
             {
                 "schemas": schemas,
                 "dependents": dependents,
@@ -585,9 +595,7 @@ class SQLiteAdapter:
                 "header": self._header_state(),
                 "attached": self._attached_state(),
                 "tables": self.tables,
-            },
-            sort_keys=True,
-            default=str,
+            }
         )
 
     # ------------------------------------------------ mutations

@@ -559,5 +559,64 @@ class SQLiteAdapterTests(unittest.TestCase):
         )
 
 
+    def test_blob_to_text_type_swap_reports_mismatch(self):
+        # canonical encoding used json default=str, under which
+        # BLOB b"abc" and TEXT "b'abc'" are the same string: a
+        # concurrent edit that only changed the value's type
+        # passed rollback as hash-identical.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE loose (v)")  # no affinity
+        conn.execute("INSERT INTO loose VALUES (?)", (b"abc",))
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="users", row={"id": 4, "name": "agent"}
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE loose SET v = ?", ("b'abc'",))
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # The human type swap is preserved, the agent row undone.
+        self.assertEqual(self.raw("SELECT v, typeof(v) FROM loose"),
+                         [("b'abc'", "text")])
+        self.assertEqual(
+            self.raw("SELECT id FROM users ORDER BY id"), [(1,), (2,), (3,)]
+        )
+
+    def test_column_named_like_the_rowid_alias_is_hashed(self):
+        # get_table read rows as SELECT rowid AS __txguard_rowid, *;
+        # a real column of that name collided in dict(row) and
+        # vanished from every snapshot and hash.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "CREATE TABLE odd (__txguard_rowid TEXT, "
+            "__txguard_rowid_ TEXT, v TEXT)"
+        )
+        conn.execute("INSERT INTO odd VALUES ('real', 'also real', 'x')")
+        conn.commit()
+        conn.close()
+        self.assertEqual(
+            self.db.get_table("odd"),
+            [{"__txguard_rowid": "real",
+              "__txguard_rowid_": "also real", "v": "x"}],
+        )
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="users", row={"id": 4, "name": "agent"}
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE odd SET __txguard_rowid = 'changed'")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.raw("SELECT __txguard_rowid FROM odd"), [("changed",)]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

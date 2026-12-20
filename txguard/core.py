@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, quote_plus, unquote_plus
 
+from ._canonical import canonical_json
 from .git_journal import GitJournal, GitSnapshot
 from .journal import (hash_file, inode_id, link_id, link_mtime_ns,
                       read_capped, restore_meta, scan_file,
@@ -3818,7 +3819,7 @@ class MockDB:
         self.tables: dict[str, list[dict]] = copy.deepcopy(tables or {})
 
     def canonical(self) -> str:
-        return json.dumps(self.tables, sort_keys=True, default=str)
+        return canonical_json(self.tables)
 
     # DB protocol shared with SQLiteAdapter: Guard and Transaction only
     # ever touch the database through these methods, so swapping the
@@ -4272,7 +4273,7 @@ class Guard:
                 xattr_state(path)[1],
             )
         tables = {
-            name: json.dumps(self.db.get_table(name), sort_keys=True, default=str)
+            name: canonical_json(self.db.get_table(name))
             for name in self.db.table_names()
         }
         return files, tables
@@ -4637,7 +4638,7 @@ def _posix_mode(path: Path) -> Optional[int]:
 
 
 def _row_key(row: Any) -> str:
-    return json.dumps(row, sort_keys=True, default=str)
+    return canonical_json(row)
 
 
 def _multiset_diff(rows: list, subtract: list) -> list:

@@ -341,9 +341,10 @@ the adapter snapshot it.
 from __future__ import annotations
 
 import functools
-import json
 import re
 from typing import Any, Callable, Optional
+
+from ._canonical import canonical_json
 
 __all__ = ["PostgresAdapter", "PostgresDB"]
 
@@ -2101,11 +2102,7 @@ class PostgresAdapter:
                     ],
                 }
             schemas[name] = meta
-        return json.dumps(
-            {"schemas": schemas, "tables": self.tables},
-            sort_keys=True,
-            default=str,
-        )
+        return canonical_json({"schemas": schemas, "tables": self.tables})
 
     # ------------------------------------------------ cascade undo
 

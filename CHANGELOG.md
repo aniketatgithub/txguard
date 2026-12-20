@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.79 - 2026-12-19
+
+Canonical state encoding is type-faithful now. Hashed rows
+were encoded with json default=str, under which a BLOB
+b"abc" and the TEXT value "b'abc'" are the same string (as
+are a Postgres Decimal or date and the strings that spell
+them), so a concurrent edit that only changed a value's
+type passed rollback as hash-identical. The shared encoder
+tags bytes and driver types, and wraps containers so no
+user value can spell a tag. It covers the SQLite, Postgres,
+and in-memory canonical forms, transaction snapshots, and
+row-diff keys. Separately, SQLite row reads aliased the
+rowid as __txguard_rowid, so a real column of that name
+collided and vanished from every snapshot and hash; the
+alias now steps aside for claimed names.
+
+- 422 tests (2 new: BLOB-to-TEXT type swap reports a
+  mismatch with the swap preserved, a column named like
+  the rowid alias is read and hashed), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.78 - 2026-12-19
 
 SQLite canonical state now covers ATTACHed databases.
