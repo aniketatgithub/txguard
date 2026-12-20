@@ -2524,6 +2524,7 @@ _GLOBAL_VALUE_FLAGS = {
     "go": {"-C"},
     "gem": {"--config-file"},
     "terraform": {"-chdir"},
+    "tofu": {"-chdir"},
     "pulumi": {"-C", "--cwd", "-s", "--stack", "--config-file"},
     "rclone": {"--config", "--cache-dir", "--log-file",
                "--log-level", "--log-format", "--bwlimit",
@@ -2908,6 +2909,56 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("git_remote_branch_delete")
     if cmd in _SQL_CLIENTS and _SQL_DROP_RE.search(stage):
         hits.append("sql_drop")
+    # Infrastructure destroy: the whole-stack / whole-namespace /
+    # whole-bucket forms an agent reaches for, not scoped deletes.
+    # A single pod, a single object key, terraform plan (even
+    # -destroy, which only plans), and dry-run forms stay allowed.
+    sub = _subcommand_args(cmd, args)
+    dry_run = any(a == "--dry-run" or a.startswith("--dry-run=")
+                  or a == "--dryrun" for a in args)
+    if cmd == "gsutil" and sub and sub[0] in args:
+        # gsutil's global -n is its dry run; kubectl's -n is a
+        # namespace and must not exempt a delete.
+        dry_run = dry_run or "-n" in args[:args.index(sub[0])]
+    if cmd in ("terraform", "tofu", "pulumi") and (
+            sub[:1] == ["destroy"]
+            or (sub[:1] == ["apply"] and "-destroy" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "kubectl" and sub[:1] == ["delete"] and not dry_run:
+        kinds = {a.split("/", 1)[0] for a in _targets(sub[1:])}
+        if kinds & {"namespace", "namespaces", "ns"} \
+                or "--all" in sub:
+            hits.append("infra_destroy")
+    if cmd == "aws" and not dry_run and (
+            (sub[:2] == ["s3", "rm"] and "--recursive" in sub)
+            or (sub[:2] == ["s3", "rb"] and "--force" in sub)
+            or sub[:2] == ["s3api", "delete-bucket"]
+            or sub[:2] == ["ec2", "terminate-instances"]
+            or sub[:2] in (["rds", "delete-db-instance"],
+                           ["rds", "delete-db-cluster"])):
+        hits.append("infra_destroy")
+    if cmd == "gsutil" and not dry_run and (
+            (sub[:1] == ["rm"]
+             and ("r" in short or "R" in short)
+             and any(a.startswith("gs://") for a in sub))
+            or sub[:1] == ["rb"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:2] == ["group", "delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("docker", "podman") and (
+            sub[:2] == ["volume", "prune"]
+            or (sub[:2] == ["system", "prune"]
+                and "--volumes" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "dropdb" and _targets(args):
+        hits.append("infra_destroy")
+    if cmd == "redis-cli" and any(
+            a.lower() in ("flushall", "flushdb") for a in args):
+        hits.append("infra_destroy")
+    if cmd in ("mongo", "mongosh") and "dropDatabase" in stage:
+        hits.append("infra_destroy")
     # Overwriting a system file without a redirect: cp/mv/install/
     # ln onto it, tee into it, dd of= it, sed -i on it. The last
     # non-flag argument is the destination for the copy family

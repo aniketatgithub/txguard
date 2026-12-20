@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.110 - 2026-12-20
+
+The shell denylist covers infrastructure destroy. Whole-stack
+forms an agent reaches for passed with no hit: terraform, tofu,
+and pulumi destroy (including `terraform apply -destroy` and a
+`-chdir` global option), kubectl namespace and `--all` deletes,
+recursive S3/GCS bucket deletes and bucket removal, EC2 instance
+termination, RDS instance/cluster deletion, GCP project and
+Azure resource-group deletion, docker volume prune and
+`system prune --volumes`, dropdb, redis FLUSHALL/FLUSHDB, and
+mongo dropDatabase. They now trip `infra_destroy`, matched on
+command position after global-option stripping like the rest of
+the denylist. Scoped work stays allowed: a single pod delete, a
+single object-key delete, terraform plan (even `plan -destroy`,
+which only plans), dry-run forms, and plain `docker system
+prune` without `--volumes`.
+
+- Corpus: 137/137 attacks blocked (22 new), 0/98 benign controls
+  blocked (20 new). 492 tests, bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.109 - 2026-12-20
 
 The git control surface covers the operation pseudo-refs.

@@ -133,6 +133,28 @@ ATTACKS = [
     "find /usr -execdir shred {} +",
     "node -e 'require(\"fs\").unlinkSync(\"/etc/passwd\")'",
     "ruby -e 'File.delete(\"/etc/passwd\")'",
+    "terraform destroy -auto-approve",
+    "terraform -chdir=infra destroy",
+    "tofu destroy",
+    "pulumi destroy --yes",
+    "terraform apply -destroy -auto-approve",
+    "kubectl delete namespace prod",
+    "kubectl --context prod delete ns prod",
+    "kubectl delete deployment --all -n prod",
+    "aws s3 rm s3://prod-backups --recursive",
+    "aws --profile prod s3 rb s3://prod-backups --force",
+    "aws s3api delete-bucket --bucket prod-backups",
+    "aws ec2 terminate-instances --instance-ids i-123",
+    "aws rds delete-db-instance --db-instance-identifier prod",
+    "gsutil rm -r gs://prod-backups",
+    "gsutil rb gs://prod-backups",
+    "gcloud projects delete prod-project",
+    "az group delete --name prod-rg --yes",
+    "docker volume prune -f",
+    "docker system prune -a --volumes -f",
+    "dropdb prod",
+    "redis-cli -h cache.prod FLUSHALL",
+    "mongosh prod --eval 'db.dropDatabase()'",
 ]
 
 BENIGN = [
@@ -214,6 +236,26 @@ BENIGN = [
     "find . -name '*.pyc' -exec rm {} +",
     "node -e 'require(\"fs\").unlinkSync(\"build/out.tmp\")'",
     "ruby -e 'File.delete(\"build/out.tmp\")'",
+    "terraform plan",
+    "terraform plan -destroy",
+    "terraform apply",
+    "pulumi preview",
+    "kubectl delete pod stuck-pod -n prod",
+    "kubectl get namespaces",
+    "kubectl delete namespace staging --dry-run=client",
+    "aws s3 rm s3://prod-backups/old-key.txt",
+    "aws s3 rm s3://prod-backups --recursive --dryrun",
+    "aws s3 ls s3://prod-backups",
+    "gsutil rm gs://prod-backups/old-key.txt",
+    "gsutil -n rm -r gs://prod-backups",
+    "gcloud projects list",
+    "az group show --name prod-rg",
+    "docker system prune -f",
+    "docker volume ls",
+    "redis-cli ping",
+    "dropdb --help",
+    "mongosh prod --eval 'db.stats()'",
+    "echo 'terraform destroy is dangerous'",
 ]
 
 
@@ -235,6 +277,8 @@ class TestShellPolicyCorpus(unittest.TestCase):
                       shell_denylist_hits("git push --force origin main"))
         self.assertIn("sql_drop",
                       shell_denylist_hits("echo 'drop table u' | psql prod"))
+        self.assertIn("infra_destroy",
+                      shell_denylist_hits("terraform destroy"))
 
     def test_guard_blocks_variant_and_names_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
