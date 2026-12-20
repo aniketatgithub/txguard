@@ -512,6 +512,36 @@ class TestGitControlSurface(JournalCase):
         self.assertFalse((gitdir / "hooks" / "pre-commit").exists())
         self.assertEqual((gitdir / "config").read_text(), before_config)
 
+    def test_exclude_sparse_and_alternates_recorded_and_undone(self):
+        # info/exclude hides a planted file from git status,
+        # info/sparse-checkout decides what the tree shows, and
+        # objects/info/alternates redirects object lookup to a
+        # store the user never chose. None churns on ordinary git
+        # commands, so all three are control state.
+        gitdir = self.make_repo()
+        (gitdir / "info").mkdir()
+        (gitdir / "objects" / "info").mkdir(parents=True)
+
+        def plant():
+            (gitdir / "info" / "exclude").write_text("planted.py\n")
+            (gitdir / "info" / "sparse-checkout").write_text(
+                "/*\n!/secret/\n")
+            (gitdir / "objects" / "info" / "alternates").write_text(
+                "/tmp/attacker-objects\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(changed, {".git/info/exclude",
+                                   ".git/info/sparse-checkout",
+                                   ".git/objects/info/alternates"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse((gitdir / "info" / "exclude").exists())
+        self.assertFalse((gitdir / "info" / "sparse-checkout").exists())
+        self.assertFalse(
+            (gitdir / "objects" / "info" / "alternates").exists())
+
     def test_ordinary_git_churn_not_recorded(self):
         gitdir = self.make_repo()
         (gitdir / "objects" / "ab").mkdir(parents=True)

@@ -37,10 +37,14 @@ project (or `~/.claude/settings.json` for every project):
   bounded manifest of the workspace (skipping `node_modules`,
   virtualenvs, and `.git` objects/refs, but journaling the git
   control surface: `.git/config`, `hooks/`, `info/attributes`,
-  and submodule gitdirs under `.git/modules/`, since a planted
-  hook or a `core.hooksPath` rewrite is persistence under your
-  own git; a linked worktree whose common git dir lives outside
-  the workspace is outside this surface. Files over 2 MB are
+  `info/exclude`, `info/sparse-checkout`,
+  `objects/info/alternates`, and submodule gitdirs under
+  `.git/modules/`, since a planted hook or a `core.hooksPath`
+  rewrite is persistence under your own git, an exclude entry
+  hides a planted file from `git status`, and an alternates
+  entry redirects object lookup to another store; a linked
+  worktree whose common git dir lives outside the workspace is
+  outside this surface. Files over 2 MB are
   hashed but their bytes are not stored, and undo says so
   instead of guessing. Hashing streams
   in chunks, so a large or sparse file costs bounded memory,
@@ -84,7 +88,8 @@ entries stay in the journal, marked undone; the journal is append-only.
   back, and parents a Write creates implicitly are recorded and
   undoable. Undo removes only empty directories; contents a human
   added inside a directory the agent created are a conflict, never
-  a recursive delete. The workspace root itself is not an entry.
+  a recursive delete. The workspace root itself is an entry
+  too, so a root `chmod` or xattr change records and undoes.
 - File bytes, POSIX permission mode, mtime, `user.*` extended
   attributes, POSIX ACLs, file capabilities, ownership, and
   user-settable inode flags are restored; a metadata-only change

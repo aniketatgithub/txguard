@@ -896,10 +896,14 @@ class Journal:
         a core.hooksPath / credential-helper / fsmonitor line in
         config runs later under the user's own git. Those paths
         (plus info/attributes, which names filter drivers config
-        defines, and the same surface of submodule gitdirs under
+        defines; info/exclude, which can hide a planted file from
+        git status; info/sparse-checkout, which decides what the
+        working tree shows; objects/info/alternates and
+        http-alternates, which redirect object lookup to another
+        store; and the same surface of submodule gitdirs under
         modules/) are journaled like any workspace file. A symlinked
-        hooks/info/modules directory is recorded as a link only:
-        following it would journal bytes outside the workspace.
+        hooks/info/objects/modules directory is recorded as a link
+        only: following it would journal bytes outside the workspace.
         """
         paths: list[Path] = []
 
@@ -925,6 +929,16 @@ class Journal:
             add(info)
             if not info.is_symlink():
                 add(info / "attributes")
+                add(info / "exclude")
+                add(info / "sparse-checkout")
+            objects = root / "objects"
+            add(objects)
+            if not objects.is_symlink():
+                objects_info = objects / "info"
+                add(objects_info)
+                if not objects_info.is_symlink():
+                    add(objects_info / "alternates")
+                    add(objects_info / "http-alternates")
 
         control(gitdir)
         modules = gitdir / "modules"

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.105 - 2026-12-20
+
+The git control surface covers the quiet files too.
+`info/exclude` can hide a planted file from `git status`,
+`info/sparse-checkout` decides what the working tree shows, and
+`objects/info/alternates` (plus `http-alternates`) redirects
+object lookup to a store the user never chose. None of them
+churns on ordinary git commands, but none was journaled: all
+three could be planted inside a shell tool or a Guard
+transaction and pass as no change, hash-identical. They now
+join config, hooks, and attributes in the shared control
+surface, for the root repo and submodule gitdirs alike, on
+both the hook recorder and Guard `state_hash` / concurrent
+manifest. A symlinked `objects/` or `objects/info/` is
+recorded as a link only, never followed outside the workspace.
+Objects, refs, and the index stay out, as before.
+
+- 484 tests (2 new: exclude, sparse-checkout, and alternates
+  recorded by the hook journal and undone; a concurrent
+  alternates plant during a Guard transaction preserved and
+  reported as a conflict).
+
 ## 0.21.104 - 2026-12-20
 
 Guard sees the `.git` control surface. The hook journal already

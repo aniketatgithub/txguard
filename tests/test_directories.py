@@ -303,6 +303,22 @@ class GuardDirectoryTests(unittest.TestCase):
                             for c in report.conflicts))
         self.assertTrue(hook.is_file())
 
+    def test_concurrent_alternates_preserved_and_reported(self):
+        # An alternates file planted mid-transaction redirects
+        # object lookup; rollback must name it, not hash-match.
+        gitdir = self._fake_gitdir()
+        (gitdir / "objects" / "info").mkdir()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (gitdir / "objects" / "info" / "alternates").write_text(
+                "/tmp/attacker-objects\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(".git/objects/info/alternates" in c
+                            for c in report.conflicts))
+        self.assertTrue(
+            (gitdir / "objects" / "info" / "alternates").is_file())
+
     def test_git_pointer_file_changes_state_hash(self):
         pointer = self.root / ".git"
         pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")
