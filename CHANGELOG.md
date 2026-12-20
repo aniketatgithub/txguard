@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.121 - 2026-12-20
+
+The denylist covers whole data, analytics, and ML platform
+destruction: the search domain, catalog database, cluster,
+endpoint, or workspace itself, including the managed database
+engines the earlier data-store pass did not name. AWS
+OpenSearch and Elasticsearch domain, EMR cluster termination,
+Glue database, Athena work group with the recursive option,
+Firehose delivery stream, SageMaker endpoint and domain,
+MWAA environment, Neptune and DocumentDB cluster, Timestream
+database, QLDB ledger, MemoryDB and DAX cluster, Keyspaces
+keyspace, and QuickSight account subscription deletion,
+gcloud Dataproc cluster, Composer environment, and Vertex AI
+endpoint and model deletion, and Azure Search service,
+Databricks and Synapse workspace, and Data Factory deletion
+all passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option stripping.
+Read and scoped forms stay allowed: describe, list, get, and
+show, one Glue table, an Athena work group deleted without
+the recursive option, and a SageMaker endpoint config.
+
+- Corpus: 371/371 attacks blocked (25 new), 0/333 benign
+  controls blocked (25 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.120 - 2026-12-20
 
 The denylist covers whole deployed-app, stack, and registry

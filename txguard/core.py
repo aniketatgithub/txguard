@@ -3452,6 +3452,48 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["functions", "delete"]:
         hits.append("infra_destroy")
+    # Whole data / analytics / ML platform destruction: the
+    # search domain, catalog database, cluster, endpoint, or
+    # workspace itself, including the managed database engines
+    # the earlier data-store pass did not name. Read forms and
+    # scoped deletes stay allowed: describe/list/show, one Glue
+    # table, an Athena work group deleted without the recursive
+    # option (which refuses while queries remain), and a
+    # SageMaker endpoint config.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["opensearch", "delete-domain"],
+            ["es", "delete-elasticsearch-domain"],
+            ["emr", "terminate-clusters"],
+            ["glue", "delete-database"],
+            ["firehose", "delete-delivery-stream"],
+            ["sagemaker", "delete-endpoint"],
+            ["sagemaker", "delete-domain"],
+            ["mwaa", "delete-environment"],
+            ["neptune", "delete-db-cluster"],
+            ["docdb", "delete-db-cluster"],
+            ["timestream-write", "delete-database"],
+            ["qldb", "delete-ledger"],
+            ["memorydb", "delete-cluster"],
+            ["dax", "delete-cluster"],
+            ["keyspaces", "delete-keyspace"],
+            ["quicksight", "delete-account-subscription"]):
+        hits.append("infra_destroy")
+    if cmd == "aws" and not dry_run \
+            and sub[:2] == ["athena", "delete-work-group"] \
+            and "--recursive-delete-option" in sub:
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["dataproc", "clusters", "delete"],
+            ["composer", "environments", "delete"],
+            ["ai", "endpoints", "delete"],
+            ["ai", "models", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (
+            sub[:2] == ["datafactory", "delete"]
+            or sub[:3] in (["search", "service", "delete"],
+                           ["databricks", "workspace", "delete"],
+                           ["synapse", "workspace", "delete"])):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

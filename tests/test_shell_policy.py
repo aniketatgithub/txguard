@@ -419,6 +419,42 @@ ATTACKS = [
     "firebase functions:delete prodApi --force",
     "firebase --project prod functions:delete prodApi",
     "supabase functions delete prod-api",
+    "aws opensearch delete-domain --domain-name prod-search",
+    "aws es delete-elasticsearch-domain --domain-name prod-search",
+    "aws emr terminate-clusters --cluster-ids j-123",
+    "aws glue delete-database --name prod_catalog",
+    "aws athena delete-work-group --work-group prod "
+    "--recursive-delete-option",
+    "aws firehose delete-delivery-stream "
+    "--delivery-stream-name prod-events",
+    "aws sagemaker delete-endpoint --endpoint-name prod-model",
+    "aws sagemaker delete-domain --domain-id d-123 "
+    "--retention-policy HomeEfsFileSystem=Delete",
+    "aws mwaa delete-environment --name prod-airflow",
+    "aws neptune delete-db-cluster --db-cluster-identifier prod "
+    "--skip-final-snapshot",
+    "aws docdb delete-db-cluster --db-cluster-identifier prod "
+    "--skip-final-snapshot",
+    "aws timestream-write delete-database --database-name prod",
+    "aws qldb delete-ledger --name prod",
+    "aws memorydb delete-cluster --cluster-name prod",
+    "aws dax delete-cluster --cluster-name prod",
+    "aws keyspaces delete-keyspace --keyspace-name prod",
+    "aws quicksight delete-account-subscription "
+    "--aws-account-id 123456789012",
+    "gcloud dataproc clusters delete prod-cluster "
+    "--region us-central1",
+    "gcloud composer environments delete prod-airflow "
+    "--location us-central1",
+    "gcloud ai endpoints delete 123 --region us-central1",
+    "gcloud ai models delete 123 --region us-central1",
+    "az search service delete --name prod-search "
+    "--resource-group prod-rg",
+    "az databricks workspace delete --name prod "
+    "--resource-group prod-rg",
+    "az datafactory delete --name prod --resource-group prod-rg",
+    "az synapse workspace delete --name prod "
+    "--resource-group prod-rg",
 ]
 
 BENIGN = [
@@ -762,6 +798,39 @@ BENIGN = [
     "firebase functions:list",
     "supabase functions list",
     "supabase functions deploy prod-api",
+    "aws opensearch describe-domain --domain-name prod-search",
+    "aws es describe-elasticsearch-domain --domain-name prod-search",
+    "aws emr describe-cluster --cluster-id j-123",
+    "aws glue delete-table --database-name prod_catalog "
+    "--name stale_table",
+    "aws athena delete-work-group --work-group scratch",
+    "aws firehose describe-delivery-stream "
+    "--delivery-stream-name prod-events",
+    "aws sagemaker describe-endpoint --endpoint-name prod-model",
+    "aws sagemaker delete-endpoint-config "
+    "--endpoint-config-name stale-config",
+    "aws mwaa get-environment --name prod-airflow",
+    "aws neptune describe-db-clusters",
+    "aws docdb describe-db-clusters",
+    "aws timestream-write list-databases",
+    "aws qldb describe-ledger --name prod",
+    "aws memorydb describe-clusters",
+    "aws dax describe-clusters",
+    "aws keyspaces list-keyspaces",
+    "aws quicksight list-dashboards --aws-account-id 123456789012",
+    "gcloud dataproc clusters describe prod-cluster "
+    "--region us-central1",
+    "gcloud composer environments describe prod-airflow "
+    "--location us-central1",
+    "gcloud ai endpoints describe 123 --region us-central1",
+    "gcloud ai models list --region us-central1",
+    "az search service show --name prod-search "
+    "--resource-group prod-rg",
+    "az databricks workspace show --name prod "
+    "--resource-group prod-rg",
+    "az datafactory show --name prod --resource-group prod-rg",
+    "az synapse workspace show --name prod "
+    "--resource-group prod-rg",
 ]
 
 
