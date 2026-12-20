@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.100 - 2026-12-20
+
+Postgres large-object state joins the canonical hash. A
+large object holds data in no schema at all, so creating
+one, rewriting its bytes with lo_put, commenting on it,
+granting SELECT on it, or unlinking it touched no table
+and left canonical() unchanged: a rollback could report
+hash-identical with the payload tampered or gone. Oid,
+owner, comment, grants, and a content digest and length
+are now captured via _database_objects(). Identity is the
+oid other rows reference, so a same-bytes replacement
+under a fresh oid is a mismatch. The digest is taken only
+when the connecting role may read the object (superuser,
+owner membership, or a SELECT grant) and is NULL
+otherwise, since direct pg_largeobject reads are
+superuser-only and lo_get enforces the object's own ACL;
+an unreadable object's owner, comment, and grants still
+hash. Reported as a hash mismatch, never reversed: the
+adapter does not own large objects.
+
+- 468 tests (2 new: shim large-object rollback mismatch
+  with grant collapse, masked digest, and fresh-oid
+  replacement; live Postgres large object create, lo_put
+  tamper, comment, grant, and unlink hashed, returning to
+  the starting hash).
+
 ## 0.21.99 - 2026-12-20
 
 Postgres operator, text search, and conversion state joins

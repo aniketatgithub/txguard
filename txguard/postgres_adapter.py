@@ -3079,7 +3079,8 @@ class PostgresAdapter:
         """Database-level objects: extensions, event triggers,
         foreign data wrappers, foreign servers, user mappings,
         publications, subscriptions, casts, transforms,
-        procedural languages, and access methods.
+        procedural languages, access methods, and large
+        objects.
 
         Extension-member objects are excluded from
         _schema_objects, so until the extension itself was
@@ -3107,6 +3108,24 @@ class PostgresAdapter:
         byte-identical. Extension-member casts, transforms,
         languages, and access methods are excluded, as in the
         schema: they arrive and leave with their extension.
+        Large objects hold data, not just definitions, and
+        live in no schema at all: creating one, rewriting its
+        bytes with lo_put, commenting on it, granting SELECT
+        on it, or unlinking it touched no table and left
+        canonical() byte-identical, so a rollback could
+        report hash-identical with the payload tampered or
+        gone. Identity is the oid other rows reference, so a
+        same-bytes replacement under a fresh oid is a
+        mismatch, as it should be. Content joins as a digest
+        and length, never the bytes; direct pg_largeobject
+        reads are superuser-only and lo_get enforces the
+        object's own ACL, so the digest is taken only when
+        the connecting role may read the object (superuser,
+        owner membership, or a SELECT grant) and is NULL
+        otherwise, the same masking the server applies to
+        password options: an unreadable object's owner,
+        comment, and grants still hash, and its content
+        change becomes visible to a reader who can read it.
         Name, version, relocatability, target schema, owner,
         comment, and config tables are captured for extensions;
         event, function identity, enabled state, tags, owner,
@@ -3115,10 +3134,11 @@ class PostgresAdapter:
         and owner for servers; the mapped role for user mappings;
         the all-tables/all-sequences flags and publish set for
         publications; enabled state, publication list, slot, and
-        replication options for subscriptions; grants on
-        wrappers, servers, and languages collapse to the
-        effective privilege
-        per grantee. Option lists and subscription connection
+        replication options for subscriptions; oid, owner,
+        comment, and content digest/length for large objects;
+        grants on wrappers, servers, languages, and large
+        objects collapse to the effective privilege per
+        grantee. Option lists and subscription connection
         strings can carry passwords, so only a digest of each
         joins the hash, never the text (and the server itself
         masks password options from roles that may not see them,
@@ -3324,6 +3344,27 @@ class PostgresAdapter:
             "AND dep.objid = am.oid AND dep.deptype = 'e') "
             "ORDER BY 1",
         )
+        readable = (
+            "((SELECT rolsuper FROM pg_roles "
+            "WHERE rolname = current_user) "
+            "OR pg_has_role(current_user, m.lomowner, 'member') "
+            "OR EXISTS (SELECT 1 FROM aclexplode(m.lomacl) ae "
+            "WHERE ae.privilege_type = 'SELECT' "
+            "AND (ae.grantee = 0 "
+            "OR pg_has_role(current_user, ae.grantee, "
+            "'member'))))"
+        )
+        large_object_rows = self._fetchall(
+            "SELECT m.oid, o.rolname, "
+            "obj_description(m.oid, 'pg_largeobject'), "
+            f"CASE WHEN {readable} "
+            "THEN md5(lo_get(m.oid)) END, "
+            f"CASE WHEN {readable} "
+            "THEN octet_length(lo_get(m.oid)) END "
+            "FROM pg_largeobject_metadata m "
+            "JOIN pg_roles o ON o.oid = m.lomowner "
+            "ORDER BY 1",
+        )
         grant_rows = self._fetchall(
             "SELECT 'foreign_data_wrapper', f.fdwname, "
             "g.rolname, ae.privilege_type, ae.is_grantable "
@@ -3345,6 +3386,12 @@ class PostgresAdapter:
             "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
             "WHERE dep.classid = 'pg_language'::regclass "
             "AND dep.objid = l.oid AND dep.deptype = 'e') "
+            "UNION ALL "
+            "SELECT 'large_object', m.oid::text, "
+            "g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_largeobject_metadata m "
+            "CROSS JOIN LATERAL aclexplode(m.lomacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
             "ORDER BY 1, 2, 3 NULLS FIRST, 4",
         )
         collapsed: dict[tuple, bool] = {}
@@ -3427,6 +3474,9 @@ class PostgresAdapter:
             "languages": [list(row) for row in language_rows],
             "access_methods": [
                 list(row) for row in access_method_rows
+            ],
+            "large_objects": [
+                list(row) for row in large_object_rows
             ],
             "grants": [
                 [*key, grantable]

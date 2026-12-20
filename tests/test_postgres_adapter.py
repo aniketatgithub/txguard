@@ -2557,6 +2557,10 @@ class _ShimCursor:
             self._rows = [("190000",)]
         elif "fdwacl" in sql:
             self._rows = list(self._conn._database_objects["grants"])
+        elif "pg_largeobject_metadata" in sql:
+            self._rows = list(
+                self._conn._database_objects["large_objects"]
+            )
         elif "f.fdwhandler" in sql:
             self._rows = list(
                 self._conn._database_objects[
@@ -3169,6 +3173,7 @@ class _ShimConnection:
             "transforms": [],
             "languages": [],
             "access_methods": [],
+            "large_objects": [],
             "grants": [],
         }
         self._database_state = {
@@ -4252,6 +4257,65 @@ class PostgresAdapterShimTests(unittest.TestCase):
         cast[5] = "e"
         objects["casts"][0] = tuple(cast)
         self.assertNotEqual(self.db.canonical(), recast)
+        self.assertNotEqual(self.db.canonical(), installed)
+
+    def test_large_object_state_is_hashed(self):
+        # Large objects hold data in no schema at all:
+        # creating one, rewriting its bytes, commenting on it,
+        # granting SELECT on it, or unlinking it touched no
+        # table and left canonical() byte-identical, so a
+        # rollback could report hash-identical with the
+        # payload tampered or gone.
+        objects = self.conn._database_objects
+        objects["large_objects"] = [
+            (16384, "postgres", None, "5ebe2294", 6),
+        ]
+        # Two grantors for one large-object privilege
+        # collapse to the effective grant, as language
+        # grants do.
+        objects["grants"] = [
+            ("large_object", "16384", "lo_reader", "SELECT", False),
+            ("large_object", "16384", "lo_reader", "SELECT", True),
+        ]
+        state = self.db._database_objects()
+        self.assertEqual(
+            state["large_objects"],
+            [[16384, "postgres", None, "5ebe2294", 6]],
+        )
+        self.assertEqual(
+            state["grants"],
+            [["large_object", "16384", "lo_reader", "SELECT", True]],
+        )
+        installed = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human rewrites the payload mid-transaction.
+        objects["large_objects"] = [
+            (16384, "postgres", None, "9f86d081", 6),
+        ]
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's payload stands,
+        # reported rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(objects["large_objects"][0][3], "9f86d081")
+        # An unreadable object (digest masked to NULL) and a
+        # same-bytes replacement under a fresh oid are
+        # different hashes again.
+        masked = self.db.canonical()
+        objects["large_objects"] = [
+            (16384, "postgres", None, None, None),
+        ]
+        self.assertNotEqual(self.db.canonical(), masked)
+        replaced = self.db.canonical()
+        objects["large_objects"] = [
+            (16385, "postgres", None, None, None),
+        ]
+        self.assertNotEqual(self.db.canonical(), replaced)
         self.assertNotEqual(self.db.canonical(), installed)
 
     def _seed_serial(self, last_value=3):
@@ -7769,6 +7833,71 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.execute("DROP FUNCTION IF EXISTS cmp1(int, int)")
                 cur.execute("DROP FUNCTION IF EXISTS h1(int)")
                 cur.execute("DROP ROLE IF EXISTS lang_reader")
+            self.raw.commit()
+
+    def test_large_object_state_is_hashed(self):
+        # Live mirror of the shim test: a large object lives
+        # in no schema, so creating one, rewriting its bytes
+        # with lo_put, commenting on it, granting SELECT on
+        # it, or unlinking it was invisible to canonical().
+        before = self.db.canonical()
+        oid = None
+        try:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "SELECT lo_from_bytea(0, 'secret'::bytea)"
+                )
+                oid = cur.fetchone()[0]
+                cur.execute("CREATE ROLE lo_reader NOLOGIN")
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            objects = self.db._database_objects()
+            mine = [
+                row
+                for row in objects["large_objects"]
+                if row[0] == oid
+            ]
+            self.assertEqual(len(mine), 1)
+            self.assertEqual(mine[0][4], 6)
+            self.assertIsNotNone(mine[0][3])
+            installed = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "SELECT lo_put(%s, 0, 'tamper'::bytea)",
+                    (oid,),
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), installed)
+            tampered = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    f"COMMENT ON LARGE OBJECT {oid} IS 'probe'"
+                )
+                cur.execute(
+                    f"GRANT SELECT ON LARGE OBJECT {oid} "
+                    "TO lo_reader"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), tampered)
+            self.assertIn(
+                ["large_object", str(oid), "lo_reader", "SELECT", False],
+                self.db._database_objects()["grants"],
+            )
+            granted = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("SELECT lo_unlink(%s)", (oid,))
+            self.raw.commit()
+            oid = None
+            self.assertNotEqual(self.db.canonical(), granted)
+            # The reader role itself is cluster state, not
+            # this database's, so the hash returns to the
+            # start.
+            self.assertEqual(self.db.canonical(), before)
+        finally:
+            with self.raw.cursor() as cur:
+                if oid is not None:
+                    cur.execute("SELECT lo_unlink(%s)", (oid,))
+                cur.execute("DROP ROLE IF EXISTS lo_reader")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
