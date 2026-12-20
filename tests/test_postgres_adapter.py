@@ -362,10 +362,16 @@ def _clone_constraints(conn, parent_table, only_child=None):
     The merge keeps conislocal on an inheritance child, so the
     constraint is both local and inherited; on a partition the
     merged constraint is never local. Foreign keys merge only
-    when the partition's same-named FK is validated and
-    identically defined; a NOT VALID or differently defined
-    local FK stays unlinked and the clone takes an
-    auto-generated <child>_<column>_fkey name instead."""
+    when the partition's FK is validated and identically
+    defined, whatever its name (a constraint that predated
+    the attach keeps its custom name as the clone); a NOT
+    VALID or differently defined same-named local FK stays
+    unlinked and the clone takes an auto-generated
+    <child>_<column>_fkey name instead. Unique constraints
+    merge the same way on an identical definition under any
+    name; otherwise the clone takes the auto-generated
+    <child>_<columns>_key name, numbered when a local unique
+    or exclusion constraint already occupies it."""
     for child, state in list(conn._inheritance.items()):
         links = [
             p for p in state["parents"] if p["name"] == parent_table
@@ -381,7 +387,61 @@ def _clone_constraints(conn, parent_table, only_child=None):
                 (e for e in entries if e["name"] == entry["name"]),
                 None,
             )
-            if (
+            identical = next(
+                (
+                    e
+                    for e in entries
+                    if e["definition"] == entry["definition"]
+                    and e["contype"] == entry["contype"]
+                    and (
+                        entry["contype"] == "u"
+                        or (
+                            entry["contype"] == "f"
+                            and e["validated"]
+                        )
+                    )
+                ),
+                None,
+            )
+            if is_partition and identical is not None:
+                # Identical unique / validated FK already on
+                # the partition merges into the clone under
+                # its own name (see docstring).
+                identical["parent"] = entry["name"]
+                identical["local"] = False
+                identical["inhcount"] = 1
+                identical["inherited_from"] = {parent_table}
+            elif (
+                entry["contype"] == "u"
+                and is_partition
+            ):
+                columns = re.search(
+                    r"UNIQUE \(([^)]*)\)", entry["definition"]
+                )
+                cols = (
+                    "_".join(
+                        c.strip().strip('"')
+                        for c in columns.group(1).split(",")
+                    )
+                    if columns
+                    else "key"
+                )
+                base = f"{child}_{cols}_key"
+                name, suffix = base, 1
+                while any(e["name"] == name for e in entries):
+                    name = f"{base}{suffix}"
+                    suffix += 1
+                entries.append(
+                    {
+                        **entry,
+                        "name": name,
+                        "parent": entry["name"],
+                        "local": False,
+                        "inhcount": 1,
+                        "inherited_from": {parent_table},
+                    }
+                )
+            elif (
                 entry["contype"] == "f"
                 and is_partition
                 and existing is not None
@@ -4293,6 +4353,154 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertTrue(report.hash_match, report.conflicts)
         self._assert_partition_local_fk()
 
+    def _seed_partition_constraint_names(
+        self, local_statement, parent_statement
+    ):
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE events (id BIGINT, k BIGINT, "
+            "email TEXT, ref_id BIGINT) PARTITION BY RANGE (k)"
+        )
+        cur.execute(
+            "CREATE TABLE events_a (id BIGINT, k BIGINT, "
+            "email TEXT, ref_id BIGINT)"
+        )
+        cur.execute(
+            "ALTER TABLE events ATTACH PARTITION events_a "
+            "FOR VALUES FROM (0) TO (10)"
+        )
+        cur.execute(
+            "INSERT INTO events VALUES (1, 1, 'a@x', 1)"
+        )
+        cur.execute(local_statement)
+        cur.execute(parent_statement)
+        self.conn.commit()
+        return {
+            e["name"]: (e["parent"], e["contype"])
+            for e in self.conn._constraints["events_a"]
+        }
+
+    def _assert_partition_constraint_names(
+        self, local_statement, parent_statement, drop
+    ):
+        expected = self._seed_partition_constraint_names(
+            local_statement, parent_statement
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table=drop)
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            {
+                e["name"]: (e["parent"], e["contype"])
+                for e in self.conn._constraints["events_a"]
+            },
+            expected,
+        )
+        return expected
+
+    def test_drop_partition_restores_local_unique_auto_name(self):
+        # A partition's own unique constraint named like the
+        # auto-generated name the parent unique clone would
+        # take pushes the clone to a suffixed name. Attaching
+        # first created the clone under the plain name and the
+        # local unique's ADD collided and was swallowed, so it
+        # came back gone. It now replays before the reattach.
+        expected = self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT "
+            "events_a_id_k_key UNIQUE (email)",
+            "ALTER TABLE events ADD CONSTRAINT events_uq "
+            "UNIQUE (id, k)",
+            "events_a",
+        )
+        self.assertEqual(
+            expected,
+            {
+                "events_a_id_k_key": (None, "u"),
+                "events_a_id_k_key1": ("events_uq", "u"),
+            },
+        )
+
+    def test_drop_parent_restores_local_unique_auto_name(self):
+        # Same hole through the partitioned parent: its unique
+        # replay created the clone under the plain name before
+        # the partition's dependents ran.
+        self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT "
+            "events_a_id_k_key UNIQUE (email)",
+            "ALTER TABLE events ADD CONSTRAINT events_uq "
+            "UNIQUE (id, k)",
+            "events",
+        )
+
+    def test_drop_partition_restores_local_exclusion_auto_name(self):
+        # Exclusion constraints are not supported on
+        # partitioned tables, but a partition's own one can
+        # still occupy the name a parent unique clone would
+        # take, with the same collision on drop-undo.
+        expected = self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT "
+            "events_a_id_k_key EXCLUDE USING gist "
+            "(int8range(id, id + 1) WITH &&)",
+            "ALTER TABLE events ADD CONSTRAINT events_uq "
+            "UNIQUE (id, k)",
+            "events_a",
+        )
+        self.assertEqual(
+            expected,
+            {
+                "events_a_id_k_key": (None, "x"),
+                "events_a_id_k_key1": ("events_uq", "u"),
+            },
+        )
+
+    def test_drop_partition_restores_clone_unique_custom_name(self):
+        # A unique constraint that predated the attach merges
+        # into the parent's clone under its own custom name.
+        # Attaching first recreated the clone under the
+        # auto-generated name, so rollback reported a mismatch
+        # it could have restored exactly. The clone now
+        # replays before the reattach and merges back.
+        expected = self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT myuq "
+            "UNIQUE (id, k)",
+            "ALTER TABLE events ADD CONSTRAINT events_uq "
+            "UNIQUE (id, k)",
+            "events_a",
+        )
+        self.assertEqual(expected, {"myuq": ("events_uq", "u")})
+
+    def test_drop_parent_restores_clone_unique_custom_name(self):
+        self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT myuq "
+            "UNIQUE (id, k)",
+            "ALTER TABLE events ADD CONSTRAINT events_uq "
+            "UNIQUE (id, k)",
+            "events",
+        )
+
+    def test_drop_partition_restores_clone_fk_custom_name(self):
+        # Same custom-name merge for a validated foreign key:
+        # attaching first recreated the clone under the
+        # parent constraint's name.
+        expected = self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT myfk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id)",
+            "ALTER TABLE events ADD CONSTRAINT events_fk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id)",
+            "events_a",
+        )
+        self.assertEqual(expected, {"myfk": ("events_fk", "f")})
+
+    def test_drop_parent_restores_clone_fk_custom_name(self):
+        self._assert_partition_constraint_names(
+            "ALTER TABLE events_a ADD CONSTRAINT myfk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id)",
+            "ALTER TABLE events ADD CONSTRAINT events_fk "
+            "FOREIGN KEY (ref_id) REFERENCES users(id)",
+            "events",
+        )
+
     def test_dsn_without_driver_is_a_clear_error(self):
         try:
             import psycopg  # noqa: F401
@@ -5588,6 +5796,101 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 ],
             )
         self.raw.commit()
+
+    def test_drop_rollback_restores_partition_constraint_names(self):
+        # Constraint naming on a partition is replay-order
+        # dependent: a local unique / exclusion constraint
+        # named like the auto-generated name a parent unique
+        # clone would take pushes the clone to a suffixed
+        # name, and a unique / validated FK that predated the
+        # attach merges into the clone under its custom name.
+        # Attaching first lost the local constraint to a name
+        # collision and recreated custom-named clones under
+        # auto-generated or parent names. Both now replay
+        # before the reattach.
+        scenarios = [
+            (
+                "ALTER TABLE events_a ADD CONSTRAINT "
+                "events_a_id_k_key UNIQUE (email)",
+                "ALTER TABLE events ADD CONSTRAINT events_uq "
+                "UNIQUE (id, k)",
+                [
+                    ("events_a_id_k_key", "u", False),
+                    ("events_a_id_k_key1", "u", True),
+                ],
+            ),
+            (
+                "ALTER TABLE events_a ADD CONSTRAINT "
+                "events_a_id_k_key EXCLUDE USING gist "
+                "(int8range(id, id + 1) WITH &&)",
+                "ALTER TABLE events ADD CONSTRAINT events_uq "
+                "UNIQUE (id, k)",
+                [
+                    ("events_a_id_k_key", "x", False),
+                    ("events_a_id_k_key1", "u", True),
+                ],
+            ),
+            (
+                "ALTER TABLE events_a ADD CONSTRAINT myuq "
+                "UNIQUE (id, k)",
+                "ALTER TABLE events ADD CONSTRAINT events_uq "
+                "UNIQUE (id, k)",
+                [("myuq", "u", True)],
+            ),
+            (
+                "ALTER TABLE events_a ADD CONSTRAINT myfk "
+                "FOREIGN KEY (ref_id) REFERENCES users(id)",
+                "ALTER TABLE events ADD CONSTRAINT events_fk "
+                "FOREIGN KEY (ref_id) REFERENCES users(id)",
+                [("myfk", "f", True)],
+            ),
+        ]
+        for local_statement, parent_statement, expected in scenarios:
+            for drop in ("events_a", "events"):
+                with self.subTest(
+                    local=local_statement, drop=drop
+                ):
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "DROP TABLE IF EXISTS events CASCADE"
+                        )
+                        cur.execute(
+                            "CREATE TABLE events (id BIGINT, "
+                            "k BIGINT, email TEXT, "
+                            "ref_id BIGINT) "
+                            "PARTITION BY RANGE (k)"
+                        )
+                        cur.execute(
+                            "CREATE TABLE events_a PARTITION OF "
+                            "events FOR VALUES FROM (0) TO (10)"
+                        )
+                        cur.execute(
+                            "INSERT INTO events VALUES "
+                            "(1, 1, 'a@x', 1)"
+                        )
+                        cur.execute(local_statement)
+                        cur.execute(parent_statement)
+                    self.raw.commit()
+                    with self.guard.transaction() as tx:
+                        tx.call("db_drop_table", table=drop)
+                    report = tx.rollback()
+                    self.assertTrue(
+                        report.hash_match, report.conflicts
+                    )
+                    with self.raw.cursor() as cur:
+                        cur.execute(
+                            "SELECT c.conname, c.contype, "
+                            "c.conparentid <> 0 "
+                            "FROM pg_constraint c "
+                            "JOIN pg_class t "
+                            "ON t.oid = c.conrelid "
+                            "WHERE t.relname = 'events_a' "
+                            "ORDER BY c.conname"
+                        )
+                        self.assertEqual(
+                            cur.fetchall(), expected
+                        )
+                    self.raw.commit()
 
     def test_drop_rollback_restores_sequence_publication(self):
         # An owned sequence explicitly added to a publication

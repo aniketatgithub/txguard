@@ -232,6 +232,23 @@ Honest limits, wider than SQLite's:
     spelled NOT VALID (a validated matching FK would merge
     into the clone on attach), and a captured-validated one
     validates with the dependents, after the clone exists.
+    Unique and exclusion constraints replay before the
+    reattach for the same naming reason: a partition's own
+    unique or exclusion constraint named like the
+    auto-generated name a parent unique clone would take
+    pushes the clone to a suffixed name, so attaching first
+    created the clone under the plain name and the local
+    constraint's ADD collided and was swallowed, and a
+    unique or validated foreign-key constraint that
+    predated the attach merges into the parent's clone
+    under its own custom name, which attaching first
+    recreated under the auto-generated or parent name
+    instead. A same-named differently defined unique or
+    check constraint on a partition cannot exist under a
+    partitioned parent at all (Postgres refuses the parent
+    addition), and exclusion constraints are not supported
+    on partitioned tables, so no clone of either needs
+    handling.
     Index validity (indisvalid / indisready) is captured too,
     for every index including primary-key and constraint-backed
     ones: a failed CREATE INDEX CONCURRENTLY leaves an invalid
@@ -805,7 +822,59 @@ class PostgresAdapter:
             # TABLE; capturing it above is for its name and
             # comment in canonical(), not an ADD CONSTRAINT
             # that would collide with the recreated key.
-            if (
+            if entry["partition"] and (
+                (
+                    entry["parent"] is None
+                    and entry["type"] in ("u", "x")
+                )
+                or (
+                    entry["parent"] is not None
+                    and (
+                        entry["type"] == "u"
+                        or (
+                            entry["type"] == "f"
+                            and entry["validated"]
+                        )
+                    )
+                )
+            ):
+                # A unique / exclusion constraint's name is its
+                # index's name, and replay order decides who
+                # gets it. A partition's own unique or
+                # exclusion constraint named like the
+                # auto-generated name a parent unique clone
+                # would take (<partition>_<columns>_key) pushes
+                # the clone to a suffixed name; attaching first
+                # created the clone under the plain name, the
+                # local constraint's ADD then collided and was
+                # swallowed, and it came back gone. The mirror
+                # image loses a name instead: a unique or
+                # validated foreign-key constraint that existed
+                # on the partition before it attached merges
+                # into the parent's clone under its own custom
+                # name, but attaching first recreated the clone
+                # under the auto-generated (unique) or parent
+                # (foreign key) name. Both therefore replay
+                # before the reattach: a local constraint
+                # occupies its name so the clone takes the
+                # suffixed one again, and a clone merges back
+                # under its captured name when the partition
+                # reattaches (or the parent constraint replays).
+                # A NOT VALID foreign-key clone stays on the
+                # validate-only path below: spelled NOT VALID
+                # it would not merge on attach and would come
+                # back as an extra local constraint.
+                pre_inheritance_statements.append(
+                    f"ALTER TABLE {self._q(table)} "
+                    f"ADD CONSTRAINT {quoted} "
+                    f"{entry['definition']}"
+                )
+                if entry["type"] == "f":
+                    constraint_statements.append(
+                        f"ALTER TABLE {self._q(table)} "
+                        f"VALIDATE CONSTRAINT {quoted}"
+                    )
+            elif (
                 entry["parent"] is None
                 and entry["type"] == "f"
                 and entry["partition"]

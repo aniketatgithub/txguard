@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.71 - 2026-12-19
+
+Postgres partition constraint names are now restored
+exactly. A partition's own unique or exclusion constraint
+named like the auto-generated name a parent unique clone
+would take pushes the clone to a suffixed name, and a
+unique or validated foreign-key constraint that predated
+the attach merges into the parent's clone under its own
+custom name. Drop-undo reattached the partition (or
+re-added the parent constraint) before replaying
+dependents, so the clone was created under the plain
+auto-generated name and the local constraint's ADD
+collided and was swallowed, or a custom-named clone came
+back under the auto-generated or parent name, while
+rollback reported a mismatch it could have restored
+exactly. A partition's local unique and exclusion
+constraints, and its unique and validated foreign-key
+clones, now replay before the reattach, so the local
+constraint occupies its name and the clone merges back
+under its captured name.
+
+- 387 tests (8 new: 7 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.70 - 2026-12-19
 
 A Postgres partition's own foreign key is now restored
