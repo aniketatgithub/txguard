@@ -2640,6 +2640,13 @@ _GLOBAL_VALUE_FLAGS = {
     "neonctl": {"--api-key", "--org-id", "-o", "--output"},
     "pscale": {"--org", "--service-token", "--service-token-id",
                "--api-url", "--format"},
+    "vault": {"-address", "--address", "-ca-cert", "-ca-path",
+              "-client-cert", "-client-key", "-tls-server-name",
+              "-format", "--format"},
+    "op": {"--account", "--session", "--config"},
+    "bw": {"--session"},
+    "doppler": {"--api-host", "--token", "--project", "--config",
+                "--scope"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3199,6 +3206,54 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "rabbitmqctl" and sub[:1] in (
             ["delete_vhost"], ["delete_queue"], ["purge_queue"]):
+        hits.append("infra_destroy")
+    # Irreversible key and secret destruction: the key material
+    # or secret store itself, where everything encrypted under
+    # it or held in it is gone with no undo on the far side.
+    # Soft-delete and scoped forms stay allowed: a Secrets
+    # Manager delete inside its recovery window, an Azure
+    # Key Vault delete before purge, a Vault kv delete (which
+    # undeletes), a single item delete that lands in trash, and
+    # read forms. Only the no-recovery spelling is gated.
+    if cmd == "aws" and not dry_run and (
+            sub[:2] in (["kms", "schedule-key-deletion"],
+                        ["kms", "delete-imported-key-material"])
+            or (sub[:2] == ["secretsmanager", "delete-secret"]
+                and "--force-delete-without-recovery" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] == ["kms", "keys", "destroy"]
+            or sub[:4] == ["kms", "keys", "versions", "destroy"]
+            or sub[:3] == ["secrets", "versions", "destroy"]
+            or sub[:2] == ["secrets", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (
+            sub[:2] == ["keyvault", "purge"]
+            or sub[:3] in (["keyvault", "secret", "purge"],
+                           ["keyvault", "key", "purge"],
+                           ["keyvault", "certificate", "purge"])):
+        hits.append("infra_destroy")
+    if cmd == "vault" and (
+            sub[:3] == ["kv", "metadata", "delete"]
+            or sub[:2] == ["kv", "destroy"]
+            or sub[:2] == ["secrets", "disable"]):
+        hits.append("infra_destroy")
+    if cmd == "op" and sub[:2] == ["vault", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "bw" and (
+            sub[:1] == ["purge"]
+            or (sub[:2] == ["delete", "item"]
+                and "--permanent" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "doppler" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("gpg", "gpg2") and any(
+            a in ("--delete-secret-keys",
+                  "--delete-secret-and-public-keys")
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "pass" and sub[:1] in (["rm"], ["remove"], ["delete"]) \
+            and ("r" in short or "recursive" in longs):
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

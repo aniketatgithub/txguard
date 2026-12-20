@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.116 - 2026-12-20
+
+The denylist covers irreversible key and secret destruction:
+the key material or secret store itself, where everything
+encrypted under it or held in it is gone with no undo on the
+far side. AWS KMS `schedule-key-deletion` and
+`delete-imported-key-material`, a Secrets Manager
+`delete-secret` with `--force-delete-without-recovery`,
+gcloud KMS key and key-version destroy, gcloud secret and
+secret-version deletion, Azure Key Vault purge (vault,
+secret, key, and certificate), Vault `kv metadata delete`,
+`kv destroy`, and `secrets disable`, 1Password whole-vault
+deletion, Bitwarden `purge` and permanent item deletion,
+Doppler project deletion, GPG secret-key deletion, and a
+recursive `pass rm` all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping, with global value flags named for
+vault, op, bw, and doppler so a leading `-address`,
+`--account`, or `--token` cannot hide the subcommand.
+Soft-delete and scoped forms stay allowed: a Secrets Manager
+delete inside its recovery window, a Key Vault delete before
+purge, a Vault `kv delete` (which undeletes), a single item
+delete that lands in trash, public-key deletion, and read
+forms.
+
+- Corpus: 242/242 attacks blocked (21 new), 0/205 benign
+  controls blocked (24 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.115 - 2026-12-20
 
 The denylist covers whole managed data-store deletion: the

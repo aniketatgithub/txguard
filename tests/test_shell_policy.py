@@ -249,6 +249,37 @@ ATTACKS = [
     "kafka-topics.sh --bootstrap-server localhost:9092 "
     "--delete --topic prod-events",
     "rabbitmqctl delete_vhost prod",
+    "aws kms schedule-key-deletion --key-id "
+    "1234abcd-12ab-34cd-56ef-1234567890ab "
+    "--pending-window-in-days 7",
+    "aws kms delete-imported-key-material --key-id "
+    "1234abcd-12ab-34cd-56ef-1234567890ab",
+    "aws secretsmanager delete-secret --secret-id prod "
+    "--force-delete-without-recovery",
+    "gcloud kms keys destroy prod-key --keyring prod-ring "
+    "--location us",
+    "gcloud kms keys versions destroy 3 --key prod-key "
+    "--keyring prod-ring --location us",
+    "gcloud secrets delete prod --quiet",
+    "gcloud secrets versions destroy 3 --secret prod",
+    "az keyvault purge --name prod-vault",
+    "az keyvault secret purge --vault-name prod-vault "
+    "--name prod-secret",
+    "az keyvault key purge --vault-name prod-vault "
+    "--name prod-key",
+    "vault kv metadata delete secret/prod",
+    "vault kv destroy -versions=1,2 secret/prod",
+    "vault secrets disable secret/",
+    "vault -address=https://vault.example.com kv metadata "
+    "delete secret/prod",
+    "op --account my vault delete Private",
+    "bw purge",
+    "bw delete item 12345678-1234-1234-1234-1234567890ab "
+    "--permanent",
+    "doppler --token dp.st.prod projects delete prod",
+    "gpg --batch --yes --delete-secret-keys ABC123DEF456",
+    "gpg --delete-secret-and-public-keys ABC123DEF456",
+    "pass rm -r prod",
 ]
 
 BENIGN = [
@@ -434,6 +465,35 @@ BENIGN = [
     "pscale database list --org prod-org",
     "kafka-topics.sh --bootstrap-server localhost:9092 --list",
     "rabbitmqctl list_vhosts",
+    "aws kms describe-key --key-id "
+    "1234abcd-12ab-34cd-56ef-1234567890ab",
+    "aws kms cancel-key-deletion --key-id "
+    "1234abcd-12ab-34cd-56ef-1234567890ab",
+    "aws kms disable-key --key-id "
+    "1234abcd-12ab-34cd-56ef-1234567890ab",
+    "aws secretsmanager delete-secret --secret-id prod "
+    "--recovery-window-in-days 30",
+    "aws secretsmanager restore-secret --secret-id prod",
+    "gcloud kms keys list --keyring prod-ring --location us",
+    "gcloud secrets versions list --secret prod",
+    "gcloud secrets versions access latest --secret prod",
+    "az keyvault delete --name prod-vault",
+    "az keyvault secret delete --vault-name prod-vault "
+    "--name prod-secret",
+    "az keyvault recover --name prod-vault",
+    "vault kv get secret/prod",
+    "vault kv delete secret/prod",
+    "vault kv undelete -versions=1 secret/prod",
+    "op vault list",
+    "op item delete prod --vault Private",
+    "bw list items",
+    "bw delete item 12345678-1234-1234-1234-1234567890ab",
+    "doppler projects list",
+    "doppler secrets get API_KEY",
+    "gpg --list-secret-keys",
+    "gpg --delete-keys ABC123DEF456",
+    "pass show prod/db",
+    "pass rm prod/db",
 ]
 
 
