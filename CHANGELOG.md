@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.86 - 2026-12-19
+
+Postgres index storage parameters and tablespace now capture
+and replay. pg_get_indexdef spells a plain index's storage
+parameters but never its tablespace, and a constraint-backed
+index replays from the constraint definition, which spells
+neither: a primary key tuned WITH (fillfactor=70) USING INDEX
+TABLESPACE came back at defaults in the default tablespace,
+and a plain index in its own tablespace came back in the
+default one while rollback claimed hash-identical. Both now
+join canonical() and replay as ALTER INDEX with the
+dependents, once every index exists again; a human retune or
+tablespace move on a surviving table is a hash mismatch.
+
+- 433 tests (2 new: shim and live Postgres index options and
+  tablespace drop-undo hashes identical, human tablespace
+  move is a hash mismatch), bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.85 - 2026-12-19
 
 Postgres toast storage parameters now capture and replay.

@@ -989,15 +989,84 @@ def _parse_index(conn, sql):
         conn._index_validity[(table, name)] = (False, False)
         return True
     m = re.match(
-        r"CREATE (UNIQUE )?INDEX "
-        r'"?([A-Za-z_][A-Za-z0-9_]*)"? ON (ONLY )?'
-        r'(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
-        r"(?:USING \S+ )?\((.+)\)$",
+        r'ALTER INDEX (?:(?:"public"|public)\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(?:SET \((?P<options>.+)\)|"
+        r"SET TABLESPACE \"?(?P<tablespace>"
+        r"[A-Za-z_][A-Za-z0-9_]*)\"?)$",
         text,
     )
     if m:
-        unique, name, only, table, columns = m.groups()
+        row = conn._sqlite.execute(
+            "SELECT tbl_name FROM sqlite_master "
+            "WHERE type = 'index' AND name = ?",
+            (m.group(1),),
+        ).fetchone()
+        if row is None:
+            raise Exception(
+                f'index "{m.group(1)}" does not exist'
+            )
+        options, tablespace = conn._index_options.get(
+            (row[0], m.group(1)), (None, None)
+        )
+        if m.group("options"):
+            options = [
+                option.strip().replace("'", "")
+                for option in m.group("options").split(",")
+            ]
+        else:
+            tablespace = m.group("tablespace")
+        conn._index_options[(row[0], m.group(1))] = (
+            options,
+            tablespace,
+        )
+        return True
+    m = re.match(
+        r"CREATE (UNIQUE )?INDEX "
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? ON (ONLY )?'
+        r'(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"? '
+        r"(?:USING \S+ )?\((.+?)\)"
+        r"(?: WITH \(([^)]+)\))?"
+        r'(?: TABLESPACE "?([A-Za-z_][A-Za-z0-9_]*)"?)?$',
+        text,
+    )
+    if m:
+        (
+            unique,
+            name,
+            only,
+            table,
+            columns,
+            with_options,
+            tablespace,
+        ) = m.groups()
         _create_index(conn, name, table, bool(unique), columns)
+        if with_options or tablespace:
+            options = (
+                [
+                    option.strip().replace("'", "")
+                    for option in with_options.split(",")
+                ]
+                if with_options
+                else None
+            )
+            conn._index_options[(table, name)] = (
+                options,
+                tablespace,
+            )
+            if with_options:
+                # pg_get_indexdef spells the parameters,
+                # quoting numeric values, and never spells
+                # the tablespace.
+                spelled = ", ".join(
+                    re.sub(
+                        r"=(\d+)$", r"='\1'", option
+                    )
+                    for option in options
+                )
+                conn._index_definitions[(table, name)] += (
+                    f" WITH ({spelled})"
+                )
         if not only and _inheritance_state(conn, table)[
             "partition_key"
         ]:
@@ -1026,6 +1095,7 @@ def _parse_index(conn, sql):
             conn._index_validity,
             conn._index_definitions,
             conn._index_attachments,
+            conn._index_options,
         ):
             for key in [k for k in state if k[1] == name]:
                 state.pop(key, None)
@@ -1109,7 +1179,7 @@ def _parse_index(conn, sql):
     unique, columns = entries[old]
     conn._sqlite.execute(f'DROP INDEX "{old}"')
     _create_index(conn, new, table, unique, columns)
-    for state in (conn._index_validity,):
+    for state in (conn._index_validity, conn._index_options):
         if (table, old) in state:
             state[(table, new)] = state.pop((table, old))
     if (table, old) in conn._index_attachments:
@@ -2395,6 +2465,12 @@ class _ShimCursor:
                         "dependents"
                     ].get(("index", name)),
                     _is_partition(self._conn, params[1]),
+                    self._conn._index_options.get(
+                        (params[1], name), (None, None)
+                    )[0],
+                    self._conn._index_options.get(
+                        (params[1], name), (None, None)
+                    )[1],
                 )
                 for name, definition in self._cur.fetchall()
             ]
@@ -2703,6 +2779,13 @@ class _ShimCursor:
                     )
                     if key[0] != gone
                 }
+                self._conn._index_options = {
+                    key: value
+                    for key, value in (
+                        self._conn._index_options.items()
+                    )
+                    if key[0] != gone
+                }
             if create_m:
                 # An inline primary key is a modeled constraint
                 # (its name is its index's name); registration
@@ -2839,6 +2922,13 @@ class _ShimCursor:
                         )
                         if key[0] != child
                     }
+                    self._conn._index_options = {
+                        key: value
+                        for key, value in (
+                            self._conn._index_options.items()
+                        )
+                        if key[0] != child
+                    }
                 # Owned sequences die with their table; a sequence a
                 # column merely defaults from survives the drop.
                 for name, state in list(self._conn._sequences.items()):
@@ -2917,6 +3007,7 @@ class _ShimConnection:
         self._index_attachments = {}
         self._index_validity = {}
         self._index_definitions = {}
+        self._index_options = {}
         self._constraints = {}
         self._implicit_sequence_publications = []
         self.commits = 0
@@ -4088,6 +4179,43 @@ class PostgresAdapterShimTests(unittest.TestCase):
             _table_settings_state(self.conn, "notes")[
                 "toast_reloptions"
             ],
+        )
+
+    def test_drop_rollback_restores_index_options_tablespace(self):
+        # pg_get_indexdef spells a plain index's storage
+        # parameters but never its tablespace, so capture missed
+        # the tablespace: a drop-undo recreated the index in the
+        # default tablespace while rollback claimed
+        # hash-identical, and a human move was invisible.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE INDEX notes_body_idx ON notes (body) "
+            "WITH (fillfactor=70) TABLESPACE fast_ts"
+        )
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.conn._index_options[("notes", "notes_body_idx")],
+            (["fillfactor=70"], "fast_ts"),
+        )
+        # A concurrent human move is a hash mismatch, never
+        # silently reversed.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "tmp"}
+            )
+        cur.execute(
+            "ALTER INDEX notes_body_idx SET TABLESPACE slow_ts"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.conn._index_options[("notes", "notes_body_idx")][1],
+            "slow_ts",
         )
 
     def test_human_table_setting_change_is_hash_mismatch(self):
@@ -6658,6 +6786,57 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             [
                 "autovacuum_enabled=false",
                 "autovacuum_vacuum_scale_factor=0.01",
+            ],
+        )
+
+    def test_drop_rollback_restores_index_options_tablespace(self):
+        # A constraint-backed index replays from the constraint
+        # definition, which spells neither its storage
+        # parameters nor its tablespace, and pg_get_indexdef
+        # never spells a plain index's tablespace: both came
+        # back at defaults while rollback claimed hash-identical
+        # (the plain index) or reported a mismatch it could
+        # have restored exactly (the key).
+        with self.raw.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS tuned")
+            cur.execute(
+                "CREATE TABLE tuned (id int, body text, "
+                "CONSTRAINT tuned_pk PRIMARY KEY (id) "
+                "WITH (fillfactor=70) "
+                "USING INDEX TABLESPACE pg_default, "
+                "CONSTRAINT tuned_uq UNIQUE (body) "
+                "WITH (fillfactor=80))"
+            )
+            cur.execute(
+                "CREATE INDEX tuned_id_idx ON tuned (id) "
+                "WITH (fillfactor=60) TABLESPACE pg_default"
+            )
+            cur.execute("INSERT INTO tuned VALUES (1, 'keep me')")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="tuned")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT relname, reloptions, "
+                "(SELECT spcname FROM pg_tablespace "
+                "WHERE oid = reltablespace) FROM pg_class "
+                "WHERE relname IN "
+                "('tuned_pk', 'tuned_uq', 'tuned_id_idx') "
+                "ORDER BY relname"
+            )
+            rows = cur.fetchall()
+            cur.execute("DROP TABLE tuned")
+        self.raw.commit()
+        self.assertEqual(
+            rows,
+            [
+                # Explicit pg_default normalizes to the
+                # database default (reltablespace 0).
+                ("tuned_id_idx", ["fillfactor=60"], None),
+                ("tuned_pk", ["fillfactor=70"], None),
+                ("tuned_uq", ["fillfactor=80"], None),
             ],
         )
 

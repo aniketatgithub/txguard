@@ -305,6 +305,16 @@ Honest limits, wider than SQLite's:
     index is the exception: it is invalid until every partition
     index attaches, so its definition replays and the attach
     replay settles its validity either way.
+    Index storage parameters and tablespace are captured too:
+    pg_get_indexdef spells a plain index's parameters but never
+    its tablespace, and a constraint-backed index replays from
+    the constraint definition, which spells neither, so a
+    primary key tuned WITH (fillfactor=70) USING INDEX
+    TABLESPACE came back at defaults and a plain index in its
+    own tablespace came back in the default one while rollback
+    claimed hash-identical. Both replay as ALTER INDEX with the
+    dependents, and a human retune or move on a surviving table
+    is a hash mismatch.
     Extended statistics objects (pg_statistic_ext) are captured
     too: they die with the table on DROP, so a drop-undo that
     lost one silently degraded every later plan the planner
@@ -736,7 +746,8 @@ class PostgresAdapter:
             "idx.indisready, ix.relkind, idx.indisprimary, "
             "EXISTS (SELECT 1 FROM pg_constraint c "
             "WHERE c.conindid = idx.indexrelid), "
-            "obj_description(ix.oid), t.relispartition "
+            "obj_description(ix.oid), t.relispartition, "
+            "ix.reloptions, its.spcname "
             "FROM pg_index idx "
             "JOIN pg_class t ON t.oid = idx.indrelid "
             "JOIN pg_class ix ON ix.oid = idx.indexrelid "
@@ -750,6 +761,8 @@ class PostgresAdapter:
             "LEFT JOIN pg_class pix ON pix.oid = inh.inhparent "
             "LEFT JOIN pg_namespace pn "
             "ON pn.oid = pix.relnamespace "
+            "LEFT JOIN pg_tablespace its "
+            "ON its.oid = ix.reltablespace "
             "WHERE n.nspname = %s AND t.relname = %s "
             "ORDER BY ix.relname",
             (self.schema, table),
@@ -765,6 +778,20 @@ class PostgresAdapter:
                 "constraint_backed": bool(constraint_backed),
                 "comment": comment,
                 "partition": bool(is_partition),
+                # pg_get_indexdef spells a plain index's
+                # storage parameters but never its tablespace,
+                # and a constraint-backed index replays from
+                # the constraint definition, which spells
+                # neither: a primary key tuned with
+                # WITH (fillfactor=70) USING INDEX TABLESPACE
+                # came back at defaults in the default
+                # tablespace, and a plain index in its own
+                # tablespace came back in the default one
+                # while rollback claimed hash-identical. Both
+                # join canonical() here and replay as ALTER
+                # INDEX below, once every index exists.
+                "options": sorted(reloptions or []),
+                "tablespace": index_tablespace,
             }
             for (
                 name,
@@ -778,6 +805,8 @@ class PostgresAdapter:
                 constraint_backed,
                 comment,
                 is_partition,
+                reloptions,
+                index_tablespace,
             ) in index_rows
         ]
         # A partition's plain indexes replay before the
@@ -856,6 +885,44 @@ class PostgresAdapter:
             for entry in indexes
             if entry["comment"] is not None
         ]
+        # Storage parameters and tablespace replay as ALTER
+        # INDEX with the dependents, after plain indexes and
+        # constraints have recreated every index (the primary
+        # key's index arrives with CREATE TABLE). A plain
+        # index's definition already spells its parameters,
+        # so SET restates them; a constraint-backed index
+        # only gets them here. Partitioned indexes have no
+        # storage of their own and invalid ones are left
+        # absent, so neither is altered. Only catalog-shaped
+        # options replay, as with the table's own.
+        index_option_statements: list[str] = []
+        for entry in indexes:
+            if entry["partitioned"] or not (
+                entry["valid"] and entry["ready"]
+            ):
+                continue
+            qualified = (
+                f"{_quote_ident(self.schema)}."
+                f"{_quote_ident(entry['name'])}"
+            )
+            replayable = [
+                option
+                for option in entry["options"]
+                if re.fullmatch(
+                    r"[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.+\-]+",
+                    option,
+                )
+            ]
+            if replayable:
+                index_option_statements.append(
+                    f"ALTER INDEX {qualified} "
+                    f"SET ({', '.join(replayable)})"
+                )
+            if entry["tablespace"]:
+                index_option_statements.append(
+                    f"ALTER INDEX {qualified} SET TABLESPACE "
+                    f"{_quote_ident(entry['tablespace'])}"
+                )
         index_attach_statements = [
             f"ALTER INDEX {_quote_ident(parent_schema)}."
             f"{_quote_ident(parent_index)} ATTACH PARTITION "
@@ -872,6 +939,8 @@ class PostgresAdapter:
                 constraint_backed,
                 _comment,
                 _is_partition,
+                _reloptions,
+                _index_tablespace,
             ) in index_rows
             if parent_index is not None
             and not primary
@@ -1973,6 +2042,7 @@ class PostgresAdapter:
         dependents = [] if foreign else physical_statements
         dependents += index_statements
         dependents += constraint_statements
+        dependents += index_option_statements
         if not foreign:
             dependents += replica_statements
             dependents += security
