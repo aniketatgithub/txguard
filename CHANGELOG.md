@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.82 - 2026-12-19
+
+Postgres canonical() now hashes table rows as a multiset
+instead of in physical read order. A Postgres table has no
+row order (only a primary key gives get_table an ORDER BY),
+and a cascade restore reinserts child rows at the physical
+end, so an exact restore of a no-primary-key child table
+reported hash_match False with no conflicts. Rows are sorted
+by their canonical encoding before hashing; duplicates still
+count, so losing one copy of a duplicated row still moves
+the hash.
+
+- 426 tests (2 new: shim and live Postgres no-PK cascade
+  restore with duplicate child rows hashes identical, and
+  dropping one duplicate changes the hash), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.81 - 2026-12-19
 
 The Postgres adapter now covers databases whose existing

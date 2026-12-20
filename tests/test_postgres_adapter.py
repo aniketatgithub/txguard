@@ -3062,6 +3062,44 @@ class PostgresAdapterShimTests(unittest.TestCase):
         )
         self.assertEqual(self.db.get_table("orders"), [{"id": 10, "user_id": 1}])
 
+    def test_no_pk_cascade_restore_row_order_is_not_data(self):
+        # A table without a primary key has no row order to restore:
+        # Postgres rows are an unordered multiset, and a cascade
+        # restore reinserts the child rows at the physical end.
+        # Hashing physical order reported that exact restore as a
+        # mismatch with no conflicts. Duplicates still count.
+        cur = self.conn.cursor()
+        cur.execute(
+            "CREATE TABLE tags (user_id BIGINT REFERENCES users(id) "
+            "ON DELETE CASCADE, label TEXT)"
+        )
+        cur.execute("INSERT INTO tags VALUES (2, 'b')")
+        cur.execute("INSERT INTO tags VALUES (1, 'a')")
+        cur.execute("INSERT INTO tags VALUES (3, 'c')")
+        cur.execute("INSERT INTO tags VALUES (1, 'a')")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="users", where_key="id", where_value=1
+            )
+            self.assertEqual(
+                sorted(r["label"] for r in self.db.get_table("tags")),
+                ["b", "c"],
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertTrue(report.clean)
+        self.assertEqual(
+            sorted(r["label"] for r in self.db.get_table("tags")),
+            ["a", "a", "b", "c"],
+        )
+        # Same set of rows, one fewer duplicate: the hash must move.
+        before = self.db.canonical()
+        cur.execute("DELETE FROM tags WHERE user_id = 1")
+        cur.execute("INSERT INTO tags VALUES (1, 'a')")
+        self.conn.commit()
+        self.assertNotEqual(self.db.canonical(), before)
+
     def _seed_dependents(self):
         cur = self.conn.cursor()
         cur.execute("CREATE UNIQUE INDEX notes_body_uq ON notes(body)")
@@ -5592,7 +5630,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute(
                 "DROP FOREIGN TABLE IF EXISTS ext; "
                 "DROP SERVER IF EXISTS txguard_fs CASCADE; "
-                "DROP TABLE IF EXISTS users, notes, scratch, orders, "
+                "DROP TABLE IF EXISTS users, notes, scratch, orders, tags, "
                 "profiles, audit, items, priced, events, events_a, "
                 "legacy, legacy_child CASCADE"
             )
@@ -5615,7 +5653,7 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute(
                 "DROP FOREIGN TABLE IF EXISTS ext; "
                 "DROP SERVER IF EXISTS txguard_fs CASCADE; "
-                "DROP TABLE IF EXISTS users, notes, scratch, orders, "
+                "DROP TABLE IF EXISTS users, notes, scratch, orders, tags, "
                 "profiles, audit, items, priced, events, events_a, "
                 "legacy, legacy_child CASCADE"
             )
@@ -5693,6 +5731,43 @@ class PostgresAdapterLiveTests(unittest.TestCase):
         self.assertEqual(
             self.db.get_table("profiles"), [{"id": 20, "user_id": 1}]
         )
+
+    def test_no_pk_cascade_restore_row_order_is_not_data(self):
+        # Mirror of the shim test on a real server: no primary key,
+        # duplicate child rows, cascade restore reinserts at the
+        # physical end. Exact multiset back must hash identical,
+        # and losing one duplicate must move the hash.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE tags (user_id BIGINT REFERENCES users(id) "
+                "ON DELETE CASCADE, label TEXT)"
+            )
+            cur.execute("INSERT INTO tags VALUES (2, 'b')")
+            cur.execute("INSERT INTO tags VALUES (1, 'a')")
+            cur.execute("INSERT INTO tags VALUES (3, 'c')")
+            cur.execute("INSERT INTO tags VALUES (1, 'a')")
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="users", where_key="id", where_value=1
+            )
+            self.assertEqual(
+                sorted(r["label"] for r in self.db.get_table("tags")),
+                ["b", "c"],
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertTrue(report.clean)
+        self.assertEqual(
+            sorted(r["label"] for r in self.db.get_table("tags")),
+            ["a", "a", "b", "c"],
+        )
+        before = self.db.canonical()
+        with self.raw.cursor() as cur:
+            cur.execute("DELETE FROM tags WHERE user_id = 1")
+            cur.execute("INSERT INTO tags VALUES (1, 'a')")
+        self.raw.commit()
+        self.assertNotEqual(self.db.canonical(), before)
 
     def test_drop_rollback_restores_dependents(self):
         with self.raw.cursor() as cur:

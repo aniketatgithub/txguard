@@ -2153,7 +2153,17 @@ class PostgresAdapter:
                     ],
                 }
             schemas[name] = meta
-        return canonical_json({"schemas": schemas, "tables": self.tables})
+        # Rows hash as a multiset, not in physical order: a Postgres
+        # table has no row order (get_table can only ORDER BY a
+        # primary key), and a cascade restore reinserts child rows
+        # at the physical end. Hashing the read order reported that
+        # exact restore as a mismatch with no conflicts. Sorting by
+        # the canonical encoding keeps duplicates counted.
+        tables = {
+            name: sorted(rows, key=canonical_json)
+            for name, rows in self.tables.items()
+        }
+        return canonical_json({"schemas": schemas, "tables": tables})
 
     # ------------------------------------------------ cascade undo
 
