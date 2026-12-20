@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.98 - 2026-12-20
+
+Postgres foreign and replication state joins the canonical
+hash. Only a publication's table membership was captured, so
+repointing a foreign server at another host, handing a user
+mapping a new remote identity, granting USAGE on a foreign
+server, creating an empty publication or narrowing its
+publish set, and creating or repointing a subscription all
+left canonical() unchanged. Foreign data wrappers
+(handler/validator identity, owner), foreign servers
+(wrapper, type, version, owner), user mappings, publication
+definitions (all-tables/all-sequences flags, publish set,
+via-root), subscriptions (enabled state, publication list,
+slot, replication options), and wrapper/server grants are
+now captured. Option lists and subscription connection
+strings join only as digests, since they can carry
+passwords. This DDL is reported as a hash mismatch, never
+reversed: the adapter does not own it.
+
+- 464 tests (2 new: shim foreign/replication rollback
+  mismatch with grantor collapse, live Postgres wrapper,
+  server, mapping, grant, publication, and subscription
+  create, alter, and drop hashed, with option passwords
+  verified absent from the canonical string).
+
 ## 0.21.97 - 2026-12-20
 
 Postgres extensions and event triggers join the canonical

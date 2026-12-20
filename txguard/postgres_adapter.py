@@ -348,9 +348,19 @@ Honest limits, wider than SQLite's:
     a function to SECURITY DEFINER, or dropping either outright
     left canonical() unchanged. Definitions, owners, comments,
     and grants are captured; extension-member objects are
-    excluded (an extension's own install state is not hashed).
-    Reported, never reversed: the adapter does not own view or
-    routine DDL.
+    excluded, and the extension itself is hashed instead, as
+    are event-trigger bindings. The access paths out of and
+    into the database are hashed the same way: foreign data
+    wrappers, foreign servers, user mappings, publications
+    (their definition, not only per-table membership), and
+    subscriptions touch no table, so repointing a server at
+    another host, handing a mapping a new remote identity,
+    narrowing a publication's publish set, or repointing a
+    subscription at another publisher left canonical()
+    unchanged. Option lists and subscription connection
+    strings join only as digests, since they can carry
+    passwords. Reported, never reversed: the adapter does not
+    own view, routine, or database-object DDL.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -2838,7 +2848,9 @@ class PostgresAdapter:
         }
 
     def _database_objects(self) -> dict:
-        """Database-level objects: extensions and event triggers.
+        """Database-level objects: extensions, event triggers,
+        foreign data wrappers, foreign servers, user mappings,
+        publications, and subscriptions.
 
         Extension-member objects are excluded from
         _schema_objects, so until the extension itself was
@@ -2849,13 +2861,33 @@ class PostgresAdapter:
         is a routine and is hashed as one, but the binding was
         not: creating a trigger that runs on every DDL command,
         disabling one, or dropping it outright touched no table
-        and no routine. Name, version, relocatability, target
-        schema, owner, comment, and config tables are captured
-        for extensions; event, function identity, enabled state,
-        tags, owner, and comment for event triggers. Hashed,
-        never replayed or reversed: the adapter does not own
-        this DDL, so a concurrent change reports as a hash
-        mismatch instead of being silently undone.
+        and no routine. The same held for the access paths out
+        of and into the database: a foreign server repointed at
+        another host, a user mapping handed a new remote
+        identity, a GRANT USAGE ON FOREIGN SERVER, an empty
+        publication created or its publish set narrowed, and a
+        subscription created, disabled, or repointed at another
+        publisher all left canonical() byte-identical (only a
+        publication's table membership was captured, per table).
+        Name, version, relocatability, target schema, owner,
+        comment, and config tables are captured for extensions;
+        event, function identity, enabled state, tags, owner,
+        and comment for event triggers; handler/validator
+        identity and owner for wrappers; wrapper, type, version,
+        and owner for servers; the mapped role for user mappings;
+        the all-tables/all-sequences flags and publish set for
+        publications; enabled state, publication list, slot, and
+        replication options for subscriptions; grants on
+        wrappers and servers collapse to the effective privilege
+        per grantee. Option lists and subscription connection
+        strings can carry passwords, so only a digest of each
+        joins the hash, never the text (and the server itself
+        masks password options from roles that may not see them,
+        so a masked rotation is invisible until an unmasked
+        reader hashes it). Hashed, never replayed or reversed:
+        the adapter does not own this DDL, so a concurrent
+        change reports as a hash mismatch instead of being
+        silently undone.
         """
         extension_rows = self._fetchall(
             "SELECT e.extname, e.extversion, e.extrelocatable, "
@@ -2879,6 +2911,125 @@ class PostgresAdapter:
             "JOIN pg_namespace n ON n.oid = p.pronamespace "
             "ORDER BY 1",
         )
+
+        def options_digest(column: str) -> str:
+            # Sorted, so an option list rewritten in another
+            # order hashes the same; digested, so a password
+            # option never enters the canonical string.
+            return (
+                "(SELECT md5(string_agg(x, chr(1) ORDER BY x)) "
+                f"FROM unnest({column}) AS x)"
+            )
+
+        wrapper_rows = self._fetchall(
+            "SELECT f.fdwname, o.rolname, "
+            "hn.nspname, h.proname, "
+            "pg_get_function_identity_arguments(h.oid), "
+            "vn.nspname, v.proname, "
+            "pg_get_function_identity_arguments(v.oid), "
+            f"{options_digest('f.fdwoptions')}, "
+            "obj_description(f.oid, 'pg_foreign_data_wrapper') "
+            "FROM pg_foreign_data_wrapper f "
+            "JOIN pg_roles o ON o.oid = f.fdwowner "
+            "LEFT JOIN pg_proc h ON h.oid = f.fdwhandler "
+            "LEFT JOIN pg_namespace hn "
+            "ON hn.oid = h.pronamespace "
+            "LEFT JOIN pg_proc v ON v.oid = f.fdwvalidator "
+            "LEFT JOIN pg_namespace vn "
+            "ON vn.oid = v.pronamespace "
+            "ORDER BY 1",
+        )
+        server_rows = self._fetchall(
+            "SELECT s.srvname, f.fdwname, s.srvtype, "
+            "s.srvversion, o.rolname, "
+            f"{options_digest('s.srvoptions')}, "
+            "obj_description(s.oid, 'pg_foreign_server') "
+            "FROM pg_foreign_server s "
+            "JOIN pg_foreign_data_wrapper f "
+            "ON f.oid = s.srvfdw "
+            "JOIN pg_roles o ON o.oid = s.srvowner "
+            "ORDER BY 1",
+        )
+        mapping_rows = self._fetchall(
+            "SELECT s.srvname, "
+            "CASE WHEN m.umuser = 0 THEN 'PUBLIC' "
+            "ELSE u.rolname END, "
+            f"{options_digest('m.umoptions')} "
+            "FROM pg_user_mapping m "
+            "JOIN pg_foreign_server s ON s.oid = m.umserver "
+            "LEFT JOIN pg_roles u ON u.oid = m.umuser "
+            "ORDER BY 1, 2",
+        )
+        version = self._server_version_num()
+        all_sequences = (
+            "p.puballsequences" if version >= 190000 else "false"
+        )
+        generated_columns = (
+            "p.pubgencols" if version >= 180000 else "NULL"
+        )
+        publication_rows = self._fetchall(
+            "SELECT p.pubname, o.rolname, p.puballtables, "
+            f"{all_sequences}, p.pubinsert, p.pubupdate, "
+            "p.pubdelete, p.pubtruncate, p.pubviaroot, "
+            f"{generated_columns}, "
+            "obj_description(p.oid, 'pg_publication') "
+            "FROM pg_publication p "
+            "JOIN pg_roles o ON o.oid = p.pubowner "
+            "ORDER BY 1",
+        )
+        password_required = (
+            "s.subpasswordrequired"
+            if version >= 150000
+            else "NULL"
+        )
+        run_as_owner = (
+            "s.subrunasowner" if version >= 150000 else "NULL"
+        )
+        origin = "s.suborigin" if version >= 160000 else "NULL"
+        failover = (
+            "s.subfailover" if version >= 170000 else "NULL"
+        )
+        retain_dead = (
+            "s.subretaindeadtuples"
+            if version >= 180000
+            else "NULL"
+        )
+        subscription_rows = self._fetchall(
+            "SELECT s.subname, o.rolname, s.subenabled, "
+            "s.subpublications, s.subslotname, "
+            "s.subsynccommit, s.subbinary, s.substream, "
+            "s.subtwophasestate, s.subdisableonerr, "
+            f"{password_required}, {run_as_owner}, {origin}, "
+            f"{failover}, {retain_dead}, md5(s.subconninfo), "
+            "obj_description(s.oid, 'pg_subscription') "
+            "FROM pg_subscription s "
+            "JOIN pg_roles o ON o.oid = s.subowner "
+            "WHERE s.subdbid = (SELECT oid FROM pg_database "
+            "WHERE datname = current_database()) "
+            "ORDER BY 1",
+        )
+        grant_rows = self._fetchall(
+            "SELECT 'foreign_data_wrapper', f.fdwname, "
+            "g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_foreign_data_wrapper f "
+            "CROSS JOIN LATERAL aclexplode(f.fdwacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "UNION ALL "
+            "SELECT 'foreign_server', s.srvname, "
+            "g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_foreign_server s "
+            "CROSS JOIN LATERAL aclexplode(s.srvacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "ORDER BY 1, 2, 3 NULLS FIRST, 4",
+        )
+        collapsed: dict[tuple, bool] = {}
+        for kind, name, grantee, privilege, grantable in (
+            grant_rows
+        ):
+            key = (kind, name, grantee, privilege)
+            collapsed[key] = collapsed.get(key, False) or bool(
+                grantable
+            )
         return {
             "extensions": [
                 [
@@ -2925,6 +3076,36 @@ class PostgresAdapter:
                     enabled,
                     tags,
                 ) in trigger_rows
+            ],
+            "foreign_data_wrappers": [
+                list(row) for row in wrapper_rows
+            ],
+            "foreign_servers": [
+                list(row) for row in server_rows
+            ],
+            "user_mappings": [
+                list(row) for row in mapping_rows
+            ],
+            "publications": [
+                list(row) for row in publication_rows
+            ],
+            "subscriptions": [
+                [
+                    *row[:3],
+                    sorted(row[3] or []),
+                    *row[4:],
+                ]
+                for row in subscription_rows
+            ],
+            "grants": [
+                [*key, grantable]
+                for key, grantable in sorted(
+                    collapsed.items(),
+                    key=lambda item: [
+                        "" if part is None else part
+                        for part in item[0]
+                    ],
+                )
             ],
         }
 

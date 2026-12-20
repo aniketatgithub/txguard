@@ -2555,6 +2555,30 @@ class _ShimCursor:
             # can join publications; the live job runs postgres:16
             # and skips that one test there.
             self._rows = [("190000",)]
+        elif "pg_foreign_data_wrapper f" in sql and "fdwacl" in sql:
+            self._rows = list(self._conn._database_objects["grants"])
+        elif "f.fdwhandler" in sql:
+            self._rows = list(
+                self._conn._database_objects[
+                    "foreign_data_wrappers"
+                ]
+            )
+        elif "pg_user_mapping" in sql:
+            self._rows = list(
+                self._conn._database_objects["user_mappings"]
+            )
+        elif "pg_foreign_server" in sql:
+            self._rows = list(
+                self._conn._database_objects["foreign_servers"]
+            )
+        elif "pubinsert" in sql:
+            self._rows = list(
+                self._conn._database_objects["publications"]
+            )
+        elif "pg_subscription" in sql:
+            self._rows = list(
+                self._conn._database_objects["subscriptions"]
+            )
         elif "puballsequences" in sql:
             self._rows = [
                 (p["publication"],)
@@ -3080,6 +3104,12 @@ class _ShimConnection:
                 ),
             ],
             "event_triggers": [],
+            "foreign_data_wrappers": [],
+            "foreign_servers": [],
+            "user_mappings": [],
+            "publications": [],
+            "subscriptions": [],
+            "grants": [],
         }
         self._database_state = {
             "name": "postgres",
@@ -3868,6 +3898,132 @@ class PostgresAdapterShimTests(unittest.TestCase):
             for row in self.conn._database_objects["extensions"]
             if row[0] != "pgcrypto"
         ]
+        self.assertNotEqual(self.db.canonical(), installed)
+
+    def test_foreign_and_replication_state_are_hashed(self):
+        # Only a publication's table membership was captured, so
+        # repointing a foreign server, handing a user mapping a
+        # new remote identity, granting USAGE on the server,
+        # narrowing an empty publication's publish set, and
+        # repointing a subscription all left canonical()
+        # byte-identical.
+        objects = self.conn._database_objects
+        objects["foreign_data_wrappers"] = [
+            (
+                "dummy_fdw",
+                "postgres",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        ]
+        objects["foreign_servers"] = [
+            (
+                "remote1",
+                "dummy_fdw",
+                None,
+                None,
+                "postgres",
+                "digest-host-a",
+                None,
+            ),
+        ]
+        objects["user_mappings"] = [
+            ("remote1", "postgres", "digest-user-a"),
+        ]
+        objects["publications"] = [
+            (
+                "empty_pub",
+                "postgres",
+                False,
+                False,
+                True,
+                True,
+                True,
+                True,
+                False,
+                None,
+                None,
+            ),
+        ]
+        objects["subscriptions"] = [
+            (
+                "sub1",
+                "postgres",
+                False,
+                ["empty_pub"],
+                None,
+                "off",
+                False,
+                "off",
+                "d",
+                False,
+                True,
+                False,
+                "any",
+                None,
+                None,
+                "digest-conn-a",
+                None,
+            ),
+        ]
+        # Two grantors for one privilege collapse to the
+        # effective grant, grantable if either made it so.
+        objects["grants"] = [
+            (
+                "foreign_server",
+                "remote1",
+                "srv_reader",
+                "USAGE",
+                False,
+            ),
+            (
+                "foreign_server",
+                "remote1",
+                "srv_reader",
+                "USAGE",
+                True,
+            ),
+        ]
+        state = self.db._database_objects()
+        self.assertEqual(
+            state["grants"],
+            [["foreign_server", "remote1", "srv_reader", "USAGE", True]],
+        )
+        installed = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human repoints the server mid-transaction.
+        server = list(objects["foreign_servers"][0])
+        server[5] = "digest-host-b"
+        objects["foreign_servers"][0] = tuple(server)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's server stands, reported
+        # rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(objects["foreign_servers"][0][5], "digest-host-b")
+        # Narrowing the publish set and repointing the
+        # subscription are different hashes again.
+        narrowed = self.db.canonical()
+        publication = list(objects["publications"][0])
+        publication[6] = False
+        objects["publications"][0] = tuple(publication)
+        self.assertNotEqual(self.db.canonical(), narrowed)
+        repointed = self.db.canonical()
+        subscription = list(objects["subscriptions"][0])
+        subscription[15] = "digest-conn-b"
+        objects["subscriptions"][0] = tuple(subscription)
+        self.assertNotEqual(self.db.canonical(), repointed)
         self.assertNotEqual(self.db.canonical(), installed)
 
     def _seed_serial(self, last_value=3):
@@ -7071,6 +7227,123 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                         f'DROP EXTENSION IF EXISTS "{extension}"'
                     )
                 cur.execute("DROP FUNCTION IF EXISTS ddl_watch()")
+            self.raw.commit()
+
+    def test_foreign_and_replication_state_are_hashed(self):
+        # Live mirror of the shim test: foreign servers, user
+        # mappings, publication definitions, and subscriptions
+        # touch no table, so creating, repointing, granting on,
+        # or dropping them was invisible to canonical().
+        before = self.db.canonical()
+        try:
+            with self.raw.cursor() as cur:
+                cur.execute("CREATE FOREIGN DATA WRAPPER dummy_fdw")
+                cur.execute(
+                    "CREATE SERVER remote1 FOREIGN DATA WRAPPER "
+                    "dummy_fdw OPTIONS (host 'example.invalid', "
+                    "dbname 'other')"
+                )
+                cur.execute(
+                    "CREATE USER MAPPING FOR CURRENT_USER SERVER "
+                    "remote1 OPTIONS (user 'remote_user', "
+                    "password 'secret1')"
+                )
+                cur.execute("CREATE ROLE srv_reader NOLOGIN")
+                cur.execute(
+                    "GRANT USAGE ON FOREIGN SERVER remote1 "
+                    "TO srv_reader"
+                )
+                cur.execute("CREATE PUBLICATION empty_pub")
+                cur.execute(
+                    "CREATE SUBSCRIPTION sub1 CONNECTION "
+                    "'host=example.invalid dbname=other user=u "
+                    "password=p1' PUBLICATION empty_pub WITH "
+                    "(connect = false, enabled = false, "
+                    "slot_name = NONE)"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            state = self.db._database_objects()
+            servers = {
+                row[0]: row for row in state["foreign_servers"]
+            }
+            self.assertEqual(servers["remote1"][1], "dummy_fdw")
+            mappings = {
+                (row[0], row[1]): row
+                for row in state["user_mappings"]
+            }
+            self.assertIn(("remote1", "postgres"), mappings)
+            # Option text, passwords included, never enters the
+            # canonical string; only digests do.
+            self.assertNotIn("secret1", self.db.canonical())
+            self.assertNotIn("password=p1", self.db.canonical())
+            publications = {
+                row[0]: row for row in state["publications"]
+            }
+            self.assertTrue(publications["empty_pub"][4])
+            subscriptions = {
+                row[0]: row for row in state["subscriptions"]
+            }
+            self.assertEqual(
+                subscriptions["sub1"][3], ["empty_pub"]
+            )
+            self.assertIn(
+                [
+                    "foreign_server",
+                    "remote1",
+                    "srv_reader",
+                    "USAGE",
+                    False,
+                ],
+                state["grants"],
+            )
+            installed = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "ALTER SERVER remote1 OPTIONS "
+                    "(SET host 'elsewhere.invalid')"
+                )
+                cur.execute(
+                    "ALTER USER MAPPING FOR CURRENT_USER SERVER "
+                    "remote1 OPTIONS (SET password 'secret2')"
+                )
+                cur.execute(
+                    "ALTER PUBLICATION empty_pub SET "
+                    "(publish = 'insert, update')"
+                )
+                cur.execute(
+                    "ALTER SUBSCRIPTION sub1 CONNECTION "
+                    "'host=elsewhere.invalid dbname=other "
+                    "user=u password=p2'"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), installed)
+            altered = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP SUBSCRIPTION sub1")
+                cur.execute("DROP PUBLICATION empty_pub")
+                cur.execute("DROP SERVER remote1 CASCADE")
+                cur.execute(
+                    "DROP FOREIGN DATA WRAPPER dummy_fdw"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), altered)
+            # The reader role itself is cluster state, not this
+            # database's, so the hash returns to the start.
+            self.assertEqual(self.db.canonical(), before)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "DROP SUBSCRIPTION IF EXISTS sub1"
+                )
+                cur.execute(
+                    "DROP PUBLICATION IF EXISTS empty_pub"
+                )
+                cur.execute("DROP SERVER IF EXISTS remote1 CASCADE")
+                cur.execute(
+                    "DROP FOREIGN DATA WRAPPER IF EXISTS dummy_fdw"
+                )
+                cur.execute("DROP ROLE IF EXISTS srv_reader")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
