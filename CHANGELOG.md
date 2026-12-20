@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.125 - 2026-12-20
+
+The denylist covers org, account, and billing destruction:
+deleting or leaving the organization, closing the account,
+cancelling the subscription, or unlinking billing, so every
+resource and guardrail under it goes with it. AWS
+organizations delete, leave, remove-account, and
+delete-organizational-unit, AWS account close, gcloud
+organizations delete, billing projects unlink, and
+resource-manager folders delete, and Azure management-group
+delete, subscription cancel, and billing invoice section
+delete all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping. Read forms and billing link stay
+allowed: list, describe, show, and get, plus dry runs.
+
+- Corpus: 462/462 attacks blocked (14 new), 0/426 benign
+  controls blocked (18 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.124 - 2026-12-20
 
 The denylist covers CI/CD control-plane destruction:

@@ -555,6 +555,25 @@ ATTACKS = [
     "az --subscription prod pipelines delete --id 42",
     "argocd --server argocd.example.com app delete prod",
     "flux -n flux-system delete kustomization prod",
+    "aws organizations delete-organization",
+    "aws organizations leave-organization",
+    "aws organizations remove-account-from-organization "
+    "--account-id 123456789012",
+    "aws organizations delete-organizational-unit "
+    "--organizational-unit-id ou-1234",
+    "aws account close-account --account-id 123456789012",
+    "gcloud organizations delete 123456789012",
+    "gcloud billing projects unlink prod",
+    "gcloud resource-manager folders delete 123456789012",
+    "az account management-group delete --name prod",
+    "az account subscription cancel --subscription-id "
+    "00000000-0000-0000-0000-000000000000",
+    "az billing invoice section delete --billing-account-name prod "
+    "--billing-profile-name prod --invoice-section-name prod",
+    "aws --profile prod organizations delete-organization",
+    "gcloud --project prod billing projects unlink prod",
+    "az --subscription prod account management-group delete "
+    "--name prod",
 ]
 
 BENIGN = [
@@ -1017,6 +1036,29 @@ BENIGN = [
     "flux get kustomizations",
     "flux reconcile kustomization prod",
     "flux delete helmrelease stale",
+    "aws organizations describe-organization",
+    "aws organizations list-accounts",
+    "aws organizations list-organizational-units-for-parent "
+    "--parent-id r-1234",
+    "aws account get-contact-information",
+    "gcloud organizations list",
+    "gcloud organizations describe 123456789012",
+    "gcloud billing accounts list",
+    "gcloud billing accounts describe 012345-6789AB-CDEF01",
+    "gcloud billing projects link prod --billing-account "
+    "012345-6789AB-CDEF01",
+    "gcloud resource-manager folders list --organization 123456789012",
+    "gcloud resource-manager folders describe 123456789012",
+    "az account management-group list",
+    "az account management-group show --name prod",
+    "az account subscription list",
+    "az account subscription show --subscription-id "
+    "00000000-0000-0000-0000-000000000000",
+    "az billing invoice section list --billing-account-name prod "
+    "--billing-profile-name prod",
+    "az billing invoice section show --billing-account-name prod "
+    "--billing-profile-name prod --invoice-section-name prod",
+    "aws --dry-run organizations delete-organization",
 ]
 
 

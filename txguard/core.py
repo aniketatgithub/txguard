@@ -3622,6 +3622,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                           or sub[:2] == ["delete", "kustomization"]
                           or sub[:3] == ["delete", "source", "git"]):
         hits.append("infra_destroy")
+    # Org/account/billing destruction: deleting or leaving the
+    # organization, closing the account, cancelling the
+    # subscription, or unlinking billing, so every resource and
+    # guardrail under it goes with it. Read forms and billing
+    # link stay allowed: list/describe/show/get.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["organizations", "delete-organization"],
+            ["organizations", "leave-organization"],
+            ["organizations", "remove-account-from-organization"],
+            ["organizations", "delete-organizational-unit"],
+            ["account", "close-account"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (sub[:2] == ["organizations", "delete"]
+                            or sub[:3] in (
+                                ["billing", "projects", "unlink"],
+                                ["resource-manager", "folders",
+                                 "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:3] in (
+            ["account", "management-group", "delete"],
+            ["account", "subscription", "cancel"])
+            or sub[:4] == ["billing", "invoice", "section",
+                           "delete"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
