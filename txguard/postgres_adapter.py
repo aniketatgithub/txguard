@@ -324,7 +324,15 @@ Honest limits, wider than SQLite's:
     identical. The definition, statistics target, owner, and
     comment replay with the dependents; the built statistics
     themselves are not restored (the next ANALYZE rebuilds
-    them, exactly as after a fresh CREATE STATISTICS).
+    them, exactly as after a fresh CREATE STATISTICS). The
+    schema's own state is hashed too: owner, comment, schema
+    grants, and default privileges (schema-scoped and global,
+    which decide what grants future objects are born with)
+    touch no existing table, so a GRANT ON SCHEMA or an ALTER
+    DEFAULT PRIVILEGES left canonical() unchanged while handing
+    out access to everything in the schema and everything
+    created in it next. That state is reported, never reversed:
+    the adapter does not own schema DDL.
     With row security forced, the adapter's own reads are subject
     to the policies like any owner's: rows no policy lets the
     owner see are not in the snapshot.
@@ -2331,6 +2339,82 @@ class PostgresAdapter:
         nothing in the database."""
         return {name: self.get_table(name) or [] for name in self.table_names()}
 
+    def _schema_state(self) -> Optional[dict]:
+        """State of the schema itself, not just its tables.
+
+        A GRANT USAGE/CREATE ON SCHEMA hands every role named
+        access to everything in it, and ALTER DEFAULT PRIVILEGES
+        decides what grants every future table, sequence, and
+        function is born with; neither touches an existing table,
+        so canonical() over tables alone called the database
+        identical with both left in place. Owner and comment join
+        them, the same way table owner and comment are captured.
+        Global default privileges (defaclnamespace 0) apply to
+        objects created in this schema too, so they are captured
+        alongside the schema-scoped ones. Grants collapse to the
+        effective privilege per grantee, grantable if any grantor
+        made it so, as table grants do. This state is hashed,
+        never replayed or reversed: the adapter does not own
+        schema DDL, so a concurrent schema grant reports as a
+        hash mismatch instead of being silently undone.
+        """
+        rows = self._fetchall(
+            "SELECT o.rolname, "
+            "obj_description(n.oid, 'pg_namespace') "
+            "FROM pg_namespace n "
+            "JOIN pg_roles o ON o.oid = n.nspowner "
+            "WHERE n.nspname = %s",
+            (self.schema,),
+        )
+        if not rows:
+            return None
+        owner, comment = rows[0]
+        grant_rows = self._fetchall(
+            "SELECT 'grant', NULL, NULL, g.rolname, "
+            "ae.privilege_type, ae.is_grantable "
+            "FROM pg_namespace n "
+            "CROSS JOIN LATERAL aclexplode(n.nspacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s "
+            "UNION ALL "
+            "SELECT CASE WHEN d.defaclnamespace = 0 "
+            "THEN 'default-global' ELSE 'default-schema' END, "
+            "creator.rolname, d.defaclobjtype, g.rolname, "
+            "ae.privilege_type, ae.is_grantable "
+            "FROM pg_default_acl d "
+            "JOIN pg_roles creator ON creator.oid = d.defaclrole "
+            "LEFT JOIN pg_namespace n "
+            "ON n.oid = d.defaclnamespace "
+            "LEFT JOIN LATERAL aclexplode(d.defaclacl) ae ON true "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE d.defaclnamespace = 0 OR n.nspname = %s "
+            "ORDER BY 1, 2 NULLS FIRST, 3 NULLS FIRST, "
+            "4 NULLS FIRST, 5 NULLS FIRST",
+            (self.schema, self.schema),
+        )
+        collapsed: dict[tuple, bool] = {}
+        for scope, creator, objtype, grantee, privilege, grantable in (
+            grant_rows
+        ):
+            key = (scope, creator, objtype, grantee, privilege)
+            collapsed[key] = collapsed.get(key, False) or bool(
+                grantable
+            )
+        return {
+            "owner": owner,
+            "comment": comment,
+            "grants": [
+                [*key, grantable]
+                for key, grantable in sorted(
+                    collapsed.items(),
+                    key=lambda item: [
+                        "" if part is None else part
+                        for part in item[0]
+                    ],
+                )
+            ],
+        }
+
     def canonical(self) -> str:
         schemas = {}
         for name in self.table_names():
@@ -2362,7 +2446,13 @@ class PostgresAdapter:
             name: sorted(rows, key=canonical_json)
             for name, rows in self.tables.items()
         }
-        return canonical_json({"schemas": schemas, "tables": tables})
+        return canonical_json(
+            {
+                "schema_state": self._schema_state(),
+                "schemas": schemas,
+                "tables": tables,
+            }
+        )
 
     # ------------------------------------------------ cascade undo
 

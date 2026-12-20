@@ -2621,6 +2621,11 @@ class _ShimCursor:
                 if state["table"] == params[1]
                 and state["deptype"] in deptypes
             ]
+        elif "nspowner" in sql:
+            state = self._conn._schema_state
+            self._rows = [(state["owner"], state["comment"])]
+        elif "pg_default_acl" in sql:
+            self._rows = list(self._conn._schema_state["grants"])
         elif "aclexplode(s.relacl)" in sql:
             state = self._conn._sequences.get(params[1])
             if state is None:
@@ -3014,6 +3019,11 @@ class _ShimConnection:
         self._index_options = {}
         self._constraints = {}
         self._implicit_sequence_publications = []
+        self._schema_state = {
+            "owner": "postgres",
+            "comment": None,
+            "grants": [],
+        }
         self.commits = 0
 
     def cursor(self):
@@ -3488,6 +3498,45 @@ class PostgresAdapterShimTests(unittest.TestCase):
         # Agent row undone; the human's statistics drop stands.
         self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
         self.assertEqual(self.conn._statistics["notes"], [])
+
+    def test_schema_grant_and_default_privileges_are_hashed(self):
+        # A GRANT ON SCHEMA and ALTER DEFAULT PRIVILEGES touch no
+        # existing table, so canonical() over tables alone called
+        # the database identical with access handed out to the
+        # whole schema and to every future table in it.
+        self.conn._schema_state["grants"] = [
+            ("grant", None, None, "reader", "USAGE", True),
+        ]
+        granted = self.db.canonical()
+        # The same privilege from a second grantor is the same
+        # effective state, as with table grants.
+        self.conn._schema_state["grants"].append(
+            ("grant", None, None, "reader", "USAGE", False)
+        )
+        self.assertEqual(self.db.canonical(), granted)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        self.conn._schema_state["grants"].append(
+            (
+                "default-schema",
+                "postgres",
+                "r",
+                "reader",
+                "SELECT",
+                False,
+            )
+        )
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's default privilege stands,
+        # reported rather than silently reversed.
+        self.assertEqual(self.db.get_table("notes"), [{"id": 1, "body": "keep me"}])
+        self.assertIn(
+            ("default-schema", "postgres", "r", "reader", "SELECT", False),
+            self.conn._schema_state["grants"],
+        )
 
     def _seed_serial(self, last_value=3):
         cur = self.conn.cursor()
@@ -6317,6 +6366,65 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.assertIn("dependencies", definition)
             self.assertIn("ndistinct", definition)
         self.raw.commit()
+
+    def test_schema_grant_and_default_privileges_are_hashed(self):
+        # Live mirror of the shim test: schema grants and default
+        # privileges touch no existing table, so they were
+        # invisible to canonical() while handing out access to
+        # the schema and to every future table in it.
+        with self.raw.cursor() as cur:
+            cur.execute("DROP SCHEMA IF EXISTS txguard_probe CASCADE")
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+            cur.execute("CREATE SCHEMA txguard_probe")
+            cur.execute(
+                "CREATE TABLE txguard_probe.notes "
+                "(id int primary key, body text)"
+            )
+            cur.execute(
+                "INSERT INTO txguard_probe.notes VALUES (1, 'keep me')"
+            )
+        self.raw.commit()
+        db = PostgresAdapter(
+            os.environ["TXGUARD_TEST_PG_DSN"], schema="txguard_probe"
+        )
+        try:
+            before = db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "GRANT USAGE, CREATE ON SCHEMA txguard_probe "
+                    "TO txguard_reader"
+                )
+                cur.execute(
+                    "ALTER DEFAULT PRIVILEGES IN SCHEMA txguard_probe "
+                    "GRANT SELECT ON TABLES TO txguard_reader"
+                )
+                cur.execute(
+                    "COMMENT ON SCHEMA txguard_probe IS 'probe'"
+                )
+            self.raw.commit()
+            self.assertNotEqual(db.canonical(), before)
+            state = db._schema_state()
+            self.assertIn(
+                ["grant", None, None, "txguard_reader", "CREATE", False],
+                state["grants"],
+            )
+            self.assertIn(
+                [
+                    "default-schema",
+                    state["owner"],
+                    "r",
+                    "txguard_reader",
+                    "SELECT",
+                    False,
+                ],
+                state["grants"],
+            )
+            self.assertEqual(state["comment"], "probe")
+        finally:
+            db.close()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP SCHEMA txguard_probe CASCADE")
+            self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
         with self.raw.cursor() as cur:

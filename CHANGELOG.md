@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.93 - 2026-12-19
+
+Postgres schema state joins the canonical hash. A GRANT USAGE,
+CREATE ON SCHEMA and an ALTER DEFAULT PRIVILEGES GRANT SELECT
+ON TABLES touch no existing table, so canonical() over tables
+alone called the database identical with access handed out to
+the whole schema and to every future table created in it.
+Owner, comment, schema grants, and default privileges
+(schema-scoped and global, since global ones apply to objects
+created in this schema too) are now captured, grants collapsed
+to the effective privilege per grantee as table grants are.
+Schema DDL is reported as a hash mismatch, never reversed: the
+adapter does not own it.
+
+- 454 tests (2 new: shim schema grant + default privilege
+  rollback mismatch with grantor collapse, live Postgres
+  schema grant, default privileges, and comment hashed).
+
 ## 0.21.92 - 2026-12-19
 
 Device nodes record their major/minor numbers. A char or block
