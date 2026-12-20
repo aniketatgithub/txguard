@@ -53,8 +53,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .journal import (link_id, link_mtime_ns, owner_state,
-                      read_capped, restore_meta, restore_owner,
+from .journal import (clear_blocking_flags, flags_state, link_id,
+                      link_mtime_ns, owner_state, read_capped,
+                      restore_flags, restore_meta, restore_owner,
                       special_type, xattr_state)
 
 # Diffs load both sides; past this, report difference without
@@ -79,6 +80,7 @@ class GitSnapshot:
     xattrs_digest: Optional[str] = None  # detects oversize changes
     xattrs_oversize: bool = False  # values over cap: detected only
     owner: Optional[tuple] = None  # (uid, gid); chown is state too
+    flags: Optional[int] = None  # journaled inode flags (chattr)
 
 
 class GitJournal:
@@ -142,7 +144,7 @@ class GitJournal:
             stored, digest, oversize = xattr_state(path)
             return GitSnapshot(
                 oid=None, directory=True, xattrs=stored,
-                owner=owner_state(path),
+                owner=owner_state(path), flags=flags_state(path),
                 xattrs_digest=digest, xattrs_oversize=oversize,
                 mode=(stat.S_IMODE(path.stat().st_mode)
                       if os.name == "posix" else None))
@@ -166,6 +168,7 @@ class GitJournal:
         return GitSnapshot(oid=oid, executable=executable, mode=mode,
                            owner=(st.st_uid, st.st_gid)
                            if os.name == "posix" else None,
+                           flags=flags_state(path),
                            nlink=st.st_nlink, link_id=link_id(st),
                            mtime_ns=st.st_mtime_ns, xattrs=stored,
                            xattrs_digest=digest,
@@ -254,6 +257,9 @@ class GitJournal:
             if include_mode and snapshot.owner is not None \
                     and owner_state(path) != snapshot.owner:
                 return False
+            if include_mode and snapshot.flags is not None \
+                    and flags_state(path) != snapshot.flags:
+                return False
             return not include_mode \
                 or snapshot.xattrs_digest is None \
                 or xattr_state(path)[1] == snapshot.xattrs_digest
@@ -289,6 +295,9 @@ class GitJournal:
         if include_mode and snapshot.owner is not None \
                 and owner_state(path) != snapshot.owner:
             return False
+        if include_mode and snapshot.flags is not None \
+                and flags_state(path) != snapshot.flags:
+            return False
         return not include_mode or (
             (snapshot.mtime_ns is None
              or path.stat().st_mtime_ns == snapshot.mtime_ns)
@@ -307,6 +316,14 @@ class GitJournal:
             path.rmdir()
 
     def restore(self, path: Path, snapshot: GitSnapshot) -> None:
+        # Blocking flags first: immutable/append the snapshot does
+        # not carry would stop the clear/write/chmod below. An
+        # absent/symlink/special snapshot records no flags, so any
+        # blocking bit on the current file is the agent's.
+        clear_blocking_flags(
+            path,
+            snapshot.flags if snapshot.directory
+            or snapshot.oid is not None else 0)
         if snapshot.directory:
             if not path.is_dir() or path.is_symlink():
                 self._clear(path)
@@ -316,6 +333,7 @@ class GitJournal:
             if snapshot.mode is not None and os.name == "posix":
                 path.chmod(snapshot.mode)
             restore_meta(path, None, snapshot.xattrs)
+            restore_flags(path, snapshot.flags)
             return
         if snapshot.symlink is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -361,6 +379,7 @@ class GitJournal:
                 else:
                     path.chmod(mode & ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
         restore_meta(path, snapshot.mtime_ns, snapshot.xattrs)
+        restore_flags(path, snapshot.flags)
 
     def diff(self, rel: str, prior: GitSnapshot, current: Path) -> str:
         """Unified diff from the snapshot to the file's current state."""

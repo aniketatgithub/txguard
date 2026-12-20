@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.91 - 2026-12-19
+
+Inode flags are journaled state, closing the privilege family
+ownership and ACLs opened. Clearing immutable/append strips a
+protection no byte, mode, or mtime change shows, and setting
+them locks a file, or a whole directory, against the owner's
+own undo; both recorded zero changes, a Guard transaction
+reported hash-identical with the lock or the stripped
+protection left in place, and undo claimed clean. The
+user-settable chattr bits (immutable, append, nodump, noatime,
+sync, dirsync, nocow, dax, and peers) now record on files and
+directories on every surface (hook recorder, Guard memory and
+git backends, state hash, concurrent manifest);
+filesystem-managed status bits (extents, index, inline data,
+verity, encryption) are not recorded, because they move as a
+side effect of ordinary writes. Undo clears blocking
+immutable/append bits before any byte, mode, owner, or xattr
+restore and reapplies recorded flags last, so a restored
+protection never blocks its own restore. Immutable/append set
+and clear need CAP_LINUX_IMMUTABLE, so a restore this process
+cannot perform is named a conflict and leaves the file
+untouched, never clean. Flags are Linux-only
+(FS_IOC_GETFLAGS); symlinks, special files, and paths this
+process cannot open for reading do not record them, and legacy
+journal entries without the field are never judged or stripped.
+
+- 451 tests (5 new: hook flag change record/undo + human flag
+  conflict, hook directory flag, Guard journaled flag rollback,
+  untouched flag concurrent, git snapshot match/restore; flag
+  tests skip where chattr is not usable), bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.90 - 2026-12-19
 
 POSIX ACLs and file capabilities are journaled state, closing

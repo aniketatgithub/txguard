@@ -1,15 +1,20 @@
-"""mtime, recorded xattrs, and ownership are journaled state.
+"""mtime, recorded xattrs, ownership, and inode flags are state.
 
 A touch-only edit (mtime reset to hide a change, build-cache
 poisoning), a stripped xattr, a chown handing the file to
 another uid/gid, a POSIX ACL granting a named user access the
-mode bits do not show, or a file capability grant, all with no
-byte/mode/mtime change, used to record zero changes and undo
-clean. Directory mtime is excluded (contents churn it);
-atime/ctime are never journaled.
+mode bits do not show, a file capability grant, or a chattr flag
+change (immutable/append stripped or planted, nodump/noatime),
+all with no byte/mode/mtime change, used to record zero changes
+and undo clean. Directory mtime is excluded (contents churn
+it); atime/ctime are never journaled.
 """
 
 import os
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import shutil
 import struct
 import subprocess
@@ -66,6 +71,41 @@ def acl_blob(path: Path) -> bytes:
                (0x20, 4, 0xFFFFFFFF)]
     return struct.pack("<I", 2) + b"".join(
         struct.pack("<HHI", *e) for e in entries)
+
+
+FLAG_NODUMP = 0x40
+FLAG_NOATIME = 0x80
+
+
+def get_flags(path: Path) -> int:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return struct.unpack(
+            "i", fcntl.ioctl(fd, 0x80086601, struct.pack("i", 0)))[0]
+    finally:
+        os.close(fd)
+
+
+def set_flags(path: Path, value: int):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        fcntl.ioctl(fd, 0x40086602, struct.pack("i", value))
+    finally:
+        os.close(fd)
+
+
+def try_flags(test, path: Path) -> int:
+    """Current flags, skipping where chattr is not usable here
+    (non-Linux, or a filesystem without FS_IOC_GETFLAGS)."""
+    if fcntl is None:
+        test.skipTest("no fcntl")
+    try:
+        base = get_flags(path)
+        set_flags(path, base | FLAG_NODUMP)
+        set_flags(path, base)
+    except OSError:
+        test.skipTest("cannot set inode flags here")
+    return base
 
 
 def try_setxattr(test, path: Path, name: str, value: bytes):
@@ -285,6 +325,37 @@ class HookMetadataTests(unittest.TestCase):
         self.assertTrue(report.clean, report.conflicts)
         self.assertNotIn("security.capability", os.listxattr(f))
 
+    def test_flag_change_recorded_undone_and_human_change_conflicts(self):
+        f = self.ws / "a.txt"
+        f.write_text("hello\n")
+        base = try_flags(self, f)
+        entry = self.run_tool(
+            lambda: set_flags(f, base | FLAG_NODUMP))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(get_flags(f) & FLAG_NODUMP, 0)
+        # A human flag change after the agent's edit is a
+        # conflict: undo must not strip flags the human just set.
+        entry = self.run_tool(lambda: f.write_text("agent\n"),
+                              tool="Write", target=f)
+        set_flags(f, get_flags(f) | FLAG_NOATIME)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(f.read_text(), "agent\n")
+        self.assertTrue(get_flags(f) & FLAG_NOATIME)
+
+    def test_dir_flag_change_recorded_and_undone(self):
+        d = self.ws / "sub"
+        d.mkdir()
+        base = try_flags(self, d)
+        entry = self.run_tool(
+            lambda: set_flags(d, base | FLAG_NODUMP))
+        self.assertEqual(len(entry["changes"]), 1)
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual(get_flags(d) & FLAG_NODUMP, 0)
+
 
 class GuardMetadataTests(unittest.TestCase):
     def setUp(self):
@@ -425,6 +496,34 @@ class GuardMetadataTests(unittest.TestCase):
         self.assertEqual(
             os.getxattr(other, "security.capability"), CAPABILITY)
 
+    def test_flag_on_journaled_file_rolled_back(self):
+        f = self.root / "app.py"
+        base = try_flags(self, f)
+        before = self.guard.state_hash()
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            set_flags(f, base | FLAG_NODUMP)
+        report = tx.rollback()
+        self.assertEqual(report.conflicts, [])
+        self.assertTrue(report.hash_match)
+        self.assertEqual(self.guard.state_hash(), before)
+        self.assertEqual(get_flags(f) & FLAG_NODUMP, 0)
+
+    def test_untouched_flag_change_is_concurrent_conflict(self):
+        other = self.root / "other.txt"
+        other.write_text("other\n")
+        base = try_flags(self, other)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            set_flags(other, base | FLAG_NODUMP)
+        report = tx.rollback()
+        self.assertFalse(report.clean)
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("other.txt" in c
+                            for c in report.conflicts))
+        # Preserved, not silently cleared: never journaled.
+        self.assertTrue(get_flags(other) & FLAG_NODUMP)
+
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")
 class GitMetadataTests(unittest.TestCase):
@@ -505,6 +604,18 @@ class GitMetadataTests(unittest.TestCase):
         self.assertTrue(journal.matches(f, snap))
         self.assertEqual(
             os.getxattr(f, "system.posix_acl_access"), blob)
+
+    def test_flag_snapshot_matches_and_restore(self):
+        journal = GitJournal(self.root)
+        f = self.root / "tracked.txt"
+        base = try_flags(self, f)
+        snap = journal.snapshot(f)
+        set_flags(f, base | FLAG_NODUMP)
+        self.assertTrue(journal.matches(f, snap, include_mode=False))
+        self.assertFalse(journal.matches(f, snap))
+        journal.restore(f, snap)
+        self.assertTrue(journal.matches(f, snap))
+        self.assertEqual(get_flags(f) & FLAG_NODUMP, 0)
 
 
 if __name__ == "__main__":

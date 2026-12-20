@@ -62,8 +62,9 @@ from urllib.parse import quote, quote_plus, unquote_plus
 
 from ._canonical import canonical_json
 from .git_journal import GitJournal, GitSnapshot
-from .journal import (hash_file, inode_id, link_id, link_mtime_ns,
-                      owner_state, read_capped, restore_meta,
+from .journal import (clear_blocking_flags, flags_state, hash_file,
+                      inode_id, link_id, link_mtime_ns, owner_state,
+                      read_capped, restore_flags, restore_meta,
                       restore_owner, scan_file, special_type,
                       xattr_state)
 
@@ -4069,6 +4070,8 @@ class Guard:
                 h.update(b"\x00")
                 h.update(str(owner_state(path)).encode())
                 h.update(b"\x00")
+                h.update(str(flags_state(path)).encode())
+                h.update(b"\x00")
                 continue
             special = special_type(path)
             if special is not None:
@@ -4113,6 +4116,11 @@ class Guard:
             # not hash-identical.
             h.update(str(owner_state(path)).encode())
             h.update(b"\x00")
+            # Inode flags are state: a rollback that leaves an
+            # agent immutable/append lock (or a stripped one)
+            # behind is not hash-identical.
+            h.update(str(flags_state(path)).encode())
+            h.update(b"\x00")
             with path.open("rb") as fh:
                 while chunk := fh.read(1_048_576):
                     h.update(chunk)
@@ -4152,6 +4160,7 @@ class Guard:
         assert tx is not None
         path = self._lexical(rel)
         tx._file_owners[rel] = owner_state(path)
+        tx._file_flags[rel] = flags_state(path)
         if self.file_journal is not None:
             tx._file_snapshots[rel] = self.file_journal.snapshot(path)
             tx._file_meta[rel] = None  # GitSnapshot carries meta
@@ -4264,6 +4273,7 @@ class Guard:
                     stat.S_IMODE(path.stat().st_mode)
                     if os.name == "posix" else None,
                     xattr_state(path)[1], owner_state(path),
+                    flags_state(path),
                 )
                 continue
             special = special_type(path)
@@ -4284,6 +4294,7 @@ class Guard:
                 stat.S_IMODE(st.st_mode) if os.name == "posix" else None,
                 st.st_nlink,
                 xattr_state(path)[1], owner_state(path),
+                flags_state(path),
             )
         tables = {
             name: canonical_json(self.db.get_table(name))
@@ -4728,6 +4739,7 @@ class Transaction:
         self._file_snapshots: dict[str, Optional[bytes]] = {}
         self._file_modes: dict[str, Optional[int]] = {}
         self._file_owners: dict[str, Optional[tuple]] = {}
+        self._file_flags: dict[str, Optional[int]] = {}
         self._file_link_ids: dict[str, Optional[str]] = {}
         self._file_meta: dict[str, Optional[tuple]] = {}
         self._table_snapshots: dict[str, Optional[list]] = {}
@@ -4868,6 +4880,7 @@ class Transaction:
         self._file_snapshots.clear()
         self._file_modes.clear()
         self._file_owners.clear()
+        self._file_flags.clear()
         self._file_link_ids.clear()
         self._file_meta.clear()
         self._table_snapshots.clear()
@@ -4916,6 +4929,9 @@ class Transaction:
         prior_owner = self._file_owners.get(rel)
         owner_at_prior = (prior is None or prior_owner is None
                           or owner_state(path) == prior_owner)
+        prior_flags = self._file_flags.get(rel)
+        flags_at_prior = (prior is None or prior_flags is None
+                          or flags_state(path) == prior_flags)
         current_mode = _posix_mode(path)
         prior_meta = self._file_meta.get(rel)
         if prior_meta is None or prior is None:
@@ -4944,7 +4960,8 @@ class Transaction:
                 and prior_meta[0] == path.stat().st_mtime_ns
                 and prior_meta[2] == xattr_state(path)[1])
         if current == prior and current_mode == prior_mode \
-                and meta_at_prior and owner_at_prior:
+                and meta_at_prior and owner_at_prior \
+                and flags_at_prior:
             restored.append(f"file {rel} (already at prior state)")
             return
         if current == prior and prior is not None:
@@ -4960,6 +4977,7 @@ class Transaction:
                         restore_meta(path, prior_meta[0], None,
                                      follow_symlinks=False)
                 else:
+                    clear_blocking_flags(path, prior_flags)
                     restore_owner(path, prior_owner)
                     if prior_mode is not None and os.name == "posix" \
                             and not path.is_symlink():
@@ -4970,6 +4988,7 @@ class Transaction:
                             None if isinstance(prior, tuple)
                             and prior[0] == "dir" else prior_meta[0],
                             prior_meta[1])
+                    restore_flags(path, prior_flags)
             except OSError:
                 conflicts.append(
                     f"file {rel} (metadata restore failed; "
@@ -5016,6 +5035,18 @@ class Transaction:
             conflicts.append(
                 f"file {rel} (concurrent edit overwritten by force=True)"
             )
+        if not (isinstance(prior, tuple) and prior[0] == "oversize"):
+            try:
+                clear_blocking_flags(
+                    path,
+                    prior_flags if isinstance(prior, bytes)
+                    or (isinstance(prior, tuple)
+                        and prior[0] == "dir") else 0)
+            except OSError:
+                conflicts.append(
+                    f"file {rel} (inode flags cannot be cleared by "
+                    "this process; left untouched)")
+                return
         # Hardlink identity: a deleted or replaced multiply-linked
         # file relinks to a surviving sibling in the workspace
         # instead of returning as a copy that breaks the link.
@@ -5047,6 +5078,7 @@ class Transaction:
                         path.rmdir()
                     path.parent.mkdir(parents=True, exist_ok=True)
                     os.link(sibling, path)
+                    restore_flags(path, prior_flags)
                 except OSError:
                     conflicts.append(
                         f"file {rel} (hardlink relink failed; "
@@ -5075,6 +5107,7 @@ class Transaction:
                     path.chmod(prior[1])
                 if prior_meta is not None:
                     restore_meta(path, None, prior_meta[1])
+                restore_flags(path, prior_flags)
                 restored.append(f"file {rel} (prior directory restored)")
             elif isinstance(prior, tuple) and prior[0] == "special":
                 if prior[1] != "fifo":
@@ -5132,6 +5165,7 @@ class Transaction:
                     path.chmod(prior_mode)
                 if prior_meta is not None:
                     restore_meta(path, prior_meta[0], prior_meta[1])
+                restore_flags(path, prior_flags)
                 restored.append(f"file {rel} (prior bytes restored)")
         except OSError:
             conflicts.append(
@@ -5256,6 +5290,7 @@ class Transaction:
                         "the link, rollback skipped)")
                     return
                 try:
+                    clear_blocking_flags(path, prior.flags)
                     if path.is_symlink() or path.is_file() \
                             or special_type(path) is not None:
                         path.unlink()
@@ -5263,6 +5298,7 @@ class Transaction:
                         path.rmdir()
                     path.parent.mkdir(parents=True, exist_ok=True)
                     os.link(sibling, path)
+                    restore_flags(path, prior.flags)
                 except OSError:
                     conflicts.append(
                         f"file {rel} (hardlink relink failed; "

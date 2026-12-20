@@ -31,6 +31,7 @@ import math
 import re
 import os
 import stat
+import struct
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -198,6 +199,115 @@ def restore_owner(path: Path, owner) -> None:
     if owner_state(path) == wanted:
         return
     os.lchown(path, wanted[0], wanted[1])
+
+
+# Inode flags (chattr) are journaled state like mode and ownership:
+# clearing immutable/append removes a protection no byte, mode, or
+# mtime change shows, and setting them locks a file (or a whole
+# directory) against the owner's own undo, so a flag-blind journal
+# records zero changes and claims clean with the lock or the
+# stripped protection left in place. Only the user-settable bits
+# are recorded; filesystem-managed status bits (extents, index,
+# inline data, verity, encryption) move as a side effect of
+# ordinary writes and are not state anyone set. Immutable/append
+# set and clear need CAP_LINUX_IMMUTABLE, so a restore this
+# process cannot perform raises and callers name it a conflict,
+# never a clean undo. Linux-only (FS_IOC_GETFLAGS); a filesystem
+# or platform without it, a symlink (flags are not settable on a
+# link), a special file, or a path this process cannot open for
+# reading returns None: flags are not state there.
+_FS_IOC_GETFLAGS = 0x80086601
+_FS_IOC_SETFLAGS = 0x40086602
+_FLAG_IMMUTABLE = 0x00000010
+_FLAG_APPEND = 0x00000020
+_BLOCKING_FLAGS = _FLAG_IMMUTABLE | _FLAG_APPEND
+_JOURNALED_FLAGS = (
+    0x00000001  # secure deletion
+    | 0x00000002  # undelete
+    | 0x00000004  # compress
+    | 0x00000008  # synchronous updates
+    | _FLAG_IMMUTABLE
+    | _FLAG_APPEND
+    | 0x00000040  # nodump
+    | 0x00000080  # noatime
+    | 0x00000400  # nocompress
+    | 0x00004000  # journal data
+    | 0x00008000  # notail
+    | 0x00010000  # dirsync
+    | 0x00020000  # topdir
+    | 0x00800000  # nocow
+    | 0x02000000  # dax
+    | 0x20000000  # project inheritance
+    | 0x40000000  # casefold
+)
+
+
+def _flags_ioctl(path: Path, request: int, value: int) -> int:
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        out = fcntl.ioctl(fd, request, struct.pack("i", value))
+        return struct.unpack("i", out)[0] & 0xFFFFFFFF
+    finally:
+        os.close(fd)
+
+
+def flags_state(path: Path) -> Optional[int]:
+    """Journaled inode flags of a file/directory, or None where
+    they cannot be read (see the mask comment above)."""
+    if fcntl is None or os.name != "posix":
+        return None
+    try:
+        mode = path.lstat().st_mode
+    except OSError:
+        return None
+    if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+        return None
+    try:
+        return _flags_ioctl(path, _FS_IOC_GETFLAGS, 0) \
+            & _JOURNALED_FLAGS
+    except OSError:
+        return None
+
+
+def clear_blocking_flags(path: Path, wanted: Optional[int]) -> None:
+    """Clear immutable/append bits the recorded state does not
+    carry, before any byte/mode/owner/xattr restore: those bits
+    block writes, chmod, chown, utime, and unlink itself, so the
+    rest of undo cannot run until they are gone. ``wanted`` None
+    means not recorded (legacy entry, unsupported filesystem):
+    never strip a protection the journal never saw. Raises
+    OSError when this process lacks CAP_LINUX_IMMUTABLE to clear
+    a bit the agent set; callers name that a conflict and leave
+    the file untouched."""
+    if wanted is None:
+        return
+    current = flags_state(path)
+    if current is None:
+        return
+    extra = current & _BLOCKING_FLAGS & ~wanted
+    if not extra:
+        return
+    raw = _flags_ioctl(path, _FS_IOC_GETFLAGS, 0)
+    _flags_ioctl(path, _FS_IOC_SETFLAGS, raw & ~extra)
+
+
+def restore_flags(path: Path, wanted: Optional[int]) -> None:
+    """Make the journaled flag bits exactly ``wanted`` (None:
+    no-op, not recorded), preserving filesystem-managed bits.
+    Run last in a restore: reapplying immutable/append before
+    bytes/mode/mtime land would block the restore itself."""
+    if wanted is None:
+        return
+    current = flags_state(path)
+    if current == wanted:
+        return
+    if current is None:
+        # Recorded readable, now unreadable: claiming clean would
+        # leave whatever flags are there unjudged.
+        raise OSError(f"cannot read inode flags of {path}")
+    raw = _flags_ioctl(path, _FS_IOC_GETFLAGS, 0)
+    _flags_ioctl(path, _FS_IOC_SETFLAGS,
+                 (raw & ~_JOURNALED_FLAGS) | (wanted & _JOURNALED_FLAGS))
 
 
 # Privilege-granting xattrs recorded alongside user.*: a POSIX ACL
@@ -714,6 +824,7 @@ class Journal:
                 "mode": None, "symlink": None, "dir": False,
                 "special": None, "nlink": None, "link_id": None,
                 "mtime_ns": None, "xattrs": None, "owner": None,
+                "flags": None,
                 "xattrs_digest": None, "xattrs_oversize": False,
                 "target_mtime_ns": None,
                 "parent_resolved": parent_resolved,
@@ -734,6 +845,7 @@ class Journal:
                 stored, digest, oversize = xattr_state(path)
                 return dict(base, dir=True, xattrs=stored,
                             owner=owner_state(path),
+                            flags=flags_state(path),
                             xattrs_digest=digest,
                             xattrs_oversize=oversize, mode=(
                                 stat.S_IMODE(path.stat().st_mode)
@@ -758,6 +870,7 @@ class Journal:
             return dict(base, unreadable=True)
         stored, digest, oversize = xattr_state(path)
         snap = dict(base, mode=mode, owner=(st.st_uid, st.st_gid),
+                    flags=flags_state(path),
                     nlink=st.st_nlink,
                     link_id=link_id(st), hash=digest_hash,
                     mtime_ns=st.st_mtime_ns, xattrs=stored,
@@ -1072,7 +1185,8 @@ class Journal:
                     b.get("mtime_ns") == a.get("mtime_ns") and \
                     b.get("xattrs_digest") == a.get("xattrs_digest") and \
                     b.get("target_mtime_ns") == a.get("target_mtime_ns") and \
-                    owner_tuple(b.get("owner")) == owner_tuple(a.get("owner")):
+                    owner_tuple(b.get("owner")) == owner_tuple(a.get("owner")) and \
+                    b.get("flags") == a.get("flags"):
                 continue
             changes.append({
                 "path": path,
@@ -1093,6 +1207,7 @@ class Journal:
                 "before_target_mtime_ns": b.get("target_mtime_ns"),
                 "before_owner": (list(owner_tuple(b.get("owner")))
                                  if b.get("owner") else None),
+                "before_flags": b.get("flags"),
                 "before_parent_resolved": (
                     b.get("parent_resolved")
                     or a.get("parent_resolved")),
@@ -1109,6 +1224,7 @@ class Journal:
                 "after_target_mtime_ns": a.get("target_mtime_ns"),
                 "after_owner": (list(owner_tuple(a.get("owner")))
                                 if a.get("owner") else None),
+                "after_flags": a.get("flags"),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -1207,7 +1323,9 @@ class Journal:
                 and change.get("before_target_mtime_ns")
                 == change.get("after_target_mtime_ns")
                 and owner_tuple(change.get("before_owner"))
-                == owner_tuple(change.get("after_owner")))
+                == owner_tuple(change.get("after_owner"))
+                and change.get("before_flags")
+                == change.get("after_flags"))
 
     @staticmethod
     def _parent_swapped(change: dict, entry: dict,
@@ -1328,7 +1446,11 @@ class Journal:
                 or ("after_target_mtime_ns" in change
                     and change.get("after_target_mtime_ns") is not None
                     and current.get("target_mtime_ns")
-                    != change.get("after_target_mtime_ns")))
+                    != change.get("after_target_mtime_ns"))
+                or ("after_flags" in change
+                    and change.get("after_flags") is not None
+                    and current.get("flags")
+                    != change.get("after_flags")))
             meta_at_before = (
                 (change.get("before_mtime_ns") is None
                  or current.get("mtime_ns")
@@ -1338,7 +1460,11 @@ class Journal:
                      == change.get("before_xattrs_digest"))
                 and (change.get("before_target_mtime_ns") is None
                      or current.get("target_mtime_ns")
-                     == change.get("before_target_mtime_ns")))
+                     == change.get("before_target_mtime_ns"))
+                and ("before_flags" not in change
+                     or change.get("before_flags") is None
+                     or current.get("flags")
+                     == change.get("before_flags")))
             if not self._nlink_only(change) and \
                     cur_hash == change.get("before_hash") and \
                     cur_absent == bool(change.get("before_absent")) and \
@@ -1381,6 +1507,30 @@ class Journal:
                         f"link count {current.get('nlink')} != "
                         f"{change.get('before_nlink')}, not undoable)")
                 continue
+            # Immutable/append bits the before-state does not carry
+            # block every restore step below (writes, chmod, unlink
+            # itself); clear them first, or name the conflict and
+            # leave the file untouched when this process cannot.
+            # A created path (absent/symlink/special before) carries
+            # no recorded flags, so any blocking bit now is the
+            # agent's and clears the same way. Legacy entries
+            # without the field are never judged or stripped.
+            if "before_flags" in change:
+                wanted_flags = change.get("before_flags")
+                if change.get("before_absent") \
+                        or change.get("before_symlink") is not None \
+                        or change.get("before_special"):
+                    wanted_flags = 0
+                try:
+                    clear_blocking_flags(path, wanted_flags)
+                except OSError:
+                    report.conflicts.append(
+                        f"{path} (inode flags "
+                        f"{current.get('flags'):#x} cannot be cleared "
+                        f"by this process, not undoable)"
+                        if isinstance(current.get("flags"), int)
+                        else str(path))
+                    continue
             before_link = change.get("before_symlink")
             if before_link is not None:
                 if before_link == change.get("after_symlink") and \
@@ -1451,6 +1601,7 @@ class Journal:
                         raise OSError("xattrs oversize")
                     restore_meta(path, None,
                                  change.get("before_xattrs"))
+                    restore_flags(path, change.get("before_flags"))
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -1477,6 +1628,7 @@ class Journal:
                     self._clear_path(path)
                     path.parent.mkdir(parents=True, exist_ok=True)
                     os.link(sibling, path)
+                    restore_flags(path, change.get("before_flags"))
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -1505,6 +1657,7 @@ class Journal:
                         path.chmod(before_mode)
                     restore_meta(path, change.get("before_mtime_ns"),
                                  change.get("before_xattrs"))
+                    restore_flags(path, change.get("before_flags"))
                     report.restored.append(str(path))
                 except OSError:
                     report.conflicts.append(str(path))
@@ -1579,6 +1732,7 @@ class Journal:
             try:
                 restore_meta(path, change.get("before_mtime_ns"),
                              change.get("before_xattrs"))
+                restore_flags(path, change.get("before_flags"))
             except OSError:
                 report.conflicts.append(str(path))
                 continue
