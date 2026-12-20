@@ -247,6 +247,76 @@ class SQLiteAdapterTests(unittest.TestCase):
             [],
         )
 
+    def test_human_dropped_view_is_hash_mismatch_not_silent(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE VIEW user_names AS SELECT id, name FROM users")
+        conn.execute(
+            "CREATE TRIGGER user_names_insert INSTEAD OF INSERT "
+            "ON user_names BEGIN "
+            "INSERT INTO users (id, name) VALUES (NEW.id, NEW.name); END"
+        )
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DROP VIEW user_names")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        # Rows are undone, the human's view drop (and its INSTEAD OF
+        # trigger) is not silently reversed, and the state no longer
+        # claims hash-identical.
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        self.assertEqual(
+            self.raw(
+                "SELECT name FROM sqlite_master WHERE name='user_names'"
+            ),
+            [],
+        )
+
+    def test_virtual_table_rollback_hash_identical_shadows_excluded(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute("CREATE VIRTUAL TABLE ft USING fts5(content)")
+        except sqlite3.OperationalError:
+            self.skipTest("FTS5 not compiled into this SQLite")
+        conn.execute(
+            "INSERT INTO ft(content) VALUES ('hello world'), ('foo bar')"
+        )
+        conn.execute("CREATE TABLE ft_user (id INTEGER)")
+        conn.commit()
+        conn.close()
+        # Shadow tables are storage, not user tables; a user table
+        # sharing the prefix is still enumerated.
+        self.assertIn("ft", self.db.table_names())
+        self.assertIn("ft_user", self.db.table_names())
+        self.assertNotIn("ft_data", self.db.table_names())
+        with self.guard.transaction() as tx:
+            tx.call("db_delete_rows", table="ft")
+            self.assertEqual(self.raw("SELECT COUNT(*) FROM ft"), [(0,)])
+        report = tx.rollback()
+        # Rows restored through the virtual table itself; rebuilt
+        # shadow bytes differing must not false-alarm the undo.
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT content FROM ft WHERE ft MATCH 'hello'"),
+            [("hello world",)],
+        )
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="ft")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT content FROM ft ORDER BY rowid"),
+            [("hello world",), ("foo bar",)],
+        )
+
     def fk_guard(self, on_delete):
         """A Guard on a connection with foreign_keys=ON: users ->
         notes -> tags, one row each."""

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.75 - 2026-12-19
+
+SQLite canonical state now tells the truth about views
+and virtual tables. Views and their INSTEAD OF triggers
+were invisible to the hash, so a view dropped or
+redefined outside the adapter still reported a
+hash-identical rollback; they are hashed now, and an
+outside change is preserved and reported as a mismatch,
+like a human-dropped index. Virtual-table shadow tables
+(FTS5 ft_data/ft_idx, rtree rt_node, and friends) were
+enumerated and hashed as user tables, so deleting and
+restoring FTS5 rows exactly still reported a mismatch
+because the rebuilt index bytes differ; shadows are now
+excluded from enumeration and hashing while the virtual
+table itself snapshots, drops, and restores through its
+own rows, and a user table that merely shares the prefix
+stays enumerated.
+
+- 416 tests (2 new: human-dropped view, FTS5 delete and
+  drop rollback), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.74 - 2026-12-19
 
 Postgres subpartitioned-partition index names are now

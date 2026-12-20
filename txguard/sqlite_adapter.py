@@ -9,7 +9,15 @@ and triggers on the table die with a DROP TABLE, so their CREATE
 statements are captured with the schema and recreated after the rows
 are back (after, so a restored trigger does not fire on the restore
 itself). Dependents are part of the canonical state, so losing one
-can never report a hash-identical rollback.
+can never report a hash-identical rollback. Views and their
+INSTEAD OF triggers are canonical state too: the adapter has no
+view mutation surface, so a view dropped or redefined outside it
+is preserved and reported as a hash mismatch, never silently
+reversed or silently ignored. Virtual tables (FTS5, rtree) are
+snapshotted and restored through their own rows; their shadow
+tables are implementation storage whose bytes legitimately differ
+after an exact row restore, so shadows are excluded from table
+enumeration and hashing rather than false-alarming every undo.
 
 With ``PRAGMA foreign_keys=ON``, deleting or dropping a parent table
 also cascades into child tables (ON DELETE CASCADE removes child
@@ -278,12 +286,67 @@ class SQLiteAdapter:
                 except sqlite3.Error:
                     pass
 
+    def _shadow_tables(self) -> set[str]:
+        """Shadow tables backing virtual tables (ft_data, ft_idx,
+        rt_node, ...). SQLite creates them with a quoted name in
+        their CREATE TABLE statement and a ``<vtab>_<suffix>`` name;
+        a user table that merely shares the prefix keeps its own
+        unquoted statement and is not a shadow. Shadows are storage
+        for the virtual table's rows, which are snapshotted and
+        restored directly, so enumerating or hashing shadow bytes
+        only false-alarms an exact restore (an FTS5 index rebuilt
+        from the same rows is not byte-identical)."""
+        rows = self._conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()
+        vtabs = [
+            name
+            for name, sql in rows
+            if sql and sql.lstrip().upper().startswith("CREATE VIRTUAL TABLE")
+        ]
+        shadows: set[str] = set()
+        for name, sql in rows:
+            if not sql:
+                continue
+            for vtab in vtabs:
+                if not name.startswith(vtab + "_"):
+                    continue
+                quoted = re.match(
+                    r"(?is)CREATE TABLE\s+(['\"`])" + re.escape(name) + r"\1\s*\(",
+                    sql.lstrip(),
+                ) or re.match(
+                    r"(?is)CREATE TABLE\s+\[" + re.escape(name) + r"\]\s*\(",
+                    sql.lstrip(),
+                )
+                if quoted:
+                    shadows.add(name)
+                break
+        return shadows
+
+    def _views(self) -> dict[str, Optional[str]]:
+        rows = self._conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='view' ORDER BY name"
+        ).fetchall()
+        return {r[0]: r[1] for r in rows}
+
+    def _view_triggers(self) -> dict[str, Optional[str]]:
+        # INSTEAD OF triggers live on views, not tables, so the
+        # per-table dependent capture never sees them.
+        rows = self._conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='trigger' "
+            "AND tbl_name IN (SELECT name FROM sqlite_master "
+            "WHERE type='view') ORDER BY name"
+        ).fetchall()
+        return {r[0]: r[1] for r in rows}
+
     def table_names(self) -> list[str]:
         rows = self._conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"
         ).fetchall()
-        return [r[0] for r in rows]
+        shadows = self._shadow_tables()
+        return [r[0] for r in rows if r[0] not in shadows]
 
     def _columns(self, table: str) -> list[str]:
         return [r[1] for r in self._conn.execute(f'PRAGMA table_info("{table}")')]
@@ -312,7 +375,13 @@ class SQLiteAdapter:
             name: self._dependent_sql(name) for name in self.table_names()
         }
         return json.dumps(
-            {"schemas": schemas, "dependents": dependents, "tables": self.tables},
+            {
+                "schemas": schemas,
+                "dependents": dependents,
+                "views": self._views(),
+                "view_triggers": self._view_triggers(),
+                "tables": self.tables,
+            },
             sort_keys=True,
             default=str,
         )
