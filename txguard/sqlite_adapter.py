@@ -25,7 +25,14 @@ an exact restore reported a hash mismatch. Rowids the adapter
 has seen are remembered per row content for this; a rowid a
 concurrent human row now occupies is never taken, and the row
 falls back to a fresh rowid (reported as a mismatch, like any
-other concurrent change).
+other concurrent change). The application-owned header fields
+(``user_version``, the migration version most ORMs keep there,
+and ``application_id``) are canonical state too: the adapter
+has no surface to change them, so a migration bump outside it
+is preserved and reported as a hash mismatch, never silently
+ignored. Storage pragmas (journal mode, page size, encoding)
+are not hashed; they describe how the file is stored, not what
+the application put in it.
 
 With ``PRAGMA foreign_keys=ON``, deleting or dropping a parent table
 also cascades into child tables (ON DELETE CASCADE removes child
@@ -466,6 +473,17 @@ class SQLiteAdapter:
         nothing in the database."""
         return {name: self.get_table(name) or [] for name in self.table_names()}
 
+    def _header_state(self) -> dict[str, int]:
+        # user_version and application_id are the two header fields
+        # SQLite reserves for the application; user_version is where
+        # migration tools record the schema version. Neither is a
+        # table, so table hashing alone let a concurrent migration
+        # bump pass as a hash-identical rollback.
+        return {
+            name: self._conn.execute(f"PRAGMA {name}").fetchone()[0]
+            for name in ("user_version", "application_id")
+        }
+
     def canonical(self) -> str:
         schemas = {name: self._schema_sql(name) for name in self.table_names()}
         dependents = {
@@ -477,6 +495,7 @@ class SQLiteAdapter:
                 "dependents": dependents,
                 "views": self._views(),
                 "view_triggers": self._view_triggers(),
+                "header": self._header_state(),
                 "tables": self.tables,
             },
             sort_keys=True,

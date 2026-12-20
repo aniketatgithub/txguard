@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.77 - 2026-12-19
+
+SQLite canonical state now covers the application-owned
+header fields. `user_version` (where migration tools record
+the schema version) and `application_id` are not tables, so
+a migration bump outside the adapter passed as a
+hash-identical rollback while the database had moved to a
+new schema version. Both fields are hashed now; an outside
+change is preserved and reported as a mismatch, like a
+human-dropped view. Storage pragmas (journal mode, page
+size, encoding) stay unhashed: they describe how the file
+is stored, not what the application put in it.
+
+- 419 tests (1 new: human migration bump reports a
+  mismatch with rows undone and the bump preserved, exact
+  undo with an unchanged header still hash-identical),
+  bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.76 - 2026-12-19
 
 SQLite rollback now restores a deleted row under its

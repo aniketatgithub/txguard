@@ -280,6 +280,43 @@ class SQLiteAdapterTests(unittest.TestCase):
             [],
         )
 
+    def test_human_migration_bump_is_hash_mismatch_not_silent(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA user_version=3")
+        conn.execute("PRAGMA application_id=1234")
+        conn.commit()
+        conn.close()
+        # Unchanged header: an exact undo still reports hash-identical.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert",
+                table="users",
+                row={"id": 4, "name": "mallory", "score": 0.0},
+            )
+        # A human runs a migration outside the adapter: user_version
+        # is where migration tools record the schema version, and it
+        # is not a table, so table hashing alone missed the bump.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA user_version=4")
+        conn.execute("PRAGMA application_id=9999")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        # Rows are undone, the migration bump is not silently
+        # reversed, and the state no longer claims hash-identical.
+        self.assertFalse(report.hash_match)
+        self.assertEqual(self.raw("SELECT COUNT(*) FROM users"), [(3,)])
+        self.assertEqual(self.raw("PRAGMA user_version"), [(4,)])
+        self.assertEqual(self.raw("PRAGMA application_id"), [(9999,)])
+
     def test_virtual_table_rollback_hash_identical_shadows_excluded(self):
         conn = sqlite3.connect(self.db_path)
         try:
