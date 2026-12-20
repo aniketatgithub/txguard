@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.127 - 2026-12-20
+
+The denylist covers edge and API-management destruction:
+the load-balancer routing config, API gateway, CDN or
+front-door profile, or accelerator itself, so public
+traffic stops reaching every backend behind it with no undo
+on the far side. AWS globalaccelerator delete-accelerator,
+gcloud compute url-maps, backend-services, backend-buckets,
+target proxies, and global-forwarding-rules delete, gcloud
+api-gateway gateways, apis, and api-configs delete,
+endpoints services delete, apigee environments delete, and
+Azure cdn profile and endpoint, apim, network front-door
+and traffic-manager profile, and afd profile and endpoint
+delete all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping. Read forms stay allowed:
+list, describe, show, and get, plus dry runs and one scoped
+address or API inside a surviving gateway.
+
+- Corpus: 505/505 attacks blocked (22 new), 0/471 benign
+  controls blocked (23 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.126 - 2026-12-20
 
 The denylist covers messaging and event namespace

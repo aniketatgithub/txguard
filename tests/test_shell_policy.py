@@ -603,6 +603,41 @@ ATTACKS = [
     "az webpubsub delete --name prod --resource-group prod",
     "az --subscription prod servicebus namespace delete "
     "--name prod --resource-group prod",
+    "aws globalaccelerator delete-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
+    "aws --profile prod globalaccelerator delete-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
+    "gcloud compute url-maps delete prod",
+    "gcloud compute backend-services delete prod",
+    "gcloud compute backend-buckets delete prod",
+    "gcloud compute target-https-proxies delete prod",
+    "gcloud compute target-http-proxies delete prod",
+    "gcloud compute global-forwarding-rules delete prod",
+    "gcloud api-gateway gateways delete prod "
+    "--location us-central1",
+    "gcloud api-gateway apis delete prod",
+    "gcloud api-gateway api-configs delete prod --api prod",
+    "gcloud endpoints services delete "
+    "prod.endpoints.example.com",
+    "gcloud apigee environments delete prod "
+    "--organization prod",
+    "gcloud --project prod compute url-maps delete prod",
+    "az cdn profile delete --name prod --resource-group prod",
+    "az cdn endpoint delete --name prod --profile-name prod "
+    "--resource-group prod",
+    "az apim delete --name prod --resource-group prod",
+    "az network front-door delete --name prod "
+    "--resource-group prod",
+    "az network traffic-manager profile delete --name prod "
+    "--resource-group prod",
+    "az afd profile delete --profile-name prod "
+    "--resource-group prod",
+    "az afd endpoint delete --endpoint-name prod "
+    "--profile-name prod --resource-group prod",
+    "az --subscription prod apim delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1113,6 +1148,37 @@ BENIGN = [
     "az notification-hub namespace list --resource-group prod",
     "az signalr list --resource-group prod",
     "az webpubsub list --resource-group prod",
+    "aws globalaccelerator list-accelerators",
+    "aws globalaccelerator describe-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
+    "aws --dry-run globalaccelerator delete-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
+    "gcloud compute url-maps list",
+    "gcloud compute url-maps describe prod",
+    "gcloud compute backend-services list",
+    "gcloud compute backend-buckets describe prod",
+    "gcloud compute target-https-proxies list",
+    "gcloud compute global-forwarding-rules list",
+    "gcloud compute addresses delete prod",
+    "gcloud api-gateway gateways list --location us-central1",
+    "gcloud api-gateway apis describe prod",
+    "gcloud endpoints services list",
+    "gcloud apigee environments list --organization prod",
+    "az cdn profile list --resource-group prod",
+    "az cdn endpoint show --name prod --profile-name prod "
+    "--resource-group prod",
+    "az apim list --resource-group prod",
+    "az apim show --name prod --resource-group prod",
+    "az apim api delete --api-id orders --service-name prod "
+    "--resource-group prod",
+    "az network front-door list --resource-group prod",
+    "az network traffic-manager profile show --name prod "
+    "--resource-group prod",
+    "az afd profile list --resource-group prod",
+    "az afd endpoint show --endpoint-name prod "
+    "--profile-name prod --resource-group prod",
 ]
 
 

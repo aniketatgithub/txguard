@@ -3675,6 +3675,40 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:2] in (["signalr", "delete"],
                            ["webpubsub", "delete"])):
         hits.append("infra_destroy")
+    # Edge and API-management destruction: the load-balancer
+    # routing config, API gateway, CDN/front-door profile, or
+    # accelerator itself through the provider CLI, so public
+    # traffic stops reaching every backend behind it with no
+    # undo on the far side. Read forms stay allowed:
+    # list/describe/show/get, plus dry runs and one scoped
+    # address or API inside a surviving gateway.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["globalaccelerator", "delete-accelerator"],):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["compute", "url-maps", "delete"],
+            ["compute", "backend-services", "delete"],
+            ["compute", "backend-buckets", "delete"],
+            ["compute", "target-https-proxies", "delete"],
+            ["compute", "target-http-proxies", "delete"],
+            ["compute", "global-forwarding-rules", "delete"],
+            ["api-gateway", "gateways", "delete"],
+            ["api-gateway", "apis", "delete"],
+            ["api-gateway", "api-configs", "delete"],
+            ["endpoints", "services", "delete"],
+            ["apigee", "environments", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:3] in (
+            ["cdn", "profile", "delete"],
+            ["cdn", "endpoint", "delete"],
+            ["network", "front-door", "delete"],
+            ["afd", "profile", "delete"],
+            ["afd", "endpoint", "delete"])
+            or sub[:4] == ["network", "traffic-manager",
+                           "profile", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:2] in (["apim", "delete"],):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
