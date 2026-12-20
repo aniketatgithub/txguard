@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.96 - 2026-12-20
+
+Postgres sequences, types, and collations join the canonical
+hash. Only sequences tied to a table column were captured, in
+that table's metadata, so creating, altering, granting on, or
+dropping a standalone sequence left canonical() unchanged, as
+did an enum gaining a value, a domain gaining a default or
+constraint, a composite, range, or base type, and a collation.
+Sequence definitions (position excluded, as with owned
+sequences), type definitions including enum labels, domain
+base, default, and constraints, composite attributes, range
+subtype and operator class, and base-type I/O functions,
+collation provider, locale, and determinism, and owners,
+comments, and grants for all of them are now captured, grants
+collapsed to the effective privilege per grantee as table
+grants are. Table, view, and sequence rowtypes, auto-created
+array types, and extension-member objects are excluded. This
+DDL is reported as a hash mismatch, never reversed: the
+adapter does not own it.
+
+- 460 tests (2 new: shim enum-value rollback mismatch with
+  grantor collapse, live Postgres sequence, enum, domain,
+  composite, and collation create, alter, grant, and drop
+  hashed).
+
 ## 0.21.95 - 2026-12-20
 
 Postgres views and routines join the canonical hash.

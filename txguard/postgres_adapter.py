@@ -2517,7 +2517,8 @@ class PostgresAdapter:
 
 
     def _schema_objects(self) -> dict:
-        """Views, materialized views, and routines in the schema.
+        """Non-table objects in the schema: views, routines,
+        sequences, types, and collations.
 
         table_names() lists base and foreign tables only, so a
         view or function is invisible to canonical() over tables:
@@ -2525,17 +2526,26 @@ class PostgresAdapter:
         REPLACE FUNCTION flipping a body or adding SECURITY
         DEFINER, and DROP VIEW / DROP FUNCTION outright all left
         the hash unchanged while rollback claimed identical.
-        Definitions (deparsed view query, routine body and
-        signature including argument defaults), owners, comments,
-        and grants are captured. Extension-member objects are
-        excluded: they arrive and leave with their extension, and
-        hashing a large extension's hundreds of routines on every
-        canonical() would tax every transaction for state the
-        adapter does not own either way. Grants collapse to the
-        effective privilege per grantee, as table grants do.
-        Hashed, never replayed or reversed: the adapter does not
-        own view or routine DDL, so a concurrent change reports
-        as a hash mismatch instead of being silently undone.
+        The same held for a standalone sequence (only sequences
+        tied to a table column were captured, in that table's
+        metadata), an enum gaining a value, a domain gaining a
+        default or constraint, a composite/range/base type, and
+        a collation: creating, altering, granting on, or
+        dropping any of them touched no table row. Definitions,
+        owners, comments, and grants are captured; a sequence's
+        position is not, as with owned sequences, since it moves
+        on every draw including the agent's own. Table, view,
+        and sequence rowtypes and auto-created array types are
+        excluded (their owners are captured), as are
+        extension-member objects: they arrive and leave with
+        their extension, and hashing a large extension's
+        hundreds of routines on every canonical() would tax
+        every transaction for state the adapter does not own
+        either way. Grants collapse to the effective privilege
+        per grantee, as table grants do. Hashed, never replayed
+        or reversed: the adapter does not own this DDL, so a
+        concurrent change reports as a hash mismatch instead of
+        being silently undone.
         """
         view_rows = self._fetchall(
             "SELECT c.relname, c.relkind, o.rolname, "
@@ -2576,6 +2586,106 @@ class PostgresAdapter:
             "ORDER BY 1, 2",
             (self.schema,),
         )
+        sequence_rows = self._fetchall(
+            "SELECT c.relname, o.rolname, "
+            "obj_description(c.oid, 'pg_class'), "
+            "s.seqtypid::regtype::text, s.seqstart, "
+            "s.seqincrement, s.seqmax, s.seqmin, s.seqcache, "
+            "s.seqcycle "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_roles o ON o.oid = c.relowner "
+            "JOIN pg_sequence s ON s.seqrelid = c.oid "
+            "WHERE n.nspname = %s AND c.relkind = 'S' "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_class'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        type_rows = self._fetchall(
+            "SELECT t.typname, t.typtype, o.rolname, "
+            "obj_description(t.oid, 'pg_type'), "
+            "t.typbasetype::regtype::text, t.typtypmod, "
+            "t.typndims, t.typnotnull, t.typdefault, "
+            "tc.collname, t.typlen, t.typbyval, t.typalign, "
+            "t.typstorage, t.typcategory, t.typispreferred, "
+            "t.typinput::regproc::text, "
+            "t.typoutput::regproc::text, "
+            "t.typreceive::regproc::text, "
+            "t.typsend::regproc::text, "
+            "t.typmodin::regproc::text, "
+            "t.typmodout::regproc::text, "
+            "t.typanalyze::regproc::text, "
+            "t.typsubscript::regproc::text, "
+            "r.rngsubtype::regtype::text, rc.collname, "
+            "opc.opcname, r.rngcanonical::regproc::text, "
+            "r.rngsubdiff::regproc::text, "
+            "(SELECT array_agg(e.enumlabel "
+            "ORDER BY e.enumsortorder) FROM pg_enum e "
+            "WHERE e.enumtypid = t.oid), "
+            "(SELECT array_agg(a.attname || ' ' || "
+            "a.atttypid::regtype::text || ' ' || "
+            "a.atttypmod || ' ' || "
+            "coalesce(ac.collname, '-') ORDER BY a.attnum) "
+            "FROM pg_attribute a "
+            "LEFT JOIN pg_collation ac "
+            "ON ac.oid = a.attcollation "
+            "WHERE a.attrelid = t.typrelid "
+            "AND a.attnum > 0 AND NOT a.attisdropped), "
+            "(SELECT array_agg(con.conname || ' ' || "
+            "pg_get_constraintdef(con.oid) || ' ' || "
+            "con.convalidated || ' ' || "
+            "coalesce(obj_description(con.oid, "
+            "'pg_constraint'), '-') ORDER BY con.conname) "
+            "FROM pg_constraint con "
+            "WHERE con.contypid = t.oid) "
+            "FROM pg_type t "
+            "JOIN pg_namespace n ON n.oid = t.typnamespace "
+            "JOIN pg_roles o ON o.oid = t.typowner "
+            "LEFT JOIN pg_collation tc "
+            "ON tc.oid = t.typcollation "
+            "LEFT JOIN pg_range r "
+            "ON r.rngtypid = t.oid OR r.rngmultitypid = t.oid "
+            "LEFT JOIN pg_collation rc "
+            "ON rc.oid = r.rngcollation "
+            "LEFT JOIN pg_opclass opc "
+            "ON opc.oid = r.rngsubopc "
+            "WHERE n.nspname = %s AND t.typelem = 0 "
+            "AND t.typtype IN ('b', 'c', 'd', 'e', 'r', 'm') "
+            "AND (t.typrelid = 0 OR EXISTS "
+            "(SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid "
+            "AND c.relkind = 'c')) "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_type'::regclass "
+            "AND d.objid = t.oid AND d.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        # The ICU locale column was renamed colliculocale ->
+        # colllocale in Postgres 17 when it generalized beyond
+        # ICU; asking for the wrong spelling errors out of
+        # canonical() on every database.
+        locale_column = (
+            "c.colllocale" if self._server_version_num() >= 170000
+            else "c.colliculocale"
+        )
+        collation_rows = self._fetchall(
+            "SELECT c.collname, o.rolname, "
+            "obj_description(c.oid, 'pg_collation'), "
+            "c.collprovider, c.collisdeterministic, "
+            f"c.collencoding, c.collcollate, c.collctype, "
+            f"{locale_column}, c.collversion "
+            "FROM pg_collation c "
+            "JOIN pg_namespace n ON n.oid = c.collnamespace "
+            "JOIN pg_roles o ON o.oid = c.collowner "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_collation'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
         grant_rows = self._fetchall(
             "SELECT 'view', c.relname, NULL, g.rolname, "
             "ae.privilege_type, ae.is_grantable "
@@ -2599,8 +2709,34 @@ class PostgresAdapter:
             "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
             "WHERE d.classid = 'pg_proc'::regclass "
             "AND d.objid = p.oid AND d.deptype = 'e') "
+            "UNION ALL "
+            "SELECT 'sequence', c.relname, NULL, g.rolname, "
+            "ae.privilege_type, ae.is_grantable "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN LATERAL aclexplode(c.relacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s AND c.relkind = 'S' "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_class'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "UNION ALL "
+            "SELECT 'type', t.typname, NULL, g.rolname, "
+            "ae.privilege_type, ae.is_grantable "
+            "FROM pg_type t "
+            "JOIN pg_namespace n ON n.oid = t.typnamespace "
+            "CROSS JOIN LATERAL aclexplode(t.typacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE n.nspname = %s AND t.typelem = 0 "
+            "AND t.typtype IN ('b', 'c', 'd', 'e', 'r', 'm') "
+            "AND (t.typrelid = 0 OR EXISTS "
+            "(SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid "
+            "AND c.relkind = 'c')) "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_type'::regclass "
+            "AND d.objid = t.oid AND d.deptype = 'e') "
             "ORDER BY 1, 2, 3 NULLS FIRST, 4 NULLS FIRST, 5",
-            (self.schema, self.schema),
+            (self.schema, self.schema, self.schema, self.schema),
         )
         collapsed: dict[tuple, bool] = {}
         for kind, name, identity, grantee, privilege, grantable in (
@@ -2677,6 +2813,17 @@ class PostgresAdapter:
                     support,
                 ) in routine_rows
             ],
+            "sequences": [list(row) for row in sequence_rows],
+            "types": [
+                [
+                    *row[:29],
+                    list(row[29] or []),
+                    list(row[30] or []),
+                    list(row[31] or []),
+                ]
+                for row in type_rows
+            ],
+            "collations": [list(row) for row in collation_rows],
             "grants": [
                 [*key, grantable]
                 for key, grantable in sorted(

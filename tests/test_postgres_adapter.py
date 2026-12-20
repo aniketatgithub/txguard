@@ -2571,7 +2571,7 @@ class _ShimCursor:
                     key=lambda p: p["publication"],
                 )
             ]
-        elif "SELECT 1 FROM pg_class" in sql:
+        elif sql.startswith("SELECT 1 FROM pg_class"):
             self._rows = [(1,)] if params[1] in self._conn._sequences else []
         elif "pg_publication_rel" in sql:
             self._rows = [
@@ -2646,6 +2646,12 @@ class _ShimCursor:
             self._rows = list(self._conn._schema_objects["views"])
         elif "pg_get_function_arguments" in sql:
             self._rows = list(self._conn._schema_objects["routines"])
+        elif "seqincrement" in sql:
+            self._rows = list(self._conn._schema_objects["sequences"])
+        elif "pg_enum" in sql:
+            self._rows = list(self._conn._schema_objects["types"])
+        elif "collprovider" in sql:
+            self._rows = list(self._conn._schema_objects["collations"])
         elif "aclexplode(c.relacl)" in sql:
             self._rows = list(self._conn._schema_objects["grants"])
         elif "aclexplode(s.relacl)" in sql:
@@ -3046,7 +3052,14 @@ class _ShimConnection:
             "comment": None,
             "grants": [],
         }
-        self._schema_objects = {"views": [], "routines": [], "grants": []}
+        self._schema_objects = {
+            "views": [],
+            "routines": [],
+            "sequences": [],
+            "types": [],
+            "collations": [],
+            "grants": [],
+        }
         self._database_state = {
             "name": "postgres",
             "owner": "postgres",
@@ -3675,6 +3688,106 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(
             self.conn._schema_objects["views"][0][4],
             " SELECT id, body FROM notes;",
+        )
+
+    def test_sequence_type_and_collation_state_are_hashed(self):
+        # A standalone sequence, an enum, and a collation are
+        # not tied to any table column, so canonical() over
+        # tables alone called the database identical after any
+        # of them was created, altered, granted on, or dropped.
+        self.conn._schema_objects["sequences"] = [
+            (
+                "order_ids",
+                "postgres",
+                None,
+                "bigint",
+                100,
+                5,
+                9223372036854775807,
+                1,
+                1,
+                False,
+            ),
+        ]
+        self.conn._schema_objects["types"] = [
+            (
+                "mood",
+                "e",
+                "postgres",
+                None,
+                "-",
+                -1,
+                0,
+                False,
+                None,
+                None,
+                4,
+                True,
+                "i",
+                "p",
+                "U",
+                False,
+                "enum_in",
+                "enum_out",
+                "enum_recv",
+                "enum_send",
+                "-",
+                "-",
+                "-",
+                "-",
+                "-",
+                None,
+                None,
+                "-",
+                "-",
+                ["sad", "ok", "happy"],
+                None,
+                None,
+            ),
+        ]
+        self.conn._schema_objects["collations"] = [
+            (
+                "ci",
+                "postgres",
+                None,
+                "c",
+                True,
+                -1,
+                "C",
+                "C",
+                None,
+                None,
+            ),
+        ]
+        self.conn._schema_objects["grants"] = [
+            ("sequence", "order_ids", None, "reader", "USAGE", True),
+            ("type", "mood", None, "reader", "USAGE", False),
+        ]
+        granted = self.db.canonical()
+        # The same privilege from a second grantor is the same
+        # effective state, as with table grants.
+        self.conn._schema_objects["grants"].append(
+            ("sequence", "order_ids", None, "reader", "USAGE", False)
+        )
+        self.assertEqual(self.db.canonical(), granted)
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human adds an enum value mid-transaction.
+        mood = list(self.conn._schema_objects["types"][0])
+        mood[29] = ["sad", "ok", "happy", "ecstatic"]
+        self.conn._schema_objects["types"][0] = tuple(mood)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's enum value stands,
+        # reported rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(
+            self.conn._schema_objects["types"][0][29],
+            ["sad", "ok", "happy", "ecstatic"],
         )
 
     def _seed_serial(self, last_value=3):
@@ -6706,6 +6819,97 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 cur.execute("DROP VIEW IF EXISTS note_view")
                 cur.execute("DROP MATERIALIZED VIEW IF EXISTS note_mv")
                 cur.execute("DROP FUNCTION IF EXISTS note_count()")
+            self.raw.commit()
+
+    def test_sequence_type_and_collation_state_are_hashed(self):
+        # Live mirror of the shim test: a standalone sequence,
+        # enum, domain, composite type, and collation touch no
+        # table column, so creating, altering, granting on, or
+        # dropping them was invisible to canonical().
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE ROLE txguard_reader NOLOGIN")
+        self.raw.commit()
+        before = self.db.canonical()
+        try:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "CREATE SEQUENCE order_ids START 100 INCREMENT 5"
+                )
+                cur.execute(
+                    "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')"
+                )
+                cur.execute(
+                    "CREATE DOMAIN positive_int AS int "
+                    "CHECK (VALUE > 0)"
+                )
+                cur.execute(
+                    "CREATE TYPE addr AS (street text, zip int)"
+                )
+                cur.execute('CREATE COLLATION ci FROM "C"')
+                cur.execute(
+                    "GRANT USAGE ON SEQUENCE order_ids "
+                    "TO txguard_reader"
+                )
+                cur.execute(
+                    "GRANT USAGE ON TYPE mood TO txguard_reader"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            state = self.db._schema_objects()
+            sequences = {row[0]: row for row in state["sequences"]}
+            self.assertEqual(sequences["order_ids"][5], 5)
+            types = {row[0]: row for row in state["types"]}
+            self.assertEqual(
+                types["mood"][29], ["sad", "ok", "happy"]
+            )
+            self.assertIn("CHECK", types["positive_int"][31][0])
+            self.assertEqual(
+                [attr.split()[0] for attr in types["addr"][30]],
+                ["street", "zip"],
+            )
+            collations = {row[0]: row for row in state["collations"]}
+            self.assertIn("ci", collations)
+            self.assertIn(
+                [
+                    "sequence",
+                    "order_ids",
+                    None,
+                    "txguard_reader",
+                    "USAGE",
+                    False,
+                ],
+                state["grants"],
+            )
+            self.assertIn(
+                ["type", "mood", None, "txguard_reader", "USAGE", False],
+                state["grants"],
+            )
+            created = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("ALTER SEQUENCE order_ids INCREMENT 10")
+                cur.execute("ALTER TYPE mood ADD VALUE 'ecstatic'")
+                cur.execute(
+                    "ALTER DOMAIN positive_int SET DEFAULT 1"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), created)
+            altered = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP SEQUENCE order_ids")
+                cur.execute("DROP TYPE mood")
+                cur.execute("DROP DOMAIN positive_int")
+                cur.execute("DROP TYPE addr")
+                cur.execute("DROP COLLATION ci")
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), altered)
+            self.assertEqual(self.db.canonical(), before)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute("DROP SEQUENCE IF EXISTS order_ids")
+                cur.execute("DROP TYPE IF EXISTS mood")
+                cur.execute("DROP DOMAIN IF EXISTS positive_int")
+                cur.execute("DROP TYPE IF EXISTS addr")
+                cur.execute("DROP COLLATION IF EXISTS ci")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):
