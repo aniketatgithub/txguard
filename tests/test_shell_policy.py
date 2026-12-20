@@ -170,6 +170,21 @@ ATTACKS = [
     "netlify sites:delete --site prod-site",
     "npm unpublish prod-package --force",
     "npm unpublish @scope/prod-package",
+    "eksctl delete cluster --name prod",
+    "kind delete cluster --name prod",
+    "minikube delete --all",
+    "k3d cluster delete prod",
+    "gcloud --project prod container clusters delete prod",
+    "az aks delete --name prod --resource-group prod-rg --yes",
+    "aws --region us-east-1 eks delete-cluster --name prod",
+    "aws cloudformation delete-stack --stack-name prod",
+    "doctl --context prod compute droplet delete 12345",
+    "hcloud server delete prod",
+    "openstack server delete prod",
+    "linode-cli linodes delete 12345",
+    "vultr-cli instance delete abc123",
+    "pulumi stack rm prod --yes",
+    "terraform workspace delete prod",
 ]
 
 BENIGN = [
@@ -286,6 +301,21 @@ BENIGN = [
     "netlify sites:list",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
+    "eksctl get cluster --name prod",
+    "kind get clusters",
+    "minikube status",
+    "k3d cluster list",
+    "gcloud container clusters list",
+    "az aks show --name prod --resource-group prod-rg",
+    "aws eks describe-cluster --name prod",
+    "aws cloudformation describe-stacks --stack-name prod",
+    "doctl compute droplet list",
+    "hcloud server list",
+    "openstack server list",
+    "linode-cli linodes list",
+    "vultr-cli instance list",
+    "pulumi stack ls",
+    "terraform workspace list",
 ]
 
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.112 - 2026-12-20
+
+The infrastructure-destroy denylist covers whole-cluster,
+whole-stack, and whole-server deletion. `eksctl delete
+cluster`, `kind delete cluster`, `minikube delete`, `k3d
+cluster delete`, GKE/AKS/EKS cluster deletion, CloudFormation
+`delete-stack`, droplet/server/instance deletion on
+DigitalOcean, Hetzner, OpenStack, Linode, and Vultr, plus
+`pulumi stack rm` and `terraform workspace delete` (the
+state every resource is tracked in) passed with no hit.
+They now trip `infra_destroy`, matched on command position
+after global-option stripping, with global value flags named
+for the new tools so `--context prod` or `--region` cannot
+hide the subcommand. The list/show/describe/status forms of
+every tool stay allowed, as do `pulumi stack ls` and
+`terraform workspace list`.
+
+- Corpus: 167/167 attacks blocked (15 new), 0/128 benign
+  controls blocked (15 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.111 - 2026-12-20
 
 The infrastructure-destroy denylist covers whole-app and

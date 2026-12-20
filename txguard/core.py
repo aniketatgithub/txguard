@@ -2603,6 +2603,20 @@ _GLOBAL_VALUE_FLAGS = {
     "getent": {"-s", "--service"},
     "deno": {"-c", "--config", "--import-map", "--lock", "--cert"},
     "openssl": {"-config", "--config"},
+    "eksctl": {"--profile", "--region", "--cluster", "--name",
+               "-f", "--config-file", "-v", "--verbose"},
+    "kind": {"--kubeconfig", "-v", "--verbosity"},
+    "minikube": {"-p", "--profile"},
+    "k3d": {"--config"},
+    "doctl": {"-t", "--access-token", "--context", "-o",
+              "--output", "--api-url", "--config"},
+    "hcloud": {"--context", "-o", "--output", "--config",
+               "--endpoint", "--poll-interval"},
+    "openstack": {"--os-cloud", "--os-region-name",
+                  "--os-identity-api-version", "-f", "--format",
+                  "-c", "--column"},
+    "linode-cli": {"--profile", "--as-user"},
+    "vultr-cli": {"--api-key", "-o", "--output"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -2982,6 +2996,40 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             "--force" in sub or any(
                 not re.search(r"[^@/]@[^/]+$", t)
                 for t in _targets(sub[1:]))):
+        hits.append("infra_destroy")
+    # Whole-cluster / whole-stack / whole-server deletion: the
+    # resource every workload sits on, not a scoped delete inside
+    # it. List/show/describe forms of the same tools stay allowed,
+    # as do terraform workspace list/select and pulumi stack ls.
+    if cmd in ("eksctl", "kind") and sub[:2] == ["delete", "cluster"]:
+        hits.append("infra_destroy")
+    if cmd == "minikube" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd == "k3d" and sub[:2] == ["cluster", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] == [
+            "container", "clusters", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:2] == ["aks", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "aws" and sub[:2] in (
+            ["eks", "delete-cluster"],
+            ["cloudformation", "delete-stack"]):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:3] == ["compute", "droplet", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "hcloud" and sub[:2] == ["server", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "openstack" and sub[:2] == ["server", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] == ["linodes", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:2] == ["instance", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "pulumi" and sub[:2] == ["stack", "rm"]:
+        hits.append("infra_destroy")
+    if cmd in ("terraform", "tofu") and sub[:2] == [
+            "workspace", "delete"]:
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
