@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.126 - 2026-12-20
+
+The denylist covers messaging and event namespace
+destruction: the broker, namespace, domain, queue, or
+trigger itself, with in-flight messages and every consumer
+under it gone and no undo on the far side. AWS mq
+delete-broker, scheduler delete-schedule and
+delete-schedule-group, and pipes delete-pipe, gcloud tasks
+queues delete, scheduler jobs delete, and eventarc triggers
+delete, and Azure servicebus, eventhubs, eventgrid, relay,
+and notification-hub namespace deletes (plus servicebus
+queue/topic and eventhub deletes) and signalr and webpubsub
+delete all passed with no hit. They now trip
+`infra_destroy`, matched on command position after
+global-option stripping. Read forms stay allowed:
+list, describe, show, and get, plus dry runs.
+
+- Corpus: 483/483 attacks blocked (21 new), 0/448 benign
+  controls blocked (22 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.125 - 2026-12-20
 
 The denylist covers org, account, and billing destruction:

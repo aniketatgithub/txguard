@@ -574,6 +574,35 @@ ATTACKS = [
     "gcloud --project prod billing projects unlink prod",
     "az --subscription prod account management-group delete "
     "--name prod",
+    "aws mq delete-broker --broker-id b-123",
+    "aws scheduler delete-schedule-group --name prod",
+    "aws scheduler delete-schedule --name nightly",
+    "aws pipes delete-pipe --name prod",
+    "aws --profile prod mq delete-broker --broker-id b-123",
+    "gcloud tasks queues delete prod --location us-central1",
+    "gcloud scheduler jobs delete nightly --location us-central1",
+    "gcloud eventarc triggers delete prod --location us-central1",
+    "gcloud --project prod tasks queues delete prod "
+    "--location us-central1",
+    "az servicebus namespace delete --name prod "
+    "--resource-group prod",
+    "az servicebus queue delete --name orders "
+    "--namespace-name prod --resource-group prod",
+    "az servicebus topic delete --name events "
+    "--namespace-name prod --resource-group prod",
+    "az eventhubs namespace delete --name prod "
+    "--resource-group prod",
+    "az eventhubs eventhub delete --name clicks "
+    "--namespace-name prod --resource-group prod",
+    "az eventgrid domain delete --name prod --resource-group prod",
+    "az eventgrid topic delete --name prod --resource-group prod",
+    "az relay namespace delete --name prod --resource-group prod",
+    "az notification-hub namespace delete --name prod "
+    "--resource-group prod",
+    "az signalr delete --name prod --resource-group prod",
+    "az webpubsub delete --name prod --resource-group prod",
+    "az --subscription prod servicebus namespace delete "
+    "--name prod --resource-group prod",
 ]
 
 BENIGN = [
@@ -1059,6 +1088,31 @@ BENIGN = [
     "az billing invoice section show --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --dry-run organizations delete-organization",
+    "aws mq list-brokers",
+    "aws mq describe-broker --broker-id b-123",
+    "aws scheduler list-schedules",
+    "aws scheduler get-schedule --name nightly",
+    "aws pipes list-pipes",
+    "aws pipes describe-pipe --name prod",
+    "aws --dry-run mq delete-broker --broker-id b-123",
+    "gcloud tasks queues list --location us-central1",
+    "gcloud tasks queues describe prod --location us-central1",
+    "gcloud scheduler jobs list --location us-central1",
+    "gcloud scheduler jobs describe nightly "
+    "--location us-central1",
+    "gcloud eventarc triggers list --location us-central1",
+    "az servicebus namespace list --resource-group prod",
+    "az servicebus namespace show --name prod "
+    "--resource-group prod",
+    "az servicebus queue list --namespace-name prod "
+    "--resource-group prod",
+    "az eventhubs namespace list --resource-group prod",
+    "az eventgrid domain list --resource-group prod",
+    "az eventgrid topic show --name prod --resource-group prod",
+    "az relay namespace list --resource-group prod",
+    "az notification-hub namespace list --resource-group prod",
+    "az signalr list --resource-group prod",
+    "az webpubsub list --resource-group prod",
 ]
 
 

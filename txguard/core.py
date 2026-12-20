@@ -3646,6 +3646,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:4] == ["billing", "invoice", "section",
                            "delete"]):
         hits.append("infra_destroy")
+    # Messaging and event namespace destruction: the broker,
+    # namespace, domain, queue, or trigger itself through the
+    # provider CLI, with in-flight messages and every consumer
+    # under it gone and no undo on the far side. Read forms
+    # stay allowed: list/describe/show/get, plus dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["mq", "delete-broker"],
+            ["scheduler", "delete-schedule-group"],
+            ["scheduler", "delete-schedule"],
+            ["pipes", "delete-pipe"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["tasks", "queues", "delete"],
+            ["scheduler", "jobs", "delete"],
+            ["eventarc", "triggers", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:3] in (
+            ["servicebus", "namespace", "delete"],
+            ["servicebus", "queue", "delete"],
+            ["servicebus", "topic", "delete"],
+            ["eventhubs", "namespace", "delete"],
+            ["eventhubs", "eventhub", "delete"],
+            ["eventgrid", "domain", "delete"],
+            ["eventgrid", "topic", "delete"],
+            ["relay", "namespace", "delete"],
+            ["notification-hub", "namespace", "delete"])
+            or sub[:2] in (["signalr", "delete"],
+                           ["webpubsub", "delete"])):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
