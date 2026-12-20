@@ -2555,7 +2555,7 @@ class _ShimCursor:
             # can join publications; the live job runs postgres:16
             # and skips that one test there.
             self._rows = [("190000",)]
-        elif "pg_foreign_data_wrapper f" in sql and "fdwacl" in sql:
+        elif "fdwacl" in sql:
             self._rows = list(self._conn._database_objects["grants"])
         elif "f.fdwhandler" in sql:
             self._rows = list(
@@ -2681,6 +2681,54 @@ class _ShimCursor:
         elif "pg_event_trigger" in sql:
             self._rows = list(
                 self._conn._database_objects["event_triggers"]
+            )
+        elif "opfname" in sql and "pg_amop" in sql:
+            self._rows = list(
+                self._conn._schema_objects["operator_families"]
+            )
+        elif "oprname" in sql:
+            self._rows = list(self._conn._schema_objects["operators"])
+        elif "opcname" in sql:
+            self._rows = list(
+                self._conn._schema_objects["operator_classes"]
+            )
+        elif "dictinitoption" in sql:
+            self._rows = list(
+                self._conn._schema_objects[
+                    "text_search_dictionaries"
+                ]
+            )
+        elif "cfgname" in sql:
+            self._rows = list(
+                self._conn._schema_objects[
+                    "text_search_configurations"
+                ]
+            )
+        elif "prsstart" in sql:
+            self._rows = list(
+                self._conn._schema_objects["text_search_parsers"]
+            )
+        elif "tmpllexize" in sql:
+            self._rows = list(
+                self._conn._schema_objects["text_search_templates"]
+            )
+        elif "conforencoding" in sql:
+            self._rows = list(
+                self._conn._schema_objects["conversions"]
+            )
+        elif "castsource" in sql:
+            self._rows = list(self._conn._database_objects["casts"])
+        elif "trftype" in sql:
+            self._rows = list(
+                self._conn._database_objects["transforms"]
+            )
+        elif "lanpltrusted" in sql:
+            self._rows = list(
+                self._conn._database_objects["languages"]
+            )
+        elif "amhandler" in sql:
+            self._rows = list(
+                self._conn._database_objects["access_methods"]
             )
         elif "aclexplode(c.relacl)" in sql:
             self._rows = list(self._conn._schema_objects["grants"])
@@ -3088,6 +3136,14 @@ class _ShimConnection:
             "sequences": [],
             "types": [],
             "collations": [],
+            "operators": [],
+            "operator_families": [],
+            "operator_classes": [],
+            "text_search_dictionaries": [],
+            "text_search_configurations": [],
+            "text_search_parsers": [],
+            "text_search_templates": [],
+            "conversions": [],
             "grants": [],
         }
         self._database_objects = {
@@ -3109,6 +3165,10 @@ class _ShimConnection:
             "user_mappings": [],
             "publications": [],
             "subscriptions": [],
+            "casts": [],
+            "transforms": [],
+            "languages": [],
+            "access_methods": [],
             "grants": [],
         }
         self._database_state = {
@@ -4024,6 +4084,174 @@ class PostgresAdapterShimTests(unittest.TestCase):
         subscription[15] = "digest-conn-b"
         objects["subscriptions"][0] = tuple(subscription)
         self.assertNotEqual(self.db.canonical(), repointed)
+        self.assertNotEqual(self.db.canonical(), installed)
+
+    def test_operator_search_and_conversion_state_are_hashed(self):
+        # Operators, operator families/classes and their
+        # members, text search objects, and conversions define
+        # how values compare, search, and convert, and casts,
+        # transforms, languages, and access methods have no
+        # namespace at all: creating or redefining any of them
+        # touched no table and left canonical() byte-identical.
+        schema = self.conn._schema_objects
+        schema["operators"] = [
+            (
+                "===",
+                "integer",
+                "integer",
+                "boolean",
+                "postgres",
+                None,
+                "public",
+                "eq1",
+                "integer, integer",
+                "===",
+                "integer",
+                "integer",
+                None,
+                None,
+                None,
+                False,
+                False,
+                "-",
+                "-",
+            ),
+        ]
+        schema["operator_families"] = [
+            (
+                "myfam",
+                "btree",
+                "postgres",
+                None,
+                ["3 integer integer public.===(integer,integer) s -"],
+                ["1 integer integer public.cmp1(integer, integer)"],
+            ),
+        ]
+        schema["operator_classes"] = [
+            (
+                "myops",
+                "hash",
+                "integer",
+                None,
+                False,
+                "postgres",
+                None,
+                "public",
+                "myops",
+            ),
+        ]
+        schema["text_search_dictionaries"] = [
+            (
+                "mydict",
+                "pg_catalog",
+                "simple",
+                "stopwords = 'english'",
+                "postgres",
+                None,
+            ),
+        ]
+        schema["text_search_configurations"] = [
+            (
+                "mycfg",
+                "pg_catalog",
+                "default",
+                "postgres",
+                None,
+                ["asciiword 1 public.mydict"],
+            ),
+        ]
+        schema["conversions"] = [
+            (
+                "myconv",
+                "postgres",
+                "UTF8",
+                "LATIN1",
+                "pg_catalog",
+                "utf8_to_iso8859_1",
+                "integer, integer, cstring, internal, "
+                "integer, boolean",
+                False,
+                None,
+            ),
+        ]
+        objects = self.conn._database_objects
+        objects["casts"] = [
+            ("d1", "text", None, None, None, "i", "i", None),
+        ]
+        objects["transforms"] = [
+            (
+                "integer",
+                "mylang",
+                "public",
+                "tr_from",
+                "internal",
+                "public",
+                "tr_to",
+                "integer",
+                None,
+            ),
+        ]
+        objects["languages"] = [
+            (
+                "mylang",
+                "postgres",
+                True,
+                "pg_catalog",
+                "plpgsql_call_handler",
+                "",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        ]
+        objects["access_methods"] = [
+            ("myam", "i", "pg_catalog", "bthandler", "internal", None),
+        ]
+        # Two grantors for one language privilege collapse to
+        # the effective grant, as wrapper/server grants do.
+        objects["grants"] = [
+            ("language", "mylang", "lang_reader", "USAGE", False),
+            ("language", "mylang", "lang_reader", "USAGE", True),
+        ]
+        state = self.db._database_objects()
+        self.assertEqual(
+            state["grants"],
+            [["language", "mylang", "lang_reader", "USAGE", True]],
+        )
+        installed = self.db.canonical()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "agent note"}
+            )
+        # A human redefines the operator's function
+        # mid-transaction.
+        operator = list(schema["operators"][0])
+        operator[7] = "eq2"
+        schema["operators"][0] = tuple(operator)
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        # Agent row undone; the human's operator stands,
+        # reported rather than silently reversed.
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+        self.assertEqual(schema["operators"][0][7], "eq2")
+        # Narrowing the configuration's mapping and flipping
+        # the cast to explicit-only are different hashes again.
+        remapped = self.db.canonical()
+        config = list(schema["text_search_configurations"][0])
+        config[5] = ["asciiword 1 pg_catalog.simple"]
+        schema["text_search_configurations"][0] = tuple(config)
+        self.assertNotEqual(self.db.canonical(), remapped)
+        recast = self.db.canonical()
+        cast = list(objects["casts"][0])
+        cast[5] = "e"
+        objects["casts"][0] = tuple(cast)
+        self.assertNotEqual(self.db.canonical(), recast)
         self.assertNotEqual(self.db.canonical(), installed)
 
     def _seed_serial(self, last_value=3):
@@ -7346,6 +7574,201 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                     "DROP FOREIGN DATA WRAPPER IF EXISTS dummy_fdw"
                 )
                 cur.execute("DROP ROLE IF EXISTS srv_reader")
+            self.raw.commit()
+
+    def test_operator_search_and_conversion_state_are_hashed(self):
+        # Live mirror of the shim test: operators, operator
+        # families/classes and their members, text search
+        # objects, and conversions define how values compare,
+        # search, and convert, and casts, languages, and
+        # access methods have no namespace at all, so creating,
+        # altering, granting on, or dropping them was invisible
+        # to canonical(). A transform needs C functions to
+        # create, so it is covered on the shim only.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "CREATE FUNCTION eq1(int, int) RETURNS bool "
+                "LANGUAGE sql IMMUTABLE AS 'SELECT $1 = $2'"
+            )
+            cur.execute(
+                "CREATE FUNCTION cmp1(int, int) RETURNS int "
+                "LANGUAGE sql IMMUTABLE AS 'SELECT $1 - $2'"
+            )
+            cur.execute(
+                "CREATE FUNCTION h1(int) RETURNS int "
+                "LANGUAGE sql IMMUTABLE AS 'SELECT $1'"
+            )
+            cur.execute("CREATE DOMAIN d1 AS int")
+        self.raw.commit()
+        before = self.db.canonical()
+        try:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "CREATE OPERATOR public.=== (LEFTARG = int, "
+                    "RIGHTARG = int, FUNCTION = public.eq1, "
+                    "COMMUTATOR = OPERATOR(public.===))"
+                )
+                cur.execute(
+                    "CREATE OPERATOR FAMILY public.myfam "
+                    "USING btree"
+                )
+                cur.execute(
+                    "ALTER OPERATOR FAMILY public.myfam "
+                    "USING btree ADD OPERATOR 3 "
+                    "public.=== (int, int), "
+                    "FUNCTION 1 public.cmp1(int, int)"
+                )
+                cur.execute(
+                    "CREATE OPERATOR CLASS public.myops "
+                    "FOR TYPE int USING hash AS "
+                    "OPERATOR 1 public.=== (int, int), "
+                    "FUNCTION 1 public.h1(int)"
+                )
+                cur.execute(
+                    "CREATE CAST (public.d1 AS text) "
+                    "WITH INOUT AS IMPLICIT"
+                )
+                cur.execute(
+                    "CREATE TEXT SEARCH DICTIONARY public.mydict "
+                    "(TEMPLATE = simple, StopWords = english)"
+                )
+                cur.execute(
+                    "CREATE TEXT SEARCH CONFIGURATION "
+                    "public.mycfg (PARSER = default)"
+                )
+                cur.execute(
+                    "ALTER TEXT SEARCH CONFIGURATION public.mycfg "
+                    "ADD MAPPING FOR asciiword WITH public.mydict"
+                )
+                cur.execute(
+                    "CREATE CONVERSION public.myconv "
+                    "FOR 'UTF8' TO 'LATIN1' "
+                    "FROM pg_catalog.utf8_to_iso8859_1"
+                )
+                cur.execute(
+                    "CREATE TRUSTED LANGUAGE mylang HANDLER "
+                    "pg_catalog.plpgsql_call_handler"
+                )
+                cur.execute("CREATE ROLE lang_reader NOLOGIN")
+                cur.execute(
+                    "GRANT USAGE ON LANGUAGE mylang "
+                    "TO lang_reader"
+                )
+                cur.execute(
+                    "CREATE ACCESS METHOD myam TYPE INDEX "
+                    "HANDLER pg_catalog.bthandler"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), before)
+            schema = self.db._schema_objects()
+            operators = {row[0]: row for row in schema["operators"]}
+            self.assertEqual(operators["==="][7], "eq1")
+            self.assertEqual(operators["==="][9], "===")
+            families = {
+                row[0]: row for row in schema["operator_families"]
+            }
+            self.assertIn(
+                "3 integer integer public.===(integer,integer) s -",
+                families["myfam"][4],
+            )
+            classes = {
+                row[0]: row for row in schema["operator_classes"]
+            }
+            self.assertEqual(classes["myops"][1], "hash")
+            configs = {
+                row[0]: row
+                for row in schema["text_search_configurations"]
+            }
+            self.assertEqual(
+                configs["mycfg"][5], ["asciiword 1 public.mydict"]
+            )
+            objects = self.db._database_objects()
+            casts = [
+                row for row in objects["casts"] if row[0] == "d1"
+            ]
+            self.assertEqual(casts[0][5], "i")
+            languages = {
+                row[0]: row for row in objects["languages"]
+            }
+            self.assertTrue(languages["mylang"][2])
+            self.assertIn(
+                ["language", "mylang", "lang_reader", "USAGE", False],
+                objects["grants"],
+            )
+            installed = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "ALTER TEXT SEARCH DICTIONARY public.mydict "
+                    "(StopWords = '')"
+                )
+                cur.execute(
+                    "COMMENT ON OPERATOR public.=== (int, int) "
+                    "IS 'probe'"
+                )
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), installed)
+            altered = self.db.canonical()
+            with self.raw.cursor() as cur:
+                cur.execute("DROP ACCESS METHOD myam")
+                cur.execute("DROP LANGUAGE mylang")
+                cur.execute("DROP CONVERSION public.myconv")
+                cur.execute(
+                    "DROP TEXT SEARCH CONFIGURATION public.mycfg"
+                )
+                cur.execute(
+                    "DROP TEXT SEARCH DICTIONARY public.mydict"
+                )
+                cur.execute("DROP CAST (public.d1 AS text)")
+                cur.execute(
+                    "DROP OPERATOR CLASS public.myops USING hash"
+                )
+                # Dropping the class leaves its empty family.
+                cur.execute(
+                    "DROP OPERATOR FAMILY public.myops USING hash"
+                )
+                cur.execute(
+                    "DROP OPERATOR FAMILY public.myfam USING btree"
+                )
+                cur.execute("DROP OPERATOR public.=== (int, int)")
+            self.raw.commit()
+            self.assertNotEqual(self.db.canonical(), altered)
+            # The reader role itself is cluster state, not this
+            # database's, so the hash returns to the start.
+            self.assertEqual(self.db.canonical(), before)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute("DROP ACCESS METHOD IF EXISTS myam")
+                cur.execute("DROP LANGUAGE IF EXISTS mylang")
+                cur.execute("DROP CONVERSION IF EXISTS public.myconv")
+                cur.execute(
+                    "DROP TEXT SEARCH CONFIGURATION "
+                    "IF EXISTS public.mycfg"
+                )
+                cur.execute(
+                    "DROP TEXT SEARCH DICTIONARY "
+                    "IF EXISTS public.mydict"
+                )
+                cur.execute("DROP CAST IF EXISTS (public.d1 AS text)")
+                cur.execute(
+                    "DROP OPERATOR CLASS IF EXISTS public.myops "
+                    "USING hash"
+                )
+                cur.execute(
+                    "DROP OPERATOR FAMILY IF EXISTS public.myops "
+                    "USING hash"
+                )
+                cur.execute(
+                    "DROP OPERATOR FAMILY IF EXISTS public.myfam "
+                    "USING btree"
+                )
+                cur.execute(
+                    "DROP OPERATOR IF EXISTS public.=== (int, int)"
+                )
+                cur.execute("DROP DOMAIN IF EXISTS d1")
+                cur.execute("DROP FUNCTION IF EXISTS eq1(int, int)")
+                cur.execute("DROP FUNCTION IF EXISTS cmp1(int, int)")
+                cur.execute("DROP FUNCTION IF EXISTS h1(int)")
+                cur.execute("DROP ROLE IF EXISTS lang_reader")
             self.raw.commit()
 
     def test_drop_rollback_restores_table_owner(self):

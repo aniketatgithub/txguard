@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.99 - 2026-12-20
+
+Postgres operator, text search, and conversion state joins
+the canonical hash. Operators, operator families and classes
+with their member operators and support functions, text
+search dictionaries, configurations and their token
+mappings, parsers, and templates, and encoding conversions
+define how values compare, search, and convert, and casts,
+transforms, procedural languages, and access methods have
+no namespace of their own: creating, altering, granting on,
+or dropping any of them left canonical() unchanged, so an
+implicit cast, a trusted language handed to a role, or a
+redefined index ordering passed as identical. Definitions,
+owners, comments, family members, configuration mappings,
+and language grants are now captured; extension-member
+objects stay excluded, arriving and leaving with their
+extension. This DDL is reported as a hash mismatch, never
+reversed: the adapter does not own it.
+
+- 466 tests (2 new: shim operator/search/conversion rollback
+  mismatch with language-grant collapse, live Postgres
+  operator, family, class, cast, dictionary, configuration,
+  conversion, language, grant, and access method create,
+  alter, and drop hashed, returning to the starting hash;
+  a transform needs C functions to create, so it is covered
+  on the shim only).
+
 ## 0.21.98 - 2026-12-20
 
 Postgres foreign and replication state joins the canonical

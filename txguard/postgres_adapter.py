@@ -2528,7 +2528,9 @@ class PostgresAdapter:
 
     def _schema_objects(self) -> dict:
         """Non-table objects in the schema: views, routines,
-        sequences, types, and collations.
+        sequences, types, collations, operators, operator
+        families and classes, text search objects, and
+        conversions.
 
         table_names() lists base and foreign tables only, so a
         view or function is invisible to canonical() over tables:
@@ -2541,7 +2543,15 @@ class PostgresAdapter:
         metadata), an enum gaining a value, a domain gaining a
         default or constraint, a composite/range/base type, and
         a collation: creating, altering, granting on, or
-        dropping any of them touched no table row. Definitions,
+        dropping any of them touched no table row. The same
+        held for the objects that define how values compare,
+        search, and convert: an operator (its function,
+        commutator, and negator), an operator family or class
+        and their member operators and support functions (the
+        definition of an index's ordering), a text search
+        dictionary, configuration and its token mappings,
+        parser, or template, and an encoding conversion.
+        Definitions,
         owners, comments, and grants are captured; a sequence's
         position is not, as with owned sequences, since it moves
         on every draw including the agent's own. Table, view,
@@ -2697,6 +2707,202 @@ class PostgresAdapter:
             "ORDER BY 1",
             (self.schema,),
         )
+        operator_rows = self._fetchall(
+            "SELECT o.oprname, "
+            "CASE WHEN o.oprleft = 0 THEN NULL "
+            "ELSE o.oprleft::regtype::text END, "
+            "CASE WHEN o.oprright = 0 THEN NULL "
+            "ELSE o.oprright::regtype::text END, "
+            "o.oprresult::regtype::text, ow.rolname, "
+            "obj_description(o.oid, 'pg_operator'), "
+            "fn.nspname, f.proname, "
+            "pg_get_function_identity_arguments(f.oid), "
+            "com.oprname, "
+            "CASE WHEN com.oprleft = 0 THEN NULL "
+            "ELSE com.oprleft::regtype::text END, "
+            "CASE WHEN com.oprright = 0 THEN NULL "
+            "ELSE com.oprright::regtype::text END, "
+            "neg.oprname, "
+            "CASE WHEN neg.oprleft = 0 THEN NULL "
+            "ELSE neg.oprleft::regtype::text END, "
+            "CASE WHEN neg.oprright = 0 THEN NULL "
+            "ELSE neg.oprright::regtype::text END, "
+            "o.oprcanmerge, o.oprcanhash, "
+            "o.oprrest::regproc::text, "
+            "o.oprjoin::regproc::text "
+            "FROM pg_operator o "
+            "JOIN pg_namespace n ON n.oid = o.oprnamespace "
+            "JOIN pg_roles ow ON ow.oid = o.oprowner "
+            "JOIN pg_proc f ON f.oid = o.oprcode "
+            "JOIN pg_namespace fn ON fn.oid = f.pronamespace "
+            "LEFT JOIN pg_operator com ON com.oid = o.oprcom "
+            "LEFT JOIN pg_operator neg ON neg.oid = o.oprnegate "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_operator'::regclass "
+            "AND d.objid = o.oid AND d.deptype = 'e') "
+            "ORDER BY 1, 2 NULLS FIRST, 3 NULLS FIRST",
+            (self.schema,),
+        )
+        family_rows = self._fetchall(
+            "SELECT f.opfname, am.amname, ow.rolname, "
+            "obj_description(f.oid, 'pg_opfamily'), "
+            "(SELECT array_agg(m.amopstrategy || ' ' || "
+            "m.amoplefttype::regtype::text || ' ' || "
+            "m.amoprighttype::regtype::text || ' ' || "
+            "on2.nspname || '.' || op.oprname || '(' || "
+            "coalesce(op.oprleft::regtype::text, '-') || ',' || "
+            "coalesce(op.oprright::regtype::text, '-') || ') ' || "
+            "m.amoppurpose::text || ' ' || "
+            "coalesce(sf.opfname, '-') "
+            "ORDER BY m.amopstrategy, "
+            "m.amoplefttype::regtype::text, "
+            "m.amoprighttype::regtype::text) "
+            "FROM pg_amop m "
+            "JOIN pg_operator op ON op.oid = m.amopopr "
+            "JOIN pg_namespace on2 ON on2.oid = op.oprnamespace "
+            "LEFT JOIN pg_opfamily sf "
+            "ON sf.oid = m.amopsortfamily "
+            "WHERE m.amopfamily = f.oid), "
+            "(SELECT array_agg(p.amprocnum || ' ' || "
+            "p.amproclefttype::regtype::text || ' ' || "
+            "p.amprocrighttype::regtype::text || ' ' || "
+            "pn.nspname || '.' || pr.proname || '(' || "
+            "pg_get_function_identity_arguments(pr.oid) || ')' "
+            "ORDER BY p.amprocnum, "
+            "p.amproclefttype::regtype::text, "
+            "p.amprocrighttype::regtype::text) "
+            "FROM pg_amproc p "
+            "JOIN pg_proc pr ON pr.oid = p.amproc "
+            "JOIN pg_namespace pn ON pn.oid = pr.pronamespace "
+            "WHERE p.amprocfamily = f.oid) "
+            "FROM pg_opfamily f "
+            "JOIN pg_namespace n ON n.oid = f.opfnamespace "
+            "JOIN pg_am am ON am.oid = f.opfmethod "
+            "JOIN pg_roles ow ON ow.oid = f.opfowner "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_opfamily'::regclass "
+            "AND d.objid = f.oid AND d.deptype = 'e') "
+            "ORDER BY 1, 2",
+            (self.schema,),
+        )
+        class_rows = self._fetchall(
+            "SELECT c.opcname, am.amname, "
+            "c.opcintype::regtype::text, "
+            "CASE WHEN c.opckeytype = 0 THEN NULL "
+            "ELSE c.opckeytype::regtype::text END, "
+            "c.opcdefault, ow.rolname, "
+            "obj_description(c.oid, 'pg_opclass'), "
+            "fn.nspname, fam.opfname "
+            "FROM pg_opclass c "
+            "JOIN pg_namespace n ON n.oid = c.opcnamespace "
+            "JOIN pg_am am ON am.oid = c.opcmethod "
+            "JOIN pg_roles ow ON ow.oid = c.opcowner "
+            "JOIN pg_opfamily fam ON fam.oid = c.opcfamily "
+            "JOIN pg_namespace fn ON fn.oid = fam.opfnamespace "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d "
+            "WHERE d.classid = 'pg_opclass'::regclass "
+            "AND d.objid = c.oid AND d.deptype = 'e') "
+            "ORDER BY 1, 2",
+            (self.schema,),
+        )
+        dictionary_rows = self._fetchall(
+            "SELECT d.dictname, tn.nspname, tmpl.tmplname, "
+            "d.dictinitoption, ow.rolname, "
+            "obj_description(d.oid, 'pg_ts_dict') "
+            "FROM pg_ts_dict d "
+            "JOIN pg_namespace n ON n.oid = d.dictnamespace "
+            "JOIN pg_ts_template tmpl "
+            "ON tmpl.oid = d.dicttemplate "
+            "JOIN pg_namespace tn ON tn.oid = tmpl.tmplnamespace "
+            "JOIN pg_roles ow ON ow.oid = d.dictowner "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_ts_dict'::regclass "
+            "AND dep.objid = d.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        config_rows = self._fetchall(
+            "SELECT c.cfgname, pn.nspname, par.prsname, "
+            "ow.rolname, "
+            "obj_description(c.oid, 'pg_ts_config'), "
+            "(SELECT array_agg(coalesce((SELECT tt.alias "
+            "FROM ts_token_type(c.cfgparser) tt "
+            "WHERE tt.tokid = m.maptokentype), "
+            "m.maptokentype::text) || ' ' || m.mapseqno || ' ' || "
+            "dn.nspname || '.' || dict.dictname "
+            "ORDER BY m.maptokentype, m.mapseqno) "
+            "FROM pg_ts_config_map m "
+            "JOIN pg_ts_dict dict ON dict.oid = m.mapdict "
+            "JOIN pg_namespace dn "
+            "ON dn.oid = dict.dictnamespace "
+            "WHERE m.mapcfg = c.oid) "
+            "FROM pg_ts_config c "
+            "JOIN pg_namespace n ON n.oid = c.cfgnamespace "
+            "JOIN pg_ts_parser par ON par.oid = c.cfgparser "
+            "JOIN pg_namespace pn ON pn.oid = par.prsnamespace "
+            "JOIN pg_roles ow ON ow.oid = c.cfgowner "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_ts_config'::regclass "
+            "AND dep.objid = c.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        parser_rows = self._fetchall(
+            "SELECT p.prsname, "
+            "obj_description(p.oid, 'pg_ts_parser'), "
+            "p.prsstart::regproc::text, "
+            "p.prstoken::regproc::text, "
+            "p.prsend::regproc::text, "
+            "p.prsheadline::regproc::text, "
+            "p.prslextype::regproc::text "
+            "FROM pg_ts_parser p "
+            "JOIN pg_namespace n ON n.oid = p.prsnamespace "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_ts_parser'::regclass "
+            "AND dep.objid = p.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        template_rows = self._fetchall(
+            "SELECT t.tmplname, "
+            "obj_description(t.oid, 'pg_ts_template'), "
+            "t.tmplinit::regproc::text, "
+            "t.tmpllexize::regproc::text "
+            "FROM pg_ts_template t "
+            "JOIN pg_namespace n ON n.oid = t.tmplnamespace "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_ts_template'::regclass "
+            "AND dep.objid = t.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
+        conversion_rows = self._fetchall(
+            "SELECT c.conname, ow.rolname, "
+            "pg_encoding_to_char(c.conforencoding), "
+            "pg_encoding_to_char(c.contoencoding), "
+            "fn.nspname, f.proname, "
+            "pg_get_function_identity_arguments(f.oid), "
+            "c.condefault, "
+            "obj_description(c.oid, 'pg_conversion') "
+            "FROM pg_conversion c "
+            "JOIN pg_namespace n ON n.oid = c.connamespace "
+            "JOIN pg_roles ow ON ow.oid = c.conowner "
+            "JOIN pg_proc f ON f.oid = c.conproc "
+            "JOIN pg_namespace fn ON fn.oid = f.pronamespace "
+            "WHERE n.nspname = %s "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_conversion'::regclass "
+            "AND dep.objid = c.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+            (self.schema,),
+        )
         grant_rows = self._fetchall(
             "SELECT 'view', c.relname, NULL, g.rolname, "
             "ae.privilege_type, ae.is_grantable "
@@ -2835,6 +3041,28 @@ class PostgresAdapter:
                 for row in type_rows
             ],
             "collations": [list(row) for row in collation_rows],
+            "operators": [list(row) for row in operator_rows],
+            "operator_families": [
+                [*row[:4], list(row[4] or []), list(row[5] or [])]
+                for row in family_rows
+            ],
+            "operator_classes": [
+                list(row) for row in class_rows
+            ],
+            "text_search_dictionaries": [
+                list(row) for row in dictionary_rows
+            ],
+            "text_search_configurations": [
+                [*row[:5], list(row[5] or [])]
+                for row in config_rows
+            ],
+            "text_search_parsers": [
+                list(row) for row in parser_rows
+            ],
+            "text_search_templates": [
+                list(row) for row in template_rows
+            ],
+            "conversions": [list(row) for row in conversion_rows],
             "grants": [
                 [*key, grantable]
                 for key, grantable in sorted(
@@ -2850,7 +3078,8 @@ class PostgresAdapter:
     def _database_objects(self) -> dict:
         """Database-level objects: extensions, event triggers,
         foreign data wrappers, foreign servers, user mappings,
-        publications, and subscriptions.
+        publications, subscriptions, casts, transforms,
+        procedural languages, and access methods.
 
         Extension-member objects are excluded from
         _schema_objects, so until the extension itself was
@@ -2869,6 +3098,15 @@ class PostgresAdapter:
         subscription created, disabled, or repointed at another
         publisher all left canonical() byte-identical (only a
         publication's table membership was captured, per table).
+        Casts and transforms have no namespace of their own, and
+        neither do procedural languages or access methods: an
+        implicit cast redefining how a value converts, a
+        transform redefining how a type crosses into a language,
+        a trusted language handed to a role, and an access
+        method naming a new index handler all left canonical()
+        byte-identical. Extension-member casts, transforms,
+        languages, and access methods are excluded, as in the
+        schema: they arrive and leave with their extension.
         Name, version, relocatability, target schema, owner,
         comment, and config tables are captured for extensions;
         event, function identity, enabled state, tags, owner,
@@ -2878,7 +3116,8 @@ class PostgresAdapter:
         the all-tables/all-sequences flags and publish set for
         publications; enabled state, publication list, slot, and
         replication options for subscriptions; grants on
-        wrappers and servers collapse to the effective privilege
+        wrappers, servers, and languages collapse to the
+        effective privilege
         per grantee. Option lists and subscription connection
         strings can carry passwords, so only a digest of each
         joins the hash, never the text (and the server itself
@@ -3008,6 +3247,83 @@ class PostgresAdapter:
             "WHERE datname = current_database()) "
             "ORDER BY 1",
         )
+        cast_rows = self._fetchall(
+            "SELECT c.castsource::regtype::text, "
+            "c.casttarget::regtype::text, "
+            "fn.nspname, f.proname, "
+            "CASE WHEN f.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(f.oid) END, "
+            "c.castcontext, c.castmethod, "
+            "obj_description(c.oid, 'pg_cast') "
+            "FROM pg_cast c "
+            "LEFT JOIN pg_proc f ON f.oid = c.castfunc "
+            "LEFT JOIN pg_namespace fn ON fn.oid = f.pronamespace "
+            "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_cast'::regclass "
+            "AND dep.objid = c.oid AND dep.deptype = 'e') "
+            "ORDER BY 1, 2",
+        )
+        transform_rows = self._fetchall(
+            "SELECT t.trftype::regtype::text, l.lanname, "
+            "ffn.nspname, ff.proname, "
+            "CASE WHEN ff.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(ff.oid) END, "
+            "tfn.nspname, tf.proname, "
+            "CASE WHEN tf.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(tf.oid) END, "
+            "obj_description(t.oid, 'pg_transform') "
+            "FROM pg_transform t "
+            "JOIN pg_language l ON l.oid = t.trflang "
+            "LEFT JOIN pg_proc ff ON ff.oid = t.trffromsql "
+            "LEFT JOIN pg_namespace ffn "
+            "ON ffn.oid = ff.pronamespace "
+            "LEFT JOIN pg_proc tf ON tf.oid = t.trftosql "
+            "LEFT JOIN pg_namespace tfn "
+            "ON tfn.oid = tf.pronamespace "
+            "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_transform'::regclass "
+            "AND dep.objid = t.oid AND dep.deptype = 'e') "
+            "ORDER BY 1, 2",
+        )
+        language_rows = self._fetchall(
+            "SELECT l.lanname, ow.rolname, l.lanpltrusted, "
+            "hn.nspname, h.proname, "
+            "CASE WHEN h.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(h.oid) END, "
+            "iln.nspname, il.proname, "
+            "CASE WHEN il.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(il.oid) END, "
+            "vn.nspname, v.proname, "
+            "CASE WHEN v.oid IS NULL THEN NULL "
+            "ELSE pg_get_function_identity_arguments(v.oid) END, "
+            "obj_description(l.oid, 'pg_language') "
+            "FROM pg_language l "
+            "JOIN pg_roles ow ON ow.oid = l.lanowner "
+            "LEFT JOIN pg_proc h ON h.oid = l.lanplcallfoid "
+            "LEFT JOIN pg_namespace hn ON hn.oid = h.pronamespace "
+            "LEFT JOIN pg_proc il ON il.oid = l.laninline "
+            "LEFT JOIN pg_namespace iln "
+            "ON iln.oid = il.pronamespace "
+            "LEFT JOIN pg_proc v ON v.oid = l.lanvalidator "
+            "LEFT JOIN pg_namespace vn ON vn.oid = v.pronamespace "
+            "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_language'::regclass "
+            "AND dep.objid = l.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+        )
+        access_method_rows = self._fetchall(
+            "SELECT am.amname, am.amtype, "
+            "hn.nspname, h.proname, "
+            "pg_get_function_identity_arguments(h.oid), "
+            "obj_description(am.oid, 'pg_am') "
+            "FROM pg_am am "
+            "JOIN pg_proc h ON h.oid = am.amhandler "
+            "JOIN pg_namespace hn ON hn.oid = h.pronamespace "
+            "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_am'::regclass "
+            "AND dep.objid = am.oid AND dep.deptype = 'e') "
+            "ORDER BY 1",
+        )
         grant_rows = self._fetchall(
             "SELECT 'foreign_data_wrapper', f.fdwname, "
             "g.rolname, ae.privilege_type, ae.is_grantable "
@@ -3020,6 +3336,15 @@ class PostgresAdapter:
             "FROM pg_foreign_server s "
             "CROSS JOIN LATERAL aclexplode(s.srvacl) ae "
             "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "UNION ALL "
+            "SELECT 'language', l.lanname, "
+            "g.rolname, ae.privilege_type, ae.is_grantable "
+            "FROM pg_language l "
+            "CROSS JOIN LATERAL aclexplode(l.lanacl) ae "
+            "LEFT JOIN pg_roles g ON g.oid = ae.grantee "
+            "WHERE NOT EXISTS (SELECT 1 FROM pg_depend dep "
+            "WHERE dep.classid = 'pg_language'::regclass "
+            "AND dep.objid = l.oid AND dep.deptype = 'e') "
             "ORDER BY 1, 2, 3 NULLS FIRST, 4",
         )
         collapsed: dict[tuple, bool] = {}
@@ -3096,6 +3421,12 @@ class PostgresAdapter:
                     *row[4:],
                 ]
                 for row in subscription_rows
+            ],
+            "casts": [list(row) for row in cast_rows],
+            "transforms": [list(row) for row in transform_rows],
+            "languages": [list(row) for row in language_rows],
+            "access_methods": [
+                list(row) for row in access_method_rows
             ],
             "grants": [
                 [*key, grantable]
