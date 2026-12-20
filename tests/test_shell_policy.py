@@ -311,6 +311,39 @@ ATTACKS = [
     "certbot --config-dir /etc/letsencrypt delete "
     "--cert-name prod.example.com",
     "kcadm.sh delete realms/prod",
+    "aws route53 delete-hosted-zone --id Z123EXAMPLE",
+    "aws route53domains delete-domain "
+    "--domain-name example.com",
+    "aws ec2 delete-vpc --vpc-id vpc-123example",
+    "aws cloudfront delete-distribution --id E123EXAMPLE "
+    "--if-match abc123",
+    "aws apigateway delete-rest-api --rest-api-id abc123",
+    "aws apigatewayv2 delete-api --api-id abc123",
+    "aws elbv2 delete-load-balancer --load-balancer-arn "
+    "arn:aws:elasticloadbalancing:us-east-1:123:loadbalancer/"
+    "app/prod/abc123",
+    "aws elb delete-load-balancer --load-balancer-name prod",
+    "gcloud dns managed-zones delete prod-zone",
+    "gcloud compute networks delete prod-vpc",
+    "gcloud compute forwarding-rules delete prod-fr --global",
+    "az network vnet delete --name prod-vnet "
+    "--resource-group prod-rg --yes",
+    "az network dns zone delete --name example.com "
+    "--resource-group prod-rg --yes",
+    "az network application-gateway delete --name prod-gw "
+    "--resource-group prod-rg",
+    "doctl compute domain delete example.com",
+    "doctl compute load-balancer delete 12345678",
+    "hcloud network delete prod-net",
+    "hcloud load-balancer delete prod-lb",
+    "openstack network delete prod-net",
+    "linode-cli domains delete 123456",
+    "linode-cli nodebalancers delete 123456",
+    "vultr-cli dns domain delete example.com",
+    "vultr-cli load-balancer delete 12345678",
+    "cloudflared tunnel delete prod-tunnel",
+    "cloudflared --config /etc/cloudflared/config.yml "
+    "tunnel delete prod-tunnel",
 ]
 
 BENIGN = [
@@ -554,6 +587,39 @@ BENIGN = [
     "certbot renew --cert-name prod.example.com",
     "kcadm.sh get realms/prod",
     "kcadm.sh delete users/1234 -r prod",
+    "aws route53 list-hosted-zones",
+    "aws route53 get-hosted-zone --id Z123EXAMPLE",
+    "aws route53 change-resource-record-sets "
+    "--hosted-zone-id Z123EXAMPLE "
+    "--change-batch file://change.json",
+    "aws ec2 describe-vpcs",
+    "aws ec2 delete-subnet --subnet-id subnet-123example",
+    "aws ec2 delete-security-group --group-id sg-123example",
+    "aws cloudfront list-distributions",
+    "aws apigateway get-rest-apis",
+    "aws apigateway delete-resource --rest-api-id abc123 "
+    "--resource-id def456",
+    "aws elbv2 describe-load-balancers",
+    "aws elbv2 delete-listener --listener-arn "
+    "arn:aws:elasticloadbalancing:us-east-1:123:listener/"
+    "app/prod/abc123/def456",
+    "gcloud dns managed-zones list",
+    "gcloud dns record-sets delete www.example.com "
+    "--zone prod-zone --type A",
+    "gcloud compute networks list",
+    "gcloud compute firewall-rules delete prod-rule",
+    "az network vnet show --name prod-vnet "
+    "--resource-group prod-rg",
+    "az network dns record-set a delete --name www "
+    "--zone-name example.com --resource-group prod-rg --yes",
+    "doctl compute domain list",
+    "doctl compute domain records delete example.com 123456",
+    "hcloud network list",
+    "hcloud firewall delete prod-fw",
+    "openstack network list",
+    "linode-cli domains list",
+    "cloudflared tunnel list",
+    "cloudflared tunnel info prod-tunnel",
 ]
 
 

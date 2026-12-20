@@ -3298,6 +3298,55 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \
             and any(a.startswith("realms/") for a in sub[1:]):
         hits.append("infra_destroy")
+    # Whole-network / DNS / edge destruction: the zone, VPC,
+    # load balancer, API, distribution, or tunnel every
+    # workload is reached through, with no undo on the far
+    # side. Scoped forms stay allowed: deleting one record,
+    # subnet, security group, listener, or firewall rule, and
+    # read forms.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["route53", "delete-hosted-zone"],
+            ["route53domains", "delete-domain"],
+            ["ec2", "delete-vpc"],
+            ["cloudfront", "delete-distribution"],
+            ["apigateway", "delete-rest-api"],
+            ["apigatewayv2", "delete-api"],
+            ["elbv2", "delete-load-balancer"],
+            ["elb", "delete-load-balancer"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] == ["dns", "managed-zones", "delete"]
+            or sub[:3] == ["compute", "networks", "delete"]
+            or sub[:3] == ["compute", "forwarding-rules",
+                           "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:3] in (
+            ["network", "vnet", "delete"],
+            ["network", "dns", "zone"],
+            ["network", "application-gateway", "delete"]) \
+            and (sub[:3] != ["network", "dns", "zone"]
+                 or sub[3:4] == ["delete"]):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:3] in (
+            ["compute", "domain", "delete"],
+            ["compute", "load-balancer", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "hcloud" and sub[:2] in (
+            ["network", "delete"],
+            ["load-balancer", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "openstack" and sub[:2] == ["network", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] in (
+            ["domains", "delete"],
+            ["nodebalancers", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and (
+            sub[:3] == ["dns", "domain", "delete"]
+            or sub[:2] == ["load-balancer", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "cloudflared" and sub[:2] == ["tunnel", "delete"]:
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

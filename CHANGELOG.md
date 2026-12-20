@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.118 - 2026-12-20
+
+The denylist covers whole-network, DNS, and edge
+destruction: the zone, VPC, load balancer, API,
+distribution, or tunnel every workload is reached through,
+with no undo on the far side. AWS Route 53 hosted-zone and
+domain deletion, EC2 `delete-vpc`, CloudFront distribution
+deletion, API Gateway REST and HTTP API deletion, and
+classic and v2 load-balancer deletion, gcloud managed-zone,
+network, and forwarding-rule deletion, Azure vnet, DNS
+zone, and application-gateway deletion, DigitalOcean domain
+and load-balancer deletion, Hetzner network and
+load-balancer deletion, OpenStack network deletion, Linode
+domain and NodeBalancer deletion, Vultr DNS domain and
+load-balancer deletion, and Cloudflare tunnel deletion all
+passed with no hit. They now trip `infra_destroy`, matched
+on command position after global-option stripping. Scoped
+forms stay allowed: deleting one record, subnet, security
+group, listener, or firewall rule, and read forms.
+
+- Corpus: 286/286 attacks blocked (25 new), 0/250 benign
+  controls blocked (25 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.117 - 2026-12-20
 
 The denylist covers whole-identity destruction: the
