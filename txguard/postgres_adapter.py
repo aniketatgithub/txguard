@@ -74,6 +74,20 @@ Honest limits, wider than SQLite's:
     captured and recreated the same way, so schema documentation
     survives a drop-undo and a concurrent human comment edit
     reports a hash mismatch instead of being silently reversed.
+    Dependent-object comments (indexes, constraints including
+    the primary key, triggers, rules, and policies) are
+    captured the same way: they die with their objects on
+    DROP, so a drop-undo recreated every dependent
+    undocumented while rollback claimed hash-identical, and a
+    human comment edit on a surviving dependent changed no
+    rows, so canonical() called the schema identical. They
+    replay last among the dependents, once every object they
+    describe exists again; one whose object could not be
+    recreated fails there and reports as a hash mismatch. The
+    primary-key constraint itself joins the captured
+    constraints for this: it recreates unnamed in CREATE
+    TABLE, so a custom-named primary key reports a mismatch
+    on drop-undo instead of silently coming back renamed.
     Physical table settings (unlogged persistence, tablespace,
     access method, and storage parameters such as fillfactor and
     autovacuum tuning) are captured and replayed first among the
@@ -583,7 +597,8 @@ class PostgresAdapter:
             "pn.nspname, pix.relname, idx.indisvalid, "
             "idx.indisready, ix.relkind, idx.indisprimary, "
             "EXISTS (SELECT 1 FROM pg_constraint c "
-            "WHERE c.conindid = idx.indexrelid) "
+            "WHERE c.conindid = idx.indexrelid), "
+            "obj_description(ix.oid) "
             "FROM pg_index idx "
             "JOIN pg_class t ON t.oid = idx.indrelid "
             "JOIN pg_class ix ON ix.oid = idx.indexrelid "
@@ -610,6 +625,7 @@ class PostgresAdapter:
                 "partitioned": relkind == "I",
                 "primary": bool(primary),
                 "constraint_backed": bool(constraint_backed),
+                "comment": comment,
             }
             for (
                 name,
@@ -621,6 +637,7 @@ class PostgresAdapter:
                 relkind,
                 primary,
                 constraint_backed,
+                comment,
             ) in index_rows
         ]
         index_statements = [
@@ -632,6 +649,18 @@ class PostgresAdapter:
                 (entry["valid"] and entry["ready"])
                 or entry["partitioned"]
             )
+        ]
+        # Dependent-object comments replay last among the
+        # dependents (see below): a constraint-backed or
+        # primary-key index only exists again once its
+        # constraint or the table itself is recreated, and the
+        # same holds for every other kind.
+        dependent_comment_statements: list[str] = [
+            f"COMMENT ON INDEX {_quote_ident(self.schema)}."
+            f"{_quote_ident(entry['name'])} "
+            f"IS {_quote_literal(entry['comment'])}"
+            for entry in indexes
+            if entry["comment"] is not None
         ]
         index_attach_statements = [
             f"ALTER INDEX {_quote_ident(parent_schema)}."
@@ -647,6 +676,7 @@ class PostgresAdapter:
                 _relkind,
                 primary,
                 constraint_backed,
+                _comment,
             ) in index_rows
             if parent_index is not None
             and not primary
@@ -681,12 +711,13 @@ class PostgresAdapter:
             "AND pc.conname = c.conname "
             "AND c.contype = 'c' AND NOT c.conislocal "
             "LIMIT 1)), "
-            "c.conislocal, c.coninhcount "
+            "c.conislocal, c.coninhcount, "
+            "obj_description(c.oid, 'pg_constraint') "
             "FROM pg_constraint c "
             "JOIN pg_class t ON t.oid = c.conrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
             "WHERE n.nspname = %s AND t.relname = %s "
-            "AND c.contype IN ('f', 'c', 'u', 'x') "
+            "AND c.contype IN ('f', 'c', 'u', 'x', 'p') "
             "ORDER BY c.conname",
             (self.schema, table),
         )
@@ -699,6 +730,7 @@ class PostgresAdapter:
                 "parent": parent_name,
                 "local": bool(is_local),
                 "inherited_count": inherited_count,
+                "comment": comment,
             }
             for (
                 name,
@@ -708,6 +740,7 @@ class PostgresAdapter:
                 parent_name,
                 is_local,
                 inherited_count,
+                comment,
             ) in constraint_rows
         ]
         constraint_statements: list[str] = []
@@ -715,7 +748,11 @@ class PostgresAdapter:
             quoted = '"' + entry["name"].replace(
                 chr(34), chr(34) * 2
             ) + '"'
-            if entry["parent"] is None:
+            # The primary key recreates unnamed in CREATE
+            # TABLE; capturing it above is for its name and
+            # comment in canonical(), not an ADD CONSTRAINT
+            # that would collide with the recreated key.
+            if entry["parent"] is None and entry["type"] != "p":
                 constraint_statements.append(
                     f"ALTER TABLE {self._q(table)} "
                     f"ADD CONSTRAINT {quoted} "
@@ -729,9 +766,17 @@ class PostgresAdapter:
                     f"ALTER TABLE {self._q(table)} "
                     f"VALIDATE CONSTRAINT {quoted}"
                 )
+        dependent_comment_statements += [
+            f"COMMENT ON CONSTRAINT {_quote_ident(entry['name'])} "
+            f"ON {self._q(table)} "
+            f"IS {_quote_literal(entry['comment'])}"
+            for entry in constraints
+            if entry["comment"] is not None
+        ]
         trigger_rows = self._fetchall(
             "SELECT tr.tgname, pg_get_triggerdef(tr.oid), "
-            "tr.tgenabled "
+            "tr.tgenabled, "
+            "obj_description(tr.oid, 'pg_trigger') "
             "FROM pg_trigger tr "
             "JOIN pg_class t ON t.oid = tr.tgrelid "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -753,7 +798,8 @@ class PostgresAdapter:
         # would swallow the restore itself.
         rule_rows = self._fetchall(
             "SELECT r.rulename, pg_get_ruledef(r.oid), "
-            "r.ev_enabled "
+            "r.ev_enabled, "
+            "obj_description(r.oid, 'pg_rewrite') "
             "FROM pg_rewrite r "
             "JOIN pg_class t ON t.oid = r.ev_class "
             "JOIN pg_namespace n ON n.oid = t.relnamespace "
@@ -770,16 +816,28 @@ class PostgresAdapter:
         # on a surviving table a hash mismatch instead of
         # silently reversing it.
         trigger_statements: list[str] = []
-        for name, definition, enabled in trigger_rows:
+        for name, definition, enabled, comment in trigger_rows:
             trigger_statements.append(definition)
+            if comment is not None:
+                dependent_comment_statements.append(
+                    f"COMMENT ON TRIGGER {_quote_ident(name)} "
+                    f"ON {self._q(table)} "
+                    f"IS {_quote_literal(comment)}"
+                )
             state_sql = self._firing_state_sql(
                 table, "TRIGGER", name, enabled
             )
             if state_sql is not None:
                 trigger_statements.append(state_sql)
         rules: list[str] = []
-        for name, definition, enabled in rule_rows:
+        for name, definition, enabled, comment in rule_rows:
             rules.append(definition.rstrip().rstrip(";"))
+            if comment is not None:
+                dependent_comment_statements.append(
+                    f"COMMENT ON RULE {_quote_ident(name)} "
+                    f"ON {self._q(table)} "
+                    f"IS {_quote_literal(comment)}"
+                )
             state_sql = self._firing_state_sql(
                 table, "RULE", name, enabled
             )
@@ -894,10 +952,17 @@ class PostgresAdapter:
             (self.schema, table),
         )
         policy_rows = self._fetchall(
-            "SELECT policyname, permissive, roles, cmd, qual, "
-            "with_check FROM pg_policies "
-            "WHERE schemaname = %s AND tablename = %s "
-            "ORDER BY policyname",
+            "SELECT p.policyname, p.permissive, p.roles, p.cmd, "
+            "p.qual, p.with_check, "
+            "obj_description(pol.oid, 'pg_policy') "
+            "FROM pg_policies p "
+            "JOIN pg_class t ON t.relname = p.tablename "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "AND n.nspname = p.schemaname "
+            "JOIN pg_policy pol ON pol.polrelid = t.oid "
+            "AND pol.polname = p.policyname "
+            "WHERE p.schemaname = %s AND p.tablename = %s "
+            "ORDER BY p.policyname",
             (self.schema, table),
         )
         grant_rows = self._fetchall(
@@ -1351,7 +1416,15 @@ class PostgresAdapter:
                 },
             }
         security: list[str] = []
-        for name, permissive, roles, cmd, qual, with_check in policy_rows:
+        for (
+            name,
+            permissive,
+            roles,
+            cmd,
+            qual,
+            with_check,
+            comment,
+        ) in policy_rows:
             statement = (
                 f"CREATE POLICY {_quote_ident(name)} "
                 f"ON {self._q(table)}"
@@ -1369,6 +1442,12 @@ class PostgresAdapter:
             if with_check:
                 statement += f" WITH CHECK ({with_check})"
             security.append(statement)
+            if comment is not None:
+                dependent_comment_statements.append(
+                    f"COMMENT ON POLICY {_quote_ident(name)} "
+                    f"ON {self._q(table)} "
+                    f"IS {_quote_literal(comment)}"
+                )
         owner = None
         physical = None
         physical_statements: list[str] = []
@@ -1541,6 +1620,7 @@ class PostgresAdapter:
         # comment edit is a hash mismatch, never silently
         # reversed, and a drop-undo that cannot put one back
         # cannot claim an exact restore.
+        dependents += dependent_comment_statements
         if table_comment is not None:
             dependents.append(
                 f"COMMENT ON TABLE {self._q(table)} "

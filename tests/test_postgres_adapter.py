@@ -602,7 +602,9 @@ def _parse_statistics(conn, sql):
 
 
 def _comment_state(conn, table):
-    return conn._comments.setdefault(table, {"table": None, "columns": {}})
+    return conn._comments.setdefault(
+        table, {"table": None, "columns": {}, "dependents": {}}
+    )
 
 
 def _parse_comment(conn, sql):
@@ -628,6 +630,71 @@ def _parse_comment(conn, sql):
         state["columns"].pop(column, None)
     else:
         state["columns"][column] = value
+    return True
+
+
+def _parse_dependent_comment(conn, sql):
+    """Intercept COMMENT ON INDEX / CONSTRAINT / TRIGGER / RULE /
+    POLICY, keeping the text in the table's comment state the
+    catalog queries answer from. Commenting on an object that
+    does not exist raises, as Postgres does, so a replay against
+    a dependent that could not be recreated fails instead of
+    silently landing. Returns True when handled."""
+    text = " ".join(sql.split())
+    literal = r"(NULL|'(?:[^']|'')*')"
+    m = re.match(
+        r'COMMENT ON INDEX (?:"public"\.)?'
+        r'"?([A-Za-z_][A-Za-z0-9_]*)"? IS ' + literal + "$",
+        text,
+    )
+    if m:
+        name, raw = m.groups()
+        row = conn._sqlite.execute(
+            "SELECT tbl_name FROM sqlite_master "
+            "WHERE type = 'index' AND name = ?",
+            (name,),
+        ).fetchone()
+        if row is None:
+            raise Exception(f'index "{name}" does not exist')
+        table, kind = row[0], "index"
+    else:
+        m = re.match(
+            r"COMMENT ON (CONSTRAINT|TRIGGER|RULE|POLICY) "
+            r'"?([A-Za-z_][A-Za-z0-9_]*)"? ON (?:"public"\.)?'
+            r'"?([A-Za-z_][A-Za-z0-9_]*)"? IS ' + literal + "$",
+            text,
+        )
+        if not m:
+            return False
+        kind, name, table, raw = m.groups()
+        kind = kind.lower()
+        exists = {
+            "constraint": any(
+                e["name"] == name
+                for e in conn._constraints.get(table, [])
+            ),
+            "trigger": conn._sqlite.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'trigger' "
+                "AND tbl_name = ? AND name = ?",
+                (table, name),
+            ).fetchone()
+            is not None,
+            "rule": any(
+                r[0] == name for r in conn._rules.get(table, [])
+            ),
+            "policy": any(
+                p[0] == name
+                for p in _security_state(conn, table)["policies"]
+            ),
+        }[kind]
+        if not exists:
+            raise Exception(f'{kind} "{name}" does not exist')
+    value = None if raw == "NULL" else raw[1:-1].replace("''", "'")
+    dependents = _comment_state(conn, table)["dependents"]
+    if value is None:
+        dependents.pop((kind, name), None)
+    else:
+        dependents[(kind, name)] = value
     return True
 
 
@@ -1564,7 +1631,13 @@ class _ShimCursor:
                 for fk in self._cur.fetchall():
                     self._rows.append((child, fk[2]))
         elif "pg_get_ruledef" in sql:
-            self._rows = list(self._conn._rules.get(params[1], []))
+            comments = _comment_state(self._conn, params[1])[
+                "dependents"
+            ]
+            self._rows = [
+                (*row, comments.get(("rule", row[0])))
+                for row in self._conn._rules.get(params[1], [])
+            ]
         elif "pg_statistic_ext" in sql:
             self._rows = [
                 (
@@ -1607,6 +1680,9 @@ class _ShimCursor:
                     "I" if partitioned else "i",
                     False,
                     False,
+                    _comment_state(self._conn, params[1])[
+                        "dependents"
+                    ].get(("index", name)),
                 )
                 for name, definition in self._cur.fetchall()
             ]
@@ -1618,8 +1694,16 @@ class _ShimCursor:
                 (params[1],),
             )
             state = self._conn._trigger_enabled.get(params[1], {})
+            comments = _comment_state(self._conn, params[1])[
+                "dependents"
+            ]
             self._rows = [
-                (name, definition, state.get(name, "O"))
+                (
+                    name,
+                    definition,
+                    state.get(name, "O"),
+                    comments.get(("trigger", name)),
+                )
                 for name, definition in self._cur.fetchall()
             ]
         elif "relrowsecurity" in sql:
@@ -1716,7 +1800,13 @@ class _ShimCursor:
             ]
         elif "pg_policies" in sql:
             state = _security_state(self._conn, params[1])
-            self._rows = list(state["policies"])
+            comments = _comment_state(self._conn, params[1])[
+                "dependents"
+            ]
+            self._rows = [
+                (*row, comments.get(("policy", row[0])))
+                for row in state["policies"]
+            ]
         elif "pg_sequences" in sql:
             # Honor the adapter's deptype filter, as pg_depend would:
             # a sequence type the query does not ask for is invisible.
@@ -1778,6 +1868,9 @@ class _ShimCursor:
                         e["parent"],
                         e["parent"] is None,
                         0 if e["parent"] is None else 1,
+                        _comment_state(self._conn, params[1])[
+                            "dependents"
+                        ].get(("constraint", e["name"])),
                     )
                     for e in entries
                 ]
@@ -1803,6 +1896,7 @@ class _ShimCursor:
             or _parse_security(self._conn, sql)
             or _parse_publication(self._conn, sql)
             or _parse_comment(self._conn, sql)
+            or _parse_dependent_comment(self._conn, sql)
             or _parse_column_settings(self._conn, sql)
             or _parse_table_settings(self._conn, sql)
             or _parse_inheritance(self._conn, sql)
@@ -2944,6 +3038,70 @@ class PostgresAdapterShimTests(unittest.TestCase):
         )
         self.assertEqual(
             _comment_state(self.conn, "notes")["table"],
+            "human rewrote this",
+        )
+
+    def _seed_dependent_comments(self):
+        self._seed_dependents()
+        self._seed_security()
+        self._seed_rules()
+        cur = self.conn.cursor()
+        cur.execute(
+            "ALTER TABLE notes ADD CONSTRAINT notes_body_check "
+            "CHECK (body <> '')"
+        )
+        for statement in (
+            "COMMENT ON INDEX notes_body_uq IS 'one note per body'",
+            "COMMENT ON CONSTRAINT notes_body_check ON notes "
+            "IS 'body is never empty'",
+            "COMMENT ON TRIGGER notes_audit ON notes "
+            "IS 'audits every insert'",
+            "COMMENT ON RULE notes_no_delete ON notes "
+            "IS 'notes are append-only'",
+            "COMMENT ON POLICY notes_read ON notes "
+            "IS 'readers never see secrets'",
+        ):
+            cur.execute(statement)
+        self.conn.commit()
+        return dict(_comment_state(self.conn, "notes")["dependents"])
+
+    def test_drop_rollback_restores_dependent_comments(self):
+        # Index / constraint / trigger / rule / policy comments
+        # die with their objects on DROP; drop-undo recreated
+        # every dependent undocumented while rollback claimed
+        # hash-identical.
+        before = self._seed_dependent_comments()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            _comment_state(self.conn, "notes")["dependents"], before
+        )
+        self.assertEqual(
+            self.db.get_table("notes"), [{"id": 1, "body": "keep me"}]
+        )
+
+    def test_human_dependent_comment_change_is_hash_mismatch(self):
+        # A dependent comment is part of the captured schema, so
+        # a concurrent human edit surfaces instead of being
+        # silently reversed by rollback.
+        self._seed_dependent_comments()
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_insert", table="notes", row={"id": 2, "body": "tmp"}
+            )
+        cur = self.conn.cursor()
+        cur.execute(
+            "COMMENT ON INDEX notes_body_uq IS 'human rewrote this'"
+        )
+        self.conn.commit()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            _comment_state(self.conn, "notes")["dependents"][
+                ("index", "notes_body_uq")
+            ],
             "human rewrote this",
         )
 
@@ -4424,6 +4582,81 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             self.assertEqual(
                 cur.fetchone(),
                 ("scratch notes, do not drop", "the note's text"),
+            )
+        self.raw.commit()
+
+    def test_drop_rollback_restores_dependent_comments(self):
+        # Index / constraint (primary key included) / trigger /
+        # rule / policy comments die with their objects on DROP;
+        # drop-undo recreates them with the dependents.
+        with self.raw.cursor() as cur:
+            cur.execute("CREATE UNIQUE INDEX notes_body_uq ON notes(body)")
+            cur.execute(
+                "ALTER TABLE notes ADD CONSTRAINT notes_body_check "
+                "CHECK (body <> '')"
+            )
+            cur.execute("CREATE TABLE audit (id BIGINT PRIMARY KEY, note_id BIGINT)")
+            cur.execute(
+                "CREATE FUNCTION notes_audit_fn() RETURNS trigger AS $$ "
+                "BEGIN INSERT INTO audit VALUES (NEW.id, NEW.id); "
+                "RETURN NEW; END; $$ LANGUAGE plpgsql"
+            )
+            cur.execute(
+                "CREATE TRIGGER notes_audit AFTER INSERT ON notes "
+                "FOR EACH ROW EXECUTE FUNCTION notes_audit_fn()"
+            )
+            cur.execute(
+                "CREATE RULE notes_no_delete AS ON DELETE TO notes "
+                "DO INSTEAD NOTHING"
+            )
+            cur.execute("ALTER TABLE notes ENABLE ROW LEVEL SECURITY")
+            cur.execute(
+                "CREATE POLICY notes_read ON notes FOR SELECT "
+                "USING (body <> 'secret')"
+            )
+            for statement in (
+                "COMMENT ON INDEX notes_body_uq IS 'one note per body'",
+                "COMMENT ON CONSTRAINT notes_body_check ON notes "
+                "IS 'body is never empty'",
+                "COMMENT ON CONSTRAINT notes_pkey ON notes "
+                "IS 'the note id'",
+                "COMMENT ON TRIGGER notes_audit ON notes "
+                "IS 'audits every insert'",
+                "COMMENT ON RULE notes_no_delete ON notes "
+                "IS 'notes are append-only'",
+                "COMMENT ON POLICY notes_read ON notes "
+                "IS 'readers never see secrets'",
+            ):
+                cur.execute(statement)
+        self.raw.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_drop_table", table="notes")
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "SELECT obj_description('notes_body_uq'::regclass), "
+                "(SELECT obj_description(oid, 'pg_constraint') "
+                "FROM pg_constraint WHERE conname = 'notes_body_check'), "
+                "(SELECT obj_description(oid, 'pg_constraint') "
+                "FROM pg_constraint WHERE conname = 'notes_pkey'), "
+                "(SELECT obj_description(oid, 'pg_trigger') "
+                "FROM pg_trigger WHERE tgname = 'notes_audit'), "
+                "(SELECT obj_description(oid, 'pg_rewrite') "
+                "FROM pg_rewrite WHERE rulename = 'notes_no_delete'), "
+                "(SELECT obj_description(oid, 'pg_policy') "
+                "FROM pg_policy WHERE polname = 'notes_read')"
+            )
+            self.assertEqual(
+                cur.fetchone(),
+                (
+                    "one note per body",
+                    "body is never empty",
+                    "the note id",
+                    "audits every insert",
+                    "notes are append-only",
+                    "readers never see secrets",
+                ),
             )
         self.raw.commit()
 

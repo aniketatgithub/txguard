@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.68 - 2026-12-19
+
+Postgres dependent-object comments are now captured and
+restored: indexes, constraints (the primary key included),
+triggers, rules, and policies. They die with their objects
+on DROP, so drop-undo recreated every dependent
+undocumented while rollback claimed hash-identical, and a
+human comment edit on a surviving dependent changed no
+rows, so canonical() called the schema identical. Comments
+replay last among the dependents, once every object they
+describe exists again; one whose object could not be
+recreated fails there and reports as a hash mismatch. The
+primary-key constraint joins the captured constraints for
+this: it recreates unnamed in CREATE TABLE, so a
+custom-named primary key now reports a mismatch on
+drop-undo instead of silently coming back renamed.
+
+- 373 tests (3 new: 2 shim, 1 live Postgres in CI), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.67 - 2026-12-19
 
 A captured Postgres sequence's owner is now captured and
