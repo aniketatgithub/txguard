@@ -2647,6 +2647,12 @@ _GLOBAL_VALUE_FLAGS = {
     "bw": {"--session"},
     "doppler": {"--api-host", "--token", "--project", "--config",
                 "--scope"},
+    "certbot": {"--config-dir", "--work-dir", "--logs-dir",
+                "--server", "-c", "--config"},
+    "kcadm.sh": {"--config", "--server", "--realm", "--user",
+                 "--password", "--client", "--secret", "--token"},
+    "kcadm": {"--config", "--server", "--realm", "--user",
+              "--password", "--client", "--secret", "--token"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3254,6 +3260,43 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "pass" and sub[:1] in (["rm"], ["remove"], ["delete"]) \
             and ("r" in short or "recursive" in longs):
+        hits.append("infra_destroy")
+    # Whole-identity destruction: the principal, pool, realm,
+    # or account itself, where every credential under it stops
+    # working with no undo on the far side. Scoped credential
+    # rotation stays allowed: deleting one access key or one
+    # service-account key while the principal lives is the
+    # normal rotation path, as are read forms and reversible
+    # disables.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iam", "delete-user"],
+            ["iam", "delete-role"],
+            ["iam", "delete-saml-provider"],
+            ["iam", "delete-open-id-connect-provider"],
+            ["organizations", "close-account"],
+            ["cognito-idp", "delete-user-pool"],
+            ["cognito-identity", "delete-identity-pool"],
+            ["acm", "delete-certificate"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and (
+            sub[:3] == ["iam", "service-accounts", "delete"]
+            or sub[:3] == ["iam", "workload-identity-pools",
+                           "delete"]
+            or sub[:3] == ["compute", "ssl-certificates",
+                           "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:3] in (
+            ["ad", "user", "delete"],
+            ["ad", "sp", "delete"],
+            ["ad", "app", "delete"],
+            ["ad", "group", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "vault" and sub[:2] == ["auth", "disable"]:
+        hits.append("infra_destroy")
+    if cmd == "certbot" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \
+            and any(a.startswith("realms/") for a in sub[1:]):
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

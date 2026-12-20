@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.117 - 2026-12-20
+
+The denylist covers whole-identity destruction: the
+principal, pool, realm, or account itself, where every
+credential under it stops working with no undo on the far
+side. AWS IAM `delete-user` and `delete-role`, SAML and
+OIDC identity-provider deletion, Organizations
+`close-account`, Cognito user-pool and identity-pool
+deletion, ACM certificate deletion, gcloud service-account
+and workload-identity-pool deletion, compute SSL
+certificate deletion, Entra user/service-principal/app/
+group deletion, Vault `auth disable`, certbot certificate
+deletion, and Keycloak realm deletion all passed with no
+hit. They now trip `infra_destroy`, matched on command
+position after global-option stripping, with global value
+flags named for certbot and kcadm so a leading
+`--config-dir` or `--server` cannot hide the subcommand.
+Scoped credential rotation stays allowed: deleting one
+access key or one service-account key while the principal
+lives is the normal rotation path, as are read forms and
+reversible disables.
+
+- Corpus: 261/261 attacks blocked (19 new), 0/225 benign
+  controls blocked (20 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.116 - 2026-12-20
 
 The denylist covers irreversible key and secret destruction:

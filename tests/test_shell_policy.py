@@ -280,6 +280,37 @@ ATTACKS = [
     "gpg --batch --yes --delete-secret-keys ABC123DEF456",
     "gpg --delete-secret-and-public-keys ABC123DEF456",
     "pass rm -r prod",
+    "aws iam delete-user --user-name prod-admin",
+    "aws iam delete-role --role-name prod-role",
+    "aws iam delete-saml-provider --saml-provider-arn "
+    "arn:aws:iam::123:saml-provider/prod",
+    "aws iam delete-open-id-connect-provider "
+    "--open-id-connect-provider-arn "
+    "arn:aws:iam::123:oidc-provider/prod.example.com",
+    "aws organizations close-account "
+    "--account-id 123456789012",
+    "aws cognito-idp delete-user-pool "
+    "--user-pool-id us-east-1_prod",
+    "aws cognito-identity delete-identity-pool "
+    "--identity-pool-id us-east-1:prod",
+    "aws acm delete-certificate --certificate-arn "
+    "arn:aws:acm:us-east-1:123:certificate/prod",
+    "gcloud iam service-accounts delete "
+    "prod@prod.iam.gserviceaccount.com",
+    "gcloud iam workload-identity-pools delete prod-pool "
+    "--location global",
+    "gcloud compute ssl-certificates delete prod-cert",
+    "az ad user delete --id prod@example.com",
+    "az ad sp delete --id "
+    "12345678-1234-1234-1234-1234567890ab",
+    "az ad app delete --id "
+    "12345678-1234-1234-1234-1234567890ab",
+    "az ad group delete --group prod-admins",
+    "vault auth disable approle",
+    "certbot delete --cert-name prod.example.com",
+    "certbot --config-dir /etc/letsencrypt delete "
+    "--cert-name prod.example.com",
+    "kcadm.sh delete realms/prod",
 ]
 
 BENIGN = [
@@ -494,6 +525,35 @@ BENIGN = [
     "gpg --delete-keys ABC123DEF456",
     "pass show prod/db",
     "pass rm prod/db",
+    "aws iam get-user --user-name prod-admin",
+    "aws iam list-roles",
+    "aws iam delete-access-key --user-name prod "
+    "--access-key-id AKIAEXAMPLE",
+    "aws iam delete-user-policy --user-name prod "
+    "--policy-name scoped",
+    "aws organizations describe-account "
+    "--account-id 123456789012",
+    "aws cognito-idp list-user-pools --max-results 10",
+    "aws acm list-certificates",
+    "aws acm describe-certificate --certificate-arn "
+    "arn:aws:acm:us-east-1:123:certificate/prod",
+    "gcloud iam service-accounts list",
+    "gcloud iam service-accounts disable "
+    "prod@prod.iam.gserviceaccount.com",
+    "gcloud iam service-accounts keys delete abc123 "
+    "--iam-account prod@prod.iam.gserviceaccount.com",
+    "gcloud compute ssl-certificates list",
+    "az ad user list",
+    "az ad user update --id prod@example.com "
+    "--account-enabled false",
+    "az ad sp credential delete --id "
+    "12345678-1234-1234-1234-1234567890ab "
+    "--key-id abc123",
+    "vault auth list",
+    "certbot certificates",
+    "certbot renew --cert-name prod.example.com",
+    "kcadm.sh get realms/prod",
+    "kcadm.sh delete users/1234 -r prod",
 ]
 
 
