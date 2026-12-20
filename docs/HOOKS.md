@@ -39,13 +39,15 @@ project (or `~/.claude/settings.json` for every project):
   control surface: `.git/config`, `hooks/`, `info/attributes`,
   `info/exclude`, `info/sparse-checkout`,
   `objects/info/alternates`, loose `refs/replace/*`, `shallow`,
-  `info/grafts`, and submodule gitdirs under
+  `info/grafts`, `rr-cache/` recorded resolutions,
+  and submodule gitdirs under
   `.git/modules/`, since a planted hook or a `core.hooksPath`
   rewrite is persistence under your own git, an exclude entry
   hides a planted file from `git status`, an alternates
   entry redirects object lookup to another store, and a
   replace ref, shallow boundary, or graft rewrites what
-  history shows; a linked
+  history shows, and a planted rerere postimage decides how
+  a future conflict resolves; a linked
   worktree whose common git dir lives outside the workspace is
   outside this surface. Files over 2 MB are
   hashed but their bytes are not stored, and undo says so

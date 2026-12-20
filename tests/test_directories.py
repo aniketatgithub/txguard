@@ -336,6 +336,25 @@ class GuardDirectoryTests(unittest.TestCase):
         self.assertTrue(
             (gitdir / "refs" / "replace" / replaced).is_file())
 
+    def test_concurrent_rerere_postimage_preserved_and_reported(self):
+        # A rerere postimage planted mid-transaction decides how
+        # a future conflict resolves; rollback must name it, not
+        # hash-match.
+        gitdir = self._fake_gitdir()
+        entry_id = "c" * 40
+        (gitdir / "rr-cache" / entry_id).mkdir(parents=True)
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="seed.txt", content="agent")
+            (gitdir / "rr-cache" / entry_id / "postimage").write_text(
+                "planted resolution\n")
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any(
+            ".git/rr-cache/" + entry_id + "/postimage" in c
+            for c in report.conflicts))
+        self.assertTrue(
+            (gitdir / "rr-cache" / entry_id / "postimage").is_file())
+
     def test_git_pointer_file_changes_state_hash(self):
         pointer = self.root / ".git"
         pointer.write_text("gitdir: ../elsewhere/.git/worktrees/ws\n")

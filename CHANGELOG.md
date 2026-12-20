@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.107 - 2026-12-20
+
+The git control surface covers the rerere cache. A recorded
+resolution in `.git/rr-cache/<id>/postimage` is replayed by
+git into a future merge of the same conflict, silently
+choosing that text when rerere is enabled; verified live, a
+second merge of the same conflict resolved itself from the
+cache. A planted postimage therefore decides how a future
+conflict resolves, and it planted with Guard `state_hash`
+byte-identical. The cache now joins config, hooks, and the
+quiet info files in the shared control surface, for the root
+repo and submodule gitdirs alike, on both the hook recorder
+and Guard `state_hash` / concurrent manifest. A symlinked
+`rr-cache/` or entry directory is recorded as a link only.
+
+- 488 tests (2 new: rerere preimage/postimage recorded by
+  the hook journal and undone; a concurrent postimage plant
+  during a Guard transaction preserved and reported as a
+  conflict).
+
 ## 0.21.106 - 2026-12-20
 
 The git control surface covers the history-rewriting files.

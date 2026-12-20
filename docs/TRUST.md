@@ -79,7 +79,8 @@ The shell manifest skips `.git` objects and refs but journals
 the git control surface (`.git/config`, `hooks/`,
 `info/attributes`, `info/exclude`, `info/sparse-checkout`,
 `objects/info/alternates`, loose `refs/replace/*`, `shallow`,
-`info/grafts`, submodule gitdirs under
+`info/grafts`, `rr-cache/` recorded resolutions,
+submodule gitdirs under
 `.git/modules/`):
 a planted hook or a `core.hooksPath` rewrite is persistence
 under your own git, so it is recorded and undoable, and the

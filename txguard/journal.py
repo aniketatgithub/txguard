@@ -904,13 +904,16 @@ class Journal:
         refs/replace/*, which substitute one object for another
         everywhere git looks, shallow, which truncates history at
         a planted boundary, and info/grafts, its legacy form; and
-        the same surface of submodule gitdirs under modules/) are
-        journaled like any workspace file. Ordinary refs stay out:
-        they churn on every commit and fetch, and a replace ref
-        packed into packed-refs churns with them. A symlinked
-        hooks/info/objects/refs/modules directory is recorded as a
-        link only: following it would journal bytes outside the
-        workspace.
+        rr-cache, whose recorded postimages git replays into a
+        future merge of the same conflict, silently choosing the
+        planted resolution when rerere is enabled; and the same
+        surface of submodule gitdirs under modules/) are journaled
+        like any workspace file. Ordinary refs stay out: they
+        churn on every commit and fetch, and a replace ref packed
+        into packed-refs churns with them. A symlinked
+        hooks/info/objects/refs/rr-cache/modules directory is
+        recorded as a link only: following it would journal bytes
+        outside the workspace.
         """
         paths: list[Path] = []
 
@@ -961,6 +964,26 @@ class Journal:
                         entries = []
                     for entry in entries:
                         add(Path(entry.path))
+            rr_cache = root / "rr-cache"
+            add(rr_cache)
+            if rr_cache.is_dir() and not rr_cache.is_symlink():
+                try:
+                    entries = sorted(os.scandir(rr_cache),
+                                       key=lambda e: e.name)
+                except OSError:
+                    entries = []
+                for entry in entries:
+                    add(Path(entry.path))
+                    entry_path = Path(entry.path)
+                    if entry_path.is_dir() \
+                            and not entry_path.is_symlink():
+                        try:
+                            inner = sorted(os.scandir(entry_path),
+                                           key=lambda e: e.name)
+                        except OSError:
+                            inner = []
+                        for child in inner:
+                            add(Path(child.path))
 
         control(gitdir)
         modules = gitdir / "modules"
@@ -975,7 +998,7 @@ class Journal:
                 dirnames[:] = [
                     d for d in dirnames
                     if d not in {"objects", "refs", "logs", "hooks",
-                                 "info", "branches"}
+                                 "info", "branches", "rr-cache"}
                     and not (Path(dirpath) / d).is_symlink()]
         return paths
 

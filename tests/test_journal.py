@@ -572,6 +572,36 @@ class TestGitControlSurface(JournalCase):
         self.assertFalse((gitdir / "shallow").exists())
         self.assertFalse((gitdir / "info" / "grafts").exists())
 
+    def test_rerere_cache_recorded_and_undone(self):
+        # A planted rr-cache postimage is a recorded conflict
+        # resolution git replays into a future merge of the same
+        # conflict, silently choosing the planted text when
+        # rerere is enabled. It does not churn on ordinary git
+        # commands, so the cache is control state.
+        gitdir = self.make_repo()
+        entry_id = "c" * 40
+        (gitdir / "rr-cache" / entry_id).mkdir(parents=True)
+
+        def plant():
+            (gitdir / "rr-cache" / entry_id / "postimage").write_text(
+                "planted resolution\n")
+            (gitdir / "rr-cache" / entry_id / "preimage").write_text(
+                "conflict\n")
+
+        entry = self.shell(plant)
+        changed = {Path(c["path"]).relative_to(self.ws).as_posix()
+                   for c in entry["changes"]}
+        self.assertEqual(
+            changed,
+            {".git/rr-cache/" + entry_id + "/postimage",
+             ".git/rr-cache/" + entry_id + "/preimage"})
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertFalse(
+            (gitdir / "rr-cache" / entry_id / "postimage").exists())
+        self.assertFalse(
+            (gitdir / "rr-cache" / entry_id / "preimage").exists())
+
     def test_ordinary_git_churn_not_recorded(self):
         gitdir = self.make_repo()
         (gitdir / "objects" / "ab").mkdir(parents=True)
