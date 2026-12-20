@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.88 - 2026-12-19
+
+Postgres rollback row identity is exact, mirroring the SQLite
+fix in 0.21.87. Restore matched rows on Python equality and
+deleted excess rows with WHERE col = %s, which obeys the
+column's own equality: undoing an inserted Decimal("1.0")
+beside an original Decimal("1.00") in an unconstrained
+numeric column deleted the original and kept the agent row,
+deleting the original then inserting the variant left the
+variant in place, and -0.0 against 0.0 in float8 did the
+same. Row matching in restore and cascade undo is now
+type-faithful like the hash, and excess or cascade-added
+rows delete by the tableoid + ctid read with them (ctid
+alone repeats across partitions). A concurrent human row at
+the other scale is still preserved and reported as a hash
+mismatch, and the cascaded original still comes back.
+
+- 437 tests (2 new: shim numeric-type variant, live Postgres
+  Decimal scale + float sign variants including cascade
+  undo), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.87 - 2026-12-19
 
 SQLite rollback row identity is exact. Restore deleted excess

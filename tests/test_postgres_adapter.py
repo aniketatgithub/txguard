@@ -16,6 +16,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from txguard import Guard, PostgresAdapter, register_builtins
@@ -2949,6 +2950,9 @@ class _ShimCursor:
                 }
             translated = sql.replace("%s", "?")
             translated = re.sub(r'"public"\.', "", translated)
+            translated = re.sub(
+                r'(?<!")\btableoid\b(?!")', "1", translated
+            )
             translated = translated.replace("ctid", "rowid")
             translated = translated.replace("DOUBLE PRECISION", "REAL")
             translated = translated.replace("BOOLEAN", "INTEGER")
@@ -5844,10 +5848,42 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertIn("psycopg", str(ctx.exception))
 
 
+    def test_numeric_type_variant_rollback_deletes_agent_row_only(self):
+        # Mirror of the live Decimal-scale test on the shim: 1 and
+        # 1.0 compare equal in Python and SQL but are distinct
+        # stored values in a no-affinity column, and the hash
+        # tells them apart. Rollback matching on Python equality
+        # deleted the original and kept the agent's variant.
+        cur = self.conn.cursor()
+        cur.execute("CREATE TABLE loose (v)")
+        cur.execute("INSERT INTO loose VALUES (1)")
+        self.conn.commit()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="loose", row={"v": 1.0})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        rows = self.db.get_table("loose")
+        self.assertEqual(len(rows), 1)
+        self.assertIs(type(rows[0]["v"]), int)
+        # Delete-and-replace with the variant restores the exact
+        # original type too.
+        with self.guard.transaction() as tx:
+            tx.call(
+                "db_delete_rows", table="loose", where_key="v", where_value=1
+            )
+            tx.call("db_insert", table="loose", row={"v": 1.0})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        rows = self.db.get_table("loose")
+        self.assertEqual(len(rows), 1)
+        self.assertIs(type(rows[0]["v"]), int)
+
+
 @unittest.skipUnless(
     os.environ.get("TXGUARD_TEST_PG_DSN"),
     "TXGUARD_TEST_PG_DSN not set (CI provides a postgres service)",
 )
+
 class PostgresAdapterLiveTests(unittest.TestCase):
     def setUp(self):
         import psycopg
@@ -7931,6 +7967,100 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             with self.raw.cursor() as cur:
                 cur.execute(
                     'DROP TABLE IF EXISTS "order items" CASCADE'
+                )
+            self.raw.commit()
+
+
+    def test_decimal_scale_and_float_sign_variant_rollback_exact(self):
+        # Restore matched rows on Python equality and deleted
+        # excess rows with WHERE col = %s, which obeys the
+        # column's own equality: undoing an inserted
+        # Decimal("1.0") beside an original Decimal("1.00") in an
+        # unconstrained numeric column deleted the original and
+        # kept the agent row, and deleting the original then
+        # inserting the variant left the variant in place. -0.0
+        # against 0.0 in float8 did the same. Matching is exact
+        # now and excess rows delete by tableoid + ctid.
+        with self.raw.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS amt, fl CASCADE")
+            cur.execute("CREATE TABLE amt (v numeric)")
+            cur.execute("INSERT INTO amt VALUES (1.00)")
+            cur.execute("CREATE TABLE fl (v float8)")
+            cur.execute("INSERT INTO fl VALUES (0.0)")
+        self.raw.commit()
+        try:
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_insert", table="amt", row={"v": Decimal("1.0")}
+                )
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            with self.raw.cursor() as cur:
+                cur.execute("SELECT v::text FROM amt")
+                self.assertEqual(cur.fetchall(), [("1.00",)])
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_delete_rows",
+                    table="amt",
+                    where_key="v",
+                    where_value=Decimal("1.00"),
+                )
+                tx.call(
+                    "db_insert", table="amt", row={"v": Decimal("1.0")}
+                )
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_delete_rows",
+                    table="fl",
+                    where_key="v",
+                    where_value=0.0,
+                )
+                tx.call("db_insert", table="fl", row={"v": -0.0})
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            with self.raw.cursor() as cur:
+                cur.execute("SELECT v::text FROM amt")
+                self.assertEqual(cur.fetchall(), [("1.00",)])
+                cur.execute("SELECT v::text FROM fl")
+                self.assertEqual(cur.fetchall(), [("0",)])
+            # Cascade undo is exact too: a concurrent human child
+            # row at the other scale is preserved and reported,
+            # and the cascaded original still comes back.
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "CREATE TABLE amt_orders (id BIGINT PRIMARY KEY, "
+                    "user_id BIGINT REFERENCES users(id) "
+                    "ON DELETE CASCADE, amount numeric)"
+                )
+                cur.execute("INSERT INTO amt_orders VALUES (10, 1, 1.00)")
+            self.raw.commit()
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_delete_rows",
+                    table="users",
+                    where_key="id",
+                    where_value=1,
+                )
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO amt_orders VALUES (11, 2, 1.0)"
+                )
+            self.raw.commit()
+            report = tx.rollback()
+            self.assertFalse(report.hash_match)
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "SELECT id, amount::text FROM amt_orders ORDER BY id"
+                )
+                self.assertEqual(
+                    cur.fetchall(), [(10, "1.00"), (11, "1.0")]
+                )
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "DROP TABLE IF EXISTS amt, fl, amt_orders CASCADE"
                 )
             self.raw.commit()
 

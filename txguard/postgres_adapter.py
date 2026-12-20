@@ -370,6 +370,26 @@ __all__ = ["PostgresAdapter", "PostgresDB"]
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def _row_key(row: Any) -> str:
+    """Type-faithful row identity, the same encoding canonical()
+    hashes. Python equality equates Decimal("1.0") with
+    Decimal("1.00") and -0.0 with 0.0, but Postgres stores those
+    as distinct values in an unconstrained numeric / float column
+    and the hash tells them apart; rollback matching on Python
+    equality took the agent's variant for the original and could
+    delete the original while keeping the variant."""
+    return canonical_json(row)
+
+
+def _pop_exact(rows: list, row: Any) -> bool:
+    key = _row_key(row)
+    for index, candidate in enumerate(rows):
+        if _row_key(candidate) == key:
+            del rows[index]
+            return True
+    return False
+
+
 def _check_ident(name: Any, kind: str = "table") -> str:
     if not isinstance(name, str) or not _IDENT.match(name):
         raise ValueError(
@@ -2258,6 +2278,53 @@ class PostgresAdapter:
         rows = self._fetchall(sql)
         return [dict(zip(cols, row)) for row in rows]
 
+    def _get_table_physical(
+        self, table: str
+    ) -> list[tuple[dict, Any, Any]]:
+        """Rows with their physical identity (tableoid, ctid).
+        Restore deletes excess rows by that identity, never by
+        value equality: ``WHERE v = 1.0`` obeys the column's own
+        equality, so undoing an inserted Decimal("1.0") beside an
+        original Decimal("1.00") matched the original first and
+        deleted it. tableoid rides along because partitions and
+        inheritance children share ctid values, so ctid alone
+        could delete one row per partition. Foreign tables have
+        no physical identity here; their rows are never written."""
+        meta = self._columns_meta(table)
+        if meta is None:
+            return []
+        if meta.get("foreign"):
+            return [
+                (row, None, None) for row in self.get_table(table) or []
+            ]
+        cols = [c["name"] for c in meta["columns"]]
+        sql = (
+            f'SELECT tableoid, ctid, '
+            f'{", ".join(_quote_ident(c) for c in cols)} '
+            f"FROM {self._q(table)}"
+        )
+        if meta["primary_key"]:
+            sql += " ORDER BY " + ", ".join(
+                _quote_ident(c) for c in meta["primary_key"]
+            )
+        return [
+            (dict(zip(cols, row[2:])), row[0], row[1])
+            for row in self._fetchall(sql)
+        ]
+
+    def _delete_physical(
+        self, table: str, entry: tuple[dict, Any, Any], columns: list[str]
+    ) -> None:
+        row, tableoid, ctid = entry
+        if tableoid is None or ctid is None:
+            self._delete_one(table, columns, row)
+            return
+        self._execute(
+            f"DELETE FROM {self._q(table)} "
+            "WHERE tableoid = %s AND ctid = %s",
+            (tableoid, ctid),
+        )
+
     @property
     def tables(self) -> dict[str, list[dict]]:
         """MockDB-compatible view. Fresh dict; mutating it changes
@@ -2359,9 +2426,7 @@ class PostgresAdapter:
             removed = list(prior_rows)
             added: list[dict] = []
             for row in current:
-                if row in removed:
-                    removed.remove(row)
-                else:
+                if not _pop_exact(removed, row):
                     added.append(row)
             if removed or added:
                 self._cascade_undo.setdefault(table, []).append(
@@ -2421,50 +2486,42 @@ class PostgresAdapter:
             columns = [c["name"] for c in meta["columns"]]
             still_removed = list(removed)
             still_added: list[dict] = []
+            physical = self._get_table_physical(child)
             for row in added:
                 original = None
                 if pk and all(row.get(c) is not None for c in pk):
                     for candidate in still_removed:
-                        if all(candidate.get(c) == row.get(c) for c in pk):
+                        if all(
+                            _row_key(candidate.get(c))
+                            == _row_key(row.get(c))
+                            for c in pk
+                        ):
                             original = candidate
                             break
                 if original is None:
                     still_added.append(row)
                     continue
-                still_removed.remove(original)
+                # The update lands only while the exact post-cascade
+                # row is still there, addressed by physical identity:
+                # a value-equality WHERE could rewrite a concurrent
+                # scale / sign variant of the row instead.
+                entry = None
+                for index, candidate in enumerate(physical):
+                    if _row_key(candidate[0]) == _row_key(row):
+                        entry = physical.pop(index)
+                        break
+                if entry is None:
+                    still_added.append(row)
+                    continue
+                _pop_exact(still_removed, original)
                 writable = set(self._writable_columns(meta))
                 set_cols = [
                     c for c in columns if c not in pk and c in writable
                 ]
-                clauses = []
-                params: list[Any] = []
-                for col in columns:
-                    if row.get(col) is None:
-                        clauses.append(f"{_quote_ident(col)} IS NULL")
-                    else:
-                        clauses.append(f"{_quote_ident(col)} = %s")
-                        params.append(row[col])
-                self._try_execute(
-                    f'UPDATE {self._q(child)} SET '
-                    + ", ".join(
-                        f"{_quote_ident(c)} = %s" for c in set_cols
-                    )
-                    + f' WHERE {" AND ".join(clauses)}',
-                    [original.get(c) for c in set_cols] + params,
-                )
-            rewritten.append((child, still_removed, still_added))
-        pending = rewritten
-        # Deletes first (a rewritten row holds the primary key its
-        # original needs), then inserts parents before children.
-        for child, _removed, added in pending:
-            meta = self._columns_meta(child)
-            if meta is None:
-                continue
-            columns = [c["name"] for c in meta["columns"]]
-            current = self.get_table(child) or []
-            for row in added:
-                if row in current:
-                    current.remove(row)
+                if entry[1] is not None and entry[2] is not None:
+                    where = "tableoid = %s AND ctid = %s"
+                    params: list[Any] = [entry[1], entry[2]]
+                else:
                     clauses = []
                     params = []
                     for col in columns:
@@ -2476,12 +2533,60 @@ class PostgresAdapter:
                             clauses.append(f"{_quote_ident(col)} = %s")
                             params.append(row[col])
                     where = " AND ".join(clauses) if clauses else "TRUE"
-                    self._try_execute(
-                        f"DELETE FROM {self._q(child)} WHERE ctid IN "
-                        f"(SELECT ctid FROM {self._q(child)} "
-                        f"WHERE {where} LIMIT 1)",
-                        params,
+                self._try_execute(
+                    f'UPDATE {self._q(child)} SET '
+                    + ", ".join(
+                        f"{_quote_ident(c)} = %s" for c in set_cols
                     )
+                    + f" WHERE {where}",
+                    [original.get(c) for c in set_cols] + params,
+                )
+            rewritten.append((child, still_removed, still_added))
+        pending = rewritten
+        # Deletes first (a rewritten row holds the primary key its
+        # original needs), then inserts parents before children.
+        for child, _removed, added in pending:
+            meta = self._columns_meta(child)
+            if meta is None:
+                continue
+            columns = [c["name"] for c in meta["columns"]]
+            physical = self._get_table_physical(child)
+            for row in added:
+                for index, entry in enumerate(physical):
+                    if _row_key(entry[0]) == _row_key(row):
+                        physical.pop(index)
+                        if entry[1] is not None and entry[2] is not None:
+                            self._try_execute(
+                                f"DELETE FROM {self._q(child)} "
+                                "WHERE tableoid = %s AND ctid = %s",
+                                (entry[1], entry[2]),
+                            )
+                        else:
+                            clauses = []
+                            params = []
+                            for col in columns:
+                                if row.get(col) is None:
+                                    clauses.append(
+                                        f"{_quote_ident(col)} IS NULL"
+                                    )
+                                else:
+                                    clauses.append(
+                                        f"{_quote_ident(col)} = %s"
+                                    )
+                                    params.append(row[col])
+                            where = (
+                                " AND ".join(clauses)
+                                if clauses
+                                else "TRUE"
+                            )
+                            self._try_execute(
+                                f"DELETE FROM {self._q(child)} "
+                                "WHERE ctid IN "
+                                f"(SELECT ctid FROM {self._q(child)} "
+                                f"WHERE {where} LIMIT 1)",
+                                params,
+                            )
+                        break
         for child, removed, _added in pending:
             meta = self._columns_meta(child)
             if meta is None:
@@ -2489,8 +2594,7 @@ class PostgresAdapter:
             columns = [c["name"] for c in meta["columns"]]
             current = self.get_table(child) or []
             for row in removed:
-                if row in current:
-                    current.remove(row)
+                if _pop_exact(current, row):
                     continue
                 writable = set(self._writable_columns(meta))
                 cols = [c for c in columns if c in row and c in writable]
@@ -3128,19 +3232,23 @@ class PostgresAdapter:
         # reads the same rows back; a row the agent inserted or
         # deleted through the wrapper stays that way and
         # canonical() reports the mismatch.
-        current = [] if is_foreign else (self.get_table(table) or [])
+        physical = [] if is_foreign else self._get_table_physical(table)
         if is_foreign:
             rows = []
-        # Multiset diff: identical duplicate rows are handled by count.
-        excess = list(current)
+        # Multiset diff on exact row identity: identical duplicate
+        # rows are handled by count, and a scale / sign variant of
+        # a prior row is excess, not the prior row itself.
+        excess = list(physical)
         missing: list[dict] = []
         for row in rows:
-            if row in excess:
-                excess.remove(row)
+            for index, entry in enumerate(excess):
+                if _row_key(entry[0]) == _row_key(row):
+                    excess.pop(index)
+                    break
             else:
                 missing.append(row)
-        for row in excess:
-            self._delete_one(table, columns, row)
+        for entry in excess:
+            self._delete_physical(table, entry, columns)
         writable = set(self._writable_columns(meta))
         for row in missing:
             cols = [c for c in columns if c in row and c in writable]
