@@ -2657,6 +2657,10 @@ _GLOBAL_VALUE_FLAGS = {
             "--output", "-o", "--plugin"},
     "sam": {"--profile", "--region", "--config-file",
             "--config-env"},
+    "argocd": {"--server", "--auth-token", "--config",
+               "--kube-context"},
+    "flux": {"-n", "--namespace", "--context", "--kubeconfig"},
+    "jenkins-cli": {"-s", "-auth", "-i"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3577,6 +3581,46 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:3] == ["firewall", "group",
                                           "delete"]:
+        hits.append("infra_destroy")
+    # CI/CD control-plane destruction: deleting the pipeline,
+    # build project, workflow, or GitOps app itself, or disabling
+    # the workflow, so code ships with no checks left running.
+    # Read forms and scoped deletes stay allowed: list/get/show/
+    # view, one workflow run, one secret, one workflow run of an
+    # Argo workflow.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["codebuild", "delete-project"],
+            ["codebuild", "delete-report-group"],
+            ["codebuild", "delete-webhook"],
+            ["codepipeline", "delete-pipeline"],
+            ["codepipeline", "delete-webhook"],
+            ["codedeploy", "delete-application"],
+            ["codedeploy", "delete-deployment-group"],
+            ["codecommit", "delete-repository"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["builds", "triggers", "delete"],
+            ["deploy", "delivery-pipelines", "delete"],
+            ["deploy", "targets", "delete"],
+            ["source", "repos", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:2] in (["pipelines", "delete"],
+                                    ["repos", "delete"])
+                        or sub[:3] == ["devops", "project",
+                                       "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "gh" and sub[:2] == ["workflow", "disable"]:
+        hits.append("infra_destroy")
+    if cmd == "glab" and sub[:2] == ["repo", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "jenkins-cli" and sub[:1] == ["delete-job"]:
+        hits.append("infra_destroy")
+    if cmd == "argocd" and sub[:2] in (["app", "delete"],
+                                       ["proj", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "flux" and (sub[:1] == ["uninstall"]
+                          or sub[:2] == ["delete", "kustomization"]
+                          or sub[:3] == ["delete", "source", "git"]):
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

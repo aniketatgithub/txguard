@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.124 - 2026-12-20
+
+The denylist covers CI/CD control-plane destruction:
+deleting the pipeline, build project, workflow, or GitOps
+app itself, or disabling the workflow, so code ships with
+no checks left running. AWS CodeBuild project, report
+group, and webhook deletion, CodePipeline pipeline and
+webhook deletion, CodeDeploy application and deployment
+group deletion, CodeCommit repository deletion, gcloud
+build trigger, Cloud Deploy delivery pipeline and target,
+and source repository deletion, Azure Pipelines pipeline,
+repo, and DevOps project deletion, GitHub workflow
+disable, GitLab repo deletion, Jenkins job deletion, Argo
+CD app and project deletion, and Flux uninstall plus
+kustomization and git source deletion all passed with no
+hit. They now trip `infra_destroy`, matched on command
+position after global-option stripping, with global value
+flags named for argocd, flux, and jenkins-cli. Read and
+scoped forms stay allowed: list, get, show, view, and
+describe, workflow enable, one workflow run, one Helm
+release, and dry runs.
+
+- Corpus: 448/448 attacks blocked (28 new), 0/408 benign
+  controls blocked (29 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.123 - 2026-12-20
 
 The denylist covers security-control destruction: deleting
