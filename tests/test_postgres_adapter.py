@@ -2299,7 +2299,7 @@ class _ShimCursor:
                         else -1,
                     )
                 )
-        elif "constraint_column_usage" in sql:
+        elif "confrelid" in sql:
             self._cur.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
                 "AND name NOT LIKE 'sqlite_%'"
@@ -5768,6 +5768,70 @@ class PostgresAdapterLiveTests(unittest.TestCase):
             cur.execute("INSERT INTO tags VALUES (1, 'a')")
         self.raw.commit()
         self.assertNotEqual(self.db.canonical(), before)
+
+    def test_same_named_foreign_keys_do_not_cross_match(self):
+        # Foreign-key constraint names repeat across tables in
+        # real schemas (fk_user_id everywhere). Child discovery
+        # joined information_schema on the name alone, so each
+        # parent claimed the other parents' children: deleting
+        # from one parent snapshotted unrelated tables and
+        # rollback reverted concurrent human writes to them as
+        # if a cascade had caused them.
+        with self.raw.cursor() as cur:
+            cur.execute(
+                "DROP TABLE IF EXISTS fk_child_a, fk_child_b, "
+                "fk_parent_a, fk_parent_b CASCADE"
+            )
+            cur.execute("CREATE TABLE fk_parent_a (id BIGINT PRIMARY KEY)")
+            cur.execute("CREATE TABLE fk_parent_b (id BIGINT PRIMARY KEY)")
+            cur.execute(
+                "CREATE TABLE fk_child_a (id BIGINT PRIMARY KEY, "
+                "pid BIGINT, CONSTRAINT fk_pid FOREIGN KEY (pid) "
+                "REFERENCES fk_parent_a(id) ON DELETE CASCADE)"
+            )
+            cur.execute(
+                "CREATE TABLE fk_child_b (id BIGINT PRIMARY KEY, "
+                "pid BIGINT, CONSTRAINT fk_pid FOREIGN KEY (pid) "
+                "REFERENCES fk_parent_b(id) ON DELETE CASCADE)"
+            )
+            cur.execute("INSERT INTO fk_parent_a VALUES (1)")
+            cur.execute("INSERT INTO fk_parent_b VALUES (1)")
+            cur.execute("INSERT INTO fk_child_a VALUES (10, 1)")
+            cur.execute("INSERT INTO fk_child_b VALUES (20, 1)")
+        self.raw.commit()
+        try:
+            self.assertEqual(
+                self.db._fk_child_tables("fk_parent_a"), ["fk_child_a"]
+            )
+            self.assertEqual(
+                self.db._fk_child_tables("fk_parent_b"), ["fk_child_b"]
+            )
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_delete_rows",
+                    table="fk_parent_a",
+                    where_key="id",
+                    where_value=1,
+                )
+            with self.raw.cursor() as cur:
+                cur.execute("INSERT INTO fk_child_b VALUES (21, 1)")
+            self.raw.commit()
+            report = tx.rollback()
+            self.assertFalse(report.hash_match)
+            self.assertEqual(
+                [r["id"] for r in self.db.get_table("fk_child_a")], [10]
+            )
+            self.assertEqual(
+                [r["id"] for r in self.db.get_table("fk_child_b")],
+                [20, 21],
+            )
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    "DROP TABLE IF EXISTS fk_child_a, fk_child_b, "
+                    "fk_parent_a, fk_parent_b CASCADE"
+                )
+            self.raw.commit()
 
     def test_drop_rollback_restores_dependents(self):
         with self.raw.cursor() as cur:

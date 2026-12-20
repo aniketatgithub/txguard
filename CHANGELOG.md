@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.83 - 2026-12-19
+
+Postgres cascade child discovery no longer cross-matches
+foreign keys that share a constraint name. It joined
+information_schema on the name alone, and names like
+fk_user_id repeat across tables in real schemas, so each
+parent claimed the other parents' children: deleting from
+one parent snapshotted unrelated tables, and rollback
+reverted concurrent human writes to them as if a cascade
+had caused them. Discovery now reads pg_constraint
+confrelid, which names the referenced table exactly.
+
+- 427 tests (1 new live Postgres test: same-named foreign
+  keys resolve to their own children, and a concurrent
+  human insert into the unrelated child survives rollback
+  of a cascade delete from the other parent), bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.82 - 2026-12-19
 
 Postgres canonical() now hashes table rows as a multiset

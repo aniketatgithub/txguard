@@ -2175,14 +2175,25 @@ class PostgresAdapter:
         already snapshots. Child names come from the catalog, so a
         pre-existing child with an unusual name is followed like
         any other instead of being skipped."""
+        # pg_catalog, not information_schema: joining
+        # table_constraints to constraint_column_usage on
+        # constraint name alone cross-matches every foreign key
+        # that shares a name, and names like fk_user_id repeat
+        # across tables in real schemas. Each parent then
+        # claimed the other parents' children, so a delete
+        # snapshotted unrelated tables and rollback reverted
+        # concurrent human writes to them as if a cascade had
+        # caused them. confrelid names the referenced table
+        # exactly.
         rows = self._fetchall(
-            "SELECT tc.table_name, ccu.table_name "
-            "FROM information_schema.table_constraints tc "
-            "JOIN information_schema.constraint_column_usage ccu "
-            "ON ccu.constraint_name = tc.constraint_name "
-            "AND ccu.constraint_schema = tc.constraint_schema "
-            "WHERE tc.constraint_type = 'FOREIGN KEY' "
-            "AND tc.table_schema = %s AND ccu.table_schema = %s",
+            "SELECT child.relname, parent.relname "
+            "FROM pg_constraint c "
+            "JOIN pg_class child ON child.oid = c.conrelid "
+            "JOIN pg_namespace cn ON cn.oid = child.relnamespace "
+            "JOIN pg_class parent ON parent.oid = c.confrelid "
+            "JOIN pg_namespace pn ON pn.oid = parent.relnamespace "
+            "WHERE c.contype = 'f' "
+            "AND cn.nspname = %s AND pn.nspname = %s",
             (self.schema, self.schema),
         )
         children: dict[str, list[str]] = {}
