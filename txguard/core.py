@@ -63,8 +63,9 @@ from urllib.parse import quote, quote_plus, unquote_plus
 from ._canonical import canonical_json
 from .git_journal import GitJournal, GitSnapshot
 from .journal import (hash_file, inode_id, link_id, link_mtime_ns,
-                      read_capped, restore_meta, scan_file,
-                      special_type, xattr_state)
+                      owner_state, read_capped, restore_meta,
+                      restore_owner, scan_file, special_type,
+                      xattr_state)
 
 # Memory-backend snapshot cap: prior bytes over this are journaled
 # as ("oversize", size, sha256) and named not-undoable at rollback
@@ -4053,6 +4054,8 @@ class Guard:
                 # (not Windows): touching a link is a change.
                 h.update(str(link_mtime_ns(path)).encode())
                 h.update(b"\x00")
+                h.update(str(owner_state(path)).encode())
+                h.update(b"\x00")
                 continue
             if path.is_dir():
                 h.update(rel.encode())
@@ -4063,6 +4066,8 @@ class Guard:
                 # Directory xattrs are state; directory mtime is
                 # not (contents churn it on every create/delete).
                 h.update((xattr_state(path)[1] or "").encode())
+                h.update(b"\x00")
+                h.update(str(owner_state(path)).encode())
                 h.update(b"\x00")
                 continue
             special = special_type(path)
@@ -4079,6 +4084,8 @@ class Guard:
                 h.update(str(path.lstat().st_mtime_ns).encode())
                 h.update(b"\x00")
                 h.update((xattr_state(path)[1] or "").encode())
+                h.update(b"\x00")
+                h.update(str(owner_state(path)).encode())
                 h.update(b"\x00")
                 continue
             if path.resolve() in excluded:
@@ -4100,6 +4107,11 @@ class Guard:
             h.update(str(path.stat().st_mtime_ns).encode())
             h.update(b"\x00")
             h.update((xattr_state(path)[1] or "").encode())
+            h.update(b"\x00")
+            # Ownership is state: a rollback that restores bytes
+            # but leaves the file handed to another uid/gid is
+            # not hash-identical.
+            h.update(str(owner_state(path)).encode())
             h.update(b"\x00")
             with path.open("rb") as fh:
                 while chunk := fh.read(1_048_576):
@@ -4139,6 +4151,7 @@ class Guard:
         tx = self._active_tx
         assert tx is not None
         path = self._lexical(rel)
+        tx._file_owners[rel] = owner_state(path)
         if self.file_journal is not None:
             tx._file_snapshots[rel] = self.file_journal.snapshot(path)
             tx._file_meta[rel] = None  # GitSnapshot carries meta
@@ -4243,14 +4256,14 @@ class Guard:
             if path.is_symlink():
                 files[path.relative_to(self.root).as_posix()] = (
                     "link", os.readlink(path),
-                    link_mtime_ns(path))
+                    link_mtime_ns(path), owner_state(path))
                 continue
             if path.is_dir():
                 files[path.relative_to(self.root).as_posix()] = (
                     "dir",
                     stat.S_IMODE(path.stat().st_mode)
                     if os.name == "posix" else None,
-                    xattr_state(path)[1],
+                    xattr_state(path)[1], owner_state(path),
                 )
                 continue
             special = special_type(path)
@@ -4260,7 +4273,7 @@ class Guard:
                     stat.S_IMODE(path.lstat().st_mode)
                     if os.name == "posix" else None,
                     path.lstat().st_mtime_ns,
-                    xattr_state(path)[1],
+                    xattr_state(path)[1], owner_state(path),
                 )
                 continue
             st = path.stat()
@@ -4270,7 +4283,7 @@ class Guard:
                 st.st_mtime_ns,
                 stat.S_IMODE(st.st_mode) if os.name == "posix" else None,
                 st.st_nlink,
-                xattr_state(path)[1],
+                xattr_state(path)[1], owner_state(path),
             )
         tables = {
             name: canonical_json(self.db.get_table(name))
@@ -4714,6 +4727,7 @@ class Transaction:
         self.dry_run = dry_run
         self._file_snapshots: dict[str, Optional[bytes]] = {}
         self._file_modes: dict[str, Optional[int]] = {}
+        self._file_owners: dict[str, Optional[tuple]] = {}
         self._file_link_ids: dict[str, Optional[str]] = {}
         self._file_meta: dict[str, Optional[tuple]] = {}
         self._table_snapshots: dict[str, Optional[list]] = {}
@@ -4853,6 +4867,7 @@ class Transaction:
         )
         self._file_snapshots.clear()
         self._file_modes.clear()
+        self._file_owners.clear()
         self._file_link_ids.clear()
         self._file_meta.clear()
         self._table_snapshots.clear()
@@ -4898,6 +4913,9 @@ class Transaction:
             current = None
         after = self._file_after.get(rel, current)
         prior_mode = self._file_modes.get(rel)
+        prior_owner = self._file_owners.get(rel)
+        owner_at_prior = (prior is None or prior_owner is None
+                          or owner_state(path) == prior_owner)
         current_mode = _posix_mode(path)
         prior_meta = self._file_meta.get(rel)
         if prior_meta is None or prior is None:
@@ -4926,7 +4944,7 @@ class Transaction:
                 and prior_meta[0] == path.stat().st_mtime_ns
                 and prior_meta[2] == xattr_state(path)[1])
         if current == prior and current_mode == prior_mode \
-                and meta_at_prior:
+                and meta_at_prior and owner_at_prior:
             restored.append(f"file {rel} (already at prior state)")
             return
         if current == prior and prior is not None:
@@ -4937,10 +4955,12 @@ class Transaction:
             # Guard transaction. Restore meta, claim prior state.
             try:
                 if isinstance(prior, tuple) and prior[0] == "symlink":
+                    restore_owner(path, prior_owner)
                     if prior_meta is not None:
                         restore_meta(path, prior_meta[0], None,
                                      follow_symlinks=False)
                 else:
+                    restore_owner(path, prior_owner)
                     if prior_mode is not None and os.name == "posix" \
                             and not path.is_symlink():
                         path.chmod(prior_mode)
@@ -5050,6 +5070,7 @@ class Transaction:
                         path.unlink()
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.mkdir()
+                restore_owner(path, prior_owner)
                 if prior[1] is not None and os.name == "posix":
                     path.chmod(prior[1])
                 if prior_meta is not None:
@@ -5070,6 +5091,7 @@ class Transaction:
                         path.rmdir()
                     path.parent.mkdir(parents=True, exist_ok=True)
                     os.mkfifo(path)
+                restore_owner(path, prior_owner)
                 if prior[2] is not None and os.name == "posix":
                     path.chmod(prior[2])
                 if prior_meta is not None:
@@ -5091,6 +5113,7 @@ class Transaction:
                 elif path.is_dir():
                     path.rmdir()
                 path.symlink_to(prior[1])
+                restore_owner(path, prior_owner)
                 if prior_meta is not None:
                     restore_meta(path, prior_meta[0], None,
                                  follow_symlinks=False)
@@ -5104,6 +5127,7 @@ class Transaction:
                 elif path.is_dir():
                     path.rmdir()  # empty only; contents conflict
                 path.write_bytes(prior)
+                restore_owner(path, prior_owner)
                 if prior_mode is not None and os.name == "posix":
                     path.chmod(prior_mode)
                 if prior_meta is not None:

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.89 - 2026-12-19
+
+Ownership is journaled state. A chown hands a file to another
+uid/gid with no byte, mode, or mtime change, and every surface
+was owner-blind: the hook recorder recorded zero changes, a
+Guard transaction reported hash-identical with the file still
+handed over, and undo claimed clean. uid/gid now journal on
+every surface (hook recorder, Guard memory and git backends,
+state hash, concurrent manifest) for files, directories,
+symlinks, and special files. Undo restores ownership before
+mode (chown clears setuid/setgid bits, so the recorded mode
+must land after) and before mtime. A human chown after the
+agent's edit conflicts in the hook journal like a human chmod;
+an untouched chown inside a Guard transaction is a named
+concurrent change. Where this process cannot hand ownership
+back (a non-root undo cannot restore a changed uid), undo
+names it a conflict instead of claiming success.
+
+- 441 tests (4 new: hook chown record/undo + human-chown
+  conflict, Guard journaled chown with setuid restore,
+  untouched chown concurrent, git snapshot match/restore;
+  ownership tests skip where the process cannot chown away
+  and back), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.88 - 2026-12-19
 
 Postgres rollback row identity is exact, mirroring the SQLite

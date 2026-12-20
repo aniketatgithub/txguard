@@ -53,8 +53,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .journal import (link_id, link_mtime_ns, read_capped,
-                      restore_meta, special_type, xattr_state)
+from .journal import (link_id, link_mtime_ns, owner_state,
+                      read_capped, restore_meta, restore_owner,
+                      special_type, xattr_state)
 
 # Diffs load both sides; past this, report difference without
 # loading (restore/snapshot/matches stream at any size).
@@ -77,6 +78,7 @@ class GitSnapshot:
     xattrs: Optional[tuple] = None  # stored user.* (name, b64) pairs
     xattrs_digest: Optional[str] = None  # detects oversize changes
     xattrs_oversize: bool = False  # values over cap: detected only
+    owner: Optional[tuple] = None  # (uid, gid); chown is state too
 
 
 class GitJournal:
@@ -134,11 +136,13 @@ class GitJournal:
         the target's bytes are not copied into the object store."""
         if path.is_symlink():
             return GitSnapshot(oid=None, symlink=os.readlink(path),
+                               owner=owner_state(path),
                                mtime_ns=link_mtime_ns(path))
         if path.is_dir():
             stored, digest, oversize = xattr_state(path)
             return GitSnapshot(
                 oid=None, directory=True, xattrs=stored,
+                owner=owner_state(path),
                 xattrs_digest=digest, xattrs_oversize=oversize,
                 mode=(stat.S_IMODE(path.stat().st_mode)
                       if os.name == "posix" else None))
@@ -147,7 +151,7 @@ class GitJournal:
             # Never hash-object a FIFO: reading it blocks.
             stored, digest, oversize = xattr_state(path)
             return GitSnapshot(
-                oid=None, special=special,
+                oid=None, special=special, owner=owner_state(path),
                 mtime_ns=path.lstat().st_mtime_ns, xattrs=stored,
                 xattrs_digest=digest, xattrs_oversize=oversize,
                 mode=(stat.S_IMODE(path.lstat().st_mode)
@@ -160,6 +164,8 @@ class GitJournal:
         mode = stat.S_IMODE(st.st_mode) if os.name == "posix" else None
         stored, digest, oversize = xattr_state(path)
         return GitSnapshot(oid=oid, executable=executable, mode=mode,
+                           owner=(st.st_uid, st.st_gid)
+                           if os.name == "posix" else None,
                            nlink=st.st_nlink, link_id=link_id(st),
                            mtime_ns=st.st_mtime_ns, xattrs=stored,
                            xattrs_digest=digest,
@@ -233,6 +239,9 @@ class GitJournal:
             if not path.is_symlink() \
                     or os.readlink(path) != snapshot.symlink:
                 return False
+            if include_mode and snapshot.owner is not None \
+                    and owner_state(path) != snapshot.owner:
+                return False
             return not include_mode or snapshot.mtime_ns is None \
                 or path.lstat().st_mtime_ns == snapshot.mtime_ns
         if snapshot.directory:
@@ -241,6 +250,9 @@ class GitJournal:
             if include_mode and snapshot.mode is not None \
                     and os.name == "posix" \
                     and stat.S_IMODE(path.stat().st_mode) != snapshot.mode:
+                return False
+            if include_mode and snapshot.owner is not None \
+                    and owner_state(path) != snapshot.owner:
                 return False
             return not include_mode \
                 or snapshot.xattrs_digest is None \
@@ -251,6 +263,9 @@ class GitJournal:
             if include_mode and snapshot.mode is not None \
                     and os.name == "posix" \
                     and stat.S_IMODE(path.lstat().st_mode) != snapshot.mode:
+                return False
+            if include_mode and snapshot.owner is not None \
+                    and owner_state(path) != snapshot.owner:
                 return False
             return not include_mode or (
                 (snapshot.mtime_ns is None
@@ -270,6 +285,9 @@ class GitJournal:
         if include_mode and snapshot.mode is not None \
                 and os.name == "posix" \
                 and stat.S_IMODE(path.stat().st_mode) != snapshot.mode:
+            return False
+        if include_mode and snapshot.owner is not None \
+                and owner_state(path) != snapshot.owner:
             return False
         return not include_mode or (
             (snapshot.mtime_ns is None
@@ -294,6 +312,7 @@ class GitJournal:
                 self._clear(path)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.mkdir()
+            restore_owner(path, snapshot.owner)
             if snapshot.mode is not None and os.name == "posix":
                 path.chmod(snapshot.mode)
             restore_meta(path, None, snapshot.xattrs)
@@ -302,6 +321,7 @@ class GitJournal:
             path.parent.mkdir(parents=True, exist_ok=True)
             self._clear(path)
             path.symlink_to(snapshot.symlink)
+            restore_owner(path, snapshot.owner)
             restore_meta(path, snapshot.mtime_ns, None,
                          follow_symlinks=False)
             return
@@ -314,6 +334,7 @@ class GitJournal:
                 self._clear(path)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 os.mkfifo(path)
+            restore_owner(path, snapshot.owner)
             if snapshot.mode is not None and os.name == "posix":
                 path.chmod(snapshot.mode)
             restore_meta(path, snapshot.mtime_ns, snapshot.xattrs)
@@ -329,6 +350,7 @@ class GitJournal:
             # directory only.
             self._clear(path)
         self.write_to(snapshot, path)
+        restore_owner(path, snapshot.owner)
         if os.name == "posix":
             if snapshot.mode is not None:
                 path.chmod(snapshot.mode)

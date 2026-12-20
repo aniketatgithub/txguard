@@ -162,6 +162,44 @@ def link_mtime_ns(path: Path) -> Optional[int]:
     return path.lstat().st_mtime_ns
 
 
+def owner_state(path: Path) -> Optional[tuple]:
+    """(uid, gid) of a path itself (never through a link), or None
+    off POSIX. Ownership is journaled state like mode: a chown
+    hands the file to another principal with no byte, mode, or
+    mtime change, so an owner-blind journal records zero changes
+    and undo claims clean while the file stays handed over."""
+    if os.name != "posix":
+        return None
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    return (st.st_uid, st.st_gid)
+
+
+def owner_tuple(owner) -> Optional[tuple]:
+    """Normalize a stored owner (JSON list or tuple) for compare."""
+    if owner is None:
+        return None
+    return (int(owner[0]), int(owner[1]))
+
+
+def restore_owner(path: Path, owner) -> None:
+    """Put back the recorded (uid, gid); no-op when already there
+    or not recorded. Raises OSError when this process cannot hand
+    ownership back (a non-root undo cannot restore a uid the agent
+    changed, only a group it belongs to): callers name that as a
+    conflict instead of claiming a clean undo. Run before chmod:
+    chown clears setuid/setgid bits, so mode must be reapplied
+    after, and before restore_meta so mtime lands last."""
+    wanted = owner_tuple(owner)
+    if wanted is None or os.name != "posix":
+        return
+    if owner_state(path) == wanted:
+        return
+    os.lchown(path, wanted[0], wanted[1])
+
+
 def xattr_state(path: Path) -> tuple[Optional[tuple], Optional[str], bool]:
     """user.* extended attributes of a path: (stored, digest, oversize).
 
@@ -629,7 +667,7 @@ class Journal:
         base = {"path": str(path), "hash": None, "blob": None,
                 "mode": None, "symlink": None, "dir": False,
                 "special": None, "nlink": None, "link_id": None,
-                "mtime_ns": None, "xattrs": None,
+                "mtime_ns": None, "xattrs": None, "owner": None,
                 "xattrs_digest": None, "xattrs_oversize": False,
                 "target_mtime_ns": None,
                 "parent_resolved": parent_resolved,
@@ -637,6 +675,7 @@ class Journal:
         try:
             if path.is_symlink():
                 snap = dict(base, symlink=os.readlink(path),
+                            owner=owner_state(path),
                             mtime_ns=link_mtime_ns(path))
                 if path.is_file():
                     snap["target_mtime_ns"] = path.stat().st_mtime_ns
@@ -648,6 +687,7 @@ class Journal:
             if path.is_dir():
                 stored, digest, oversize = xattr_state(path)
                 return dict(base, dir=True, xattrs=stored,
+                            owner=owner_state(path),
                             xattrs_digest=digest,
                             xattrs_oversize=oversize, mode=(
                                 stat.S_IMODE(path.stat().st_mode)
@@ -656,6 +696,7 @@ class Journal:
             if special is not None:
                 stored, digest, oversize = xattr_state(path)
                 return dict(base, special=special,
+                            owner=owner_state(path),
                             mtime_ns=path.lstat().st_mtime_ns,
                             xattrs=stored, xattrs_digest=digest,
                             xattrs_oversize=oversize, mode=(
@@ -670,7 +711,8 @@ class Journal:
         except OSError:
             return dict(base, unreadable=True)
         stored, digest, oversize = xattr_state(path)
-        snap = dict(base, mode=mode, nlink=st.st_nlink,
+        snap = dict(base, mode=mode, owner=(st.st_uid, st.st_gid),
+                    nlink=st.st_nlink,
                     link_id=link_id(st), hash=digest_hash,
                     mtime_ns=st.st_mtime_ns, xattrs=stored,
                     xattrs_digest=digest, xattrs_oversize=oversize)
@@ -983,7 +1025,8 @@ class Journal:
                     b.get("link_id") == a.get("link_id") and \
                     b.get("mtime_ns") == a.get("mtime_ns") and \
                     b.get("xattrs_digest") == a.get("xattrs_digest") and \
-                    b.get("target_mtime_ns") == a.get("target_mtime_ns"):
+                    b.get("target_mtime_ns") == a.get("target_mtime_ns") and \
+                    owner_tuple(b.get("owner")) == owner_tuple(a.get("owner")):
                 continue
             changes.append({
                 "path": path,
@@ -1002,6 +1045,8 @@ class Journal:
                 "before_xattrs_digest": b.get("xattrs_digest"),
                 "before_xattrs_oversize": bool(b.get("xattrs_oversize")),
                 "before_target_mtime_ns": b.get("target_mtime_ns"),
+                "before_owner": (list(owner_tuple(b.get("owner")))
+                                 if b.get("owner") else None),
                 "before_parent_resolved": (
                     b.get("parent_resolved")
                     or a.get("parent_resolved")),
@@ -1016,6 +1061,8 @@ class Journal:
                 "after_mtime_ns": a.get("mtime_ns"),
                 "after_xattrs_digest": a.get("xattrs_digest"),
                 "after_target_mtime_ns": a.get("target_mtime_ns"),
+                "after_owner": (list(owner_tuple(a.get("owner")))
+                                if a.get("owner") else None),
             })
         entry = {
             "type": "entry", "id": pending["id"], "ts": time.time(),
@@ -1112,7 +1159,9 @@ class Journal:
                 and change.get("before_xattrs_digest")
                 == change.get("after_xattrs_digest")
                 and change.get("before_target_mtime_ns")
-                == change.get("after_target_mtime_ns"))
+                == change.get("after_target_mtime_ns")
+                and owner_tuple(change.get("before_owner"))
+                == owner_tuple(change.get("after_owner")))
 
     @staticmethod
     def _parent_swapped(change: dict, entry: dict,
@@ -1217,6 +1266,10 @@ class Journal:
             # captured after the tool ran, so divergence is not the
             # agent's state. Legacy entries without the fields are
             # not judged on them.
+            owner_diverged = (
+                "after_owner" in change
+                and owner_tuple(current.get("owner"))
+                != owner_tuple(change.get("after_owner")))
             meta_diverged = (
                 ("after_mtime_ns" in change
                  and change.get("after_mtime_ns") is not None
@@ -1248,6 +1301,9 @@ class Journal:
                     bool(current.get("dir")) == bool(change.get("before_dir")) and \
                     current.get("special") == change.get("before_special") and \
                     meta_at_before and \
+                    ("before_owner" not in change
+                     or owner_tuple(current.get("owner"))
+                     == owner_tuple(change.get("before_owner"))) and \
                     (not change.get("before_link_id")
                      or current.get("link_id")
                      == change.get("before_link_id")):
@@ -1260,7 +1316,8 @@ class Journal:
                               or cur_absent != bool(change.get("after_absent"))
                               or mode_diverged or link_diverged
                               or dir_diverged or special_diverged
-                              or inode_diverged or meta_diverged):
+                              or inode_diverged or meta_diverged
+                              or owner_diverged):
                 report.conflicts.append(str(path))
                 continue
             if self._nlink_only(change):
@@ -1299,6 +1356,7 @@ class Journal:
                         self._clear_path(path)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.symlink_to(before_link)
+                    restore_owner(path, change.get("before_owner"))
                     restore_meta(path, change.get("before_mtime_ns"),
                                  None, follow_symlinks=False)
                     report.restored.append(str(path))
@@ -1319,6 +1377,7 @@ class Journal:
                         self._clear_path(path)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         os.mkfifo(path)
+                    restore_owner(path, change.get("before_owner"))
                     before_mode = change.get("before_mode")
                     if before_mode is not None and os.name == "posix":
                         path.chmod(before_mode)
@@ -1338,6 +1397,7 @@ class Journal:
                         self._clear_path(path)
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.mkdir()
+                    restore_owner(path, change.get("before_owner"))
                     before_mode = change.get("before_mode")
                     if before_mode is not None and os.name == "posix":
                         path.chmod(before_mode)
@@ -1394,6 +1454,7 @@ class Journal:
                         f"not undoable)")
                     continue
                 try:
+                    restore_owner(path, change.get("before_owner"))
                     if before_mode is not None and os.name == "posix":
                         path.chmod(before_mode)
                     restore_meta(path, change.get("before_mtime_ns"),
@@ -1459,6 +1520,14 @@ class Journal:
                     f".{path.name}.txguard-{uuid.uuid4().hex[:8]}")
                 tmp.write_bytes(data)
                 tmp.replace(path)
+            try:
+                restore_owner(path, change.get("before_owner"))
+            except OSError:
+                report.conflicts.append(
+                    f"{path} (bytes restored; ownership "
+                    f"{change.get('before_owner')} cannot be handed "
+                    f"back by this process, not undoable)")
+                continue
             if before_mode is not None and os.name == "posix":
                 path.chmod(before_mode)
             try:

@@ -1,8 +1,9 @@
-"""mtime + user.* xattrs are journaled state on every surface.
+"""mtime, user.* xattrs, and ownership are journaled state.
 
 A touch-only edit (mtime reset to hide a change, build-cache
-poisoning) or a stripped xattr with no byte/mode change used to
-record zero changes and undo clean. Directory mtime is excluded
+poisoning), a stripped xattr, or a chown handing the file to
+another uid/gid with no byte/mode/mtime change used to record
+zero changes and undo clean. Directory mtime is excluded
 (contents churn it); atime/ctime are never journaled.
 """
 
@@ -21,6 +22,24 @@ from txguard import GitJournal, Guard, Journal, register_builtins
 HAS_XATTR = hasattr(os, "listxattr")
 OLD_NS = 1_000_000_000_000_000_000
 NEW_NS = 1_700_000_000_000_000_000
+
+
+def chown_target(path: Path):
+    """(uid, gid) this process can chown to and back, else None.
+
+    Root can hand a file to any uid; a regular user can only move
+    the group among groups they belong to. CI runners often have
+    one group, so ownership tests skip there and run where the
+    chown is actually possible."""
+    if os.name != "posix":
+        return None
+    st = path.stat()
+    if os.geteuid() == 0:
+        return (st.st_uid + 1000, st.st_gid + 1000)
+    for gid in os.getgroups():
+        if gid != st.st_gid:
+            return (st.st_uid, gid)
+    return None
 
 
 def set_meta(path: Path, tag: bytes = b"original", ns: int = OLD_NS):
@@ -170,6 +189,33 @@ class HookMetadataTests(unittest.TestCase):
         self.assertTrue(any("xattrs" in c for c in report.conflicts))
 
 
+    def test_chown_recorded_undone_and_human_chown_conflicts(self):
+        f = self.ws / "a.txt"
+        f.write_text("hello\n")
+        target = chown_target(f)
+        if target is None:
+            self.skipTest("cannot chown away and back here")
+        before = (f.stat().st_uid, f.stat().st_gid)
+        entry = self.run_tool(lambda: os.chown(f, *target))
+        self.assertEqual(len(entry["changes"]), 1)
+        self.assertEqual(entry["changes"][0]["before_owner"],
+                         list(before))
+        self.assertEqual(entry["changes"][0]["after_owner"],
+                         list(target))
+        report = self.journal.undo(entry["id"])
+        self.assertTrue(report.clean, report.conflicts)
+        self.assertEqual((f.stat().st_uid, f.stat().st_gid), before)
+        # A human chown after the agent's edit is a conflict, same
+        # rule as a human chmod: undo must not hand the file back
+        # over the human's change.
+        entry = self.run_tool(lambda: f.write_text("agent\n"),
+                              tool="Write", target=f)
+        os.chown(f, *target)
+        report = self.journal.undo(entry["id"])
+        self.assertFalse(report.clean)
+        self.assertEqual(f.read_text(), "agent\n")
+
+
 class GuardMetadataTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -239,6 +285,41 @@ class GuardMetadataTests(unittest.TestCase):
                          OLD_NS)
 
 
+    def test_chown_on_journaled_file_rolled_back(self):
+        f = self.root / "app.py"
+        target = chown_target(f)
+        if target is None:
+            self.skipTest("cannot chown away and back here")
+        before = (f.stat().st_uid, f.stat().st_gid)
+        os.chmod(f, 0o4755)  # setuid: chown clears it, undo reapply
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            os.chown(f, *target)
+        report = tx.rollback()
+        self.assertEqual(report.conflicts, [])
+        self.assertTrue(report.hash_match)
+        self.assertEqual((f.stat().st_uid, f.stat().st_gid), before)
+        self.assertEqual(f.stat().st_mode & 0o7777, 0o4755)
+
+    def test_untouched_chown_is_concurrent_conflict(self):
+        other = self.root / "other.txt"
+        other.write_text("other\n")
+        target = chown_target(other)
+        if target is None:
+            self.skipTest("cannot chown away and back here")
+        with self.guard.transaction() as tx:
+            tx.call("fs_write", path="app.py", content="x = 2\n")
+            os.chown(other, *target)
+        report = tx.rollback()
+        self.assertFalse(report.clean)
+        self.assertFalse(report.hash_match)
+        self.assertTrue(any("other.txt" in c
+                            for c in report.conflicts))
+        # Preserved, not silently handed back: never journaled.
+        self.assertEqual((other.stat().st_uid, other.stat().st_gid),
+                         target)
+
+
 @unittest.skipUnless(shutil.which("git"), "git not installed")
 class GitMetadataTests(unittest.TestCase):
     def setUp(self):
@@ -287,6 +368,21 @@ class GitMetadataTests(unittest.TestCase):
         self.assertEqual(guard.state_hash(), before)
         self.assertEqual(
             (self.root / "tracked.txt").stat().st_mtime_ns, OLD_NS)
+
+    def test_chown_snapshot_matches_and_restore(self):
+        journal = GitJournal(self.root)
+        f = self.root / "tracked.txt"
+        target = chown_target(f)
+        if target is None:
+            self.skipTest("cannot chown away and back here")
+        before = (f.stat().st_uid, f.stat().st_gid)
+        snap = journal.snapshot(f)
+        os.chown(f, *target)
+        self.assertTrue(journal.matches(f, snap, include_mode=False))
+        self.assertFalse(journal.matches(f, snap))
+        journal.restore(f, snap)
+        self.assertTrue(journal.matches(f, snap))
+        self.assertEqual((f.stat().st_uid, f.stat().st_gid), before)
 
 
 if __name__ == "__main__":
