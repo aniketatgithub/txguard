@@ -2627,6 +2627,13 @@ _GLOBAL_VALUE_FLAGS = {
     "flask": {"-A", "--app", "--env"},
     "django-admin": {"--settings", "--pythonpath"},
     "manage.py": {"--settings", "--pythonpath"},
+    "restic": {"-r", "--repo", "--repository-file", "--password-file",
+               "--password-command", "--cache-dir", "--key-hint",
+               "--limit-upload", "--limit-download", "-o", "--option"},
+    "velero": {"--kubeconfig", "--kubecontext", "-n", "--namespace",
+               "--selector", "-l", "--log-level"},
+    "kopia": {"--config-file", "--log-dir", "--log-level",
+              "--cache-directory"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3080,6 +3087,70 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "alembic" and sub[:2] == ["downgrade", "base"]:
         hits.append("infra_destroy")
     if cmd == "flask" and sub[:3] == ["db", "downgrade", "base"]:
+        hits.append("infra_destroy")
+    # Recovery destruction: deleting the undo path itself. A
+    # whole-tree `git clean -fdx` removes every untracked and
+    # ignored file (local env files included) with nothing to
+    # restore from, `stash clear` drops every stash, expiring
+    # reflogs or pruning gc to now removes the objects a bad
+    # reset is recovered from, and history rewrites replace
+    # every commit. Backup deletion is the same shape one level
+    # up. Scoped and read forms stay allowed: clean with a
+    # pathspec or -n, stash list/pop/apply, plain gc, a prune
+    # horizon that is not now, snapshot listing, dry runs.
+    if git_sub[:1] == ["clean"]:
+        clean_short, clean_longs = _short_flags(git_sub)
+        pathspecs: list[str] = []
+        rest = git_sub[1:]
+        while rest:
+            arg = rest.pop(0)
+            if arg in ("-e", "--exclude") and rest:
+                rest.pop(0)
+            elif not arg.startswith("-"):
+                pathspecs.append(arg)
+        scoped = any(p not in (".", "./") for p in pathspecs)
+        if ("f" in clean_short or "force" in clean_longs) \
+                and "n" not in clean_short \
+                and "dry-run" not in clean_longs and not scoped:
+            hits.append("infra_destroy")
+    if git_sub[:2] == ["stash", "clear"]:
+        hits.append("infra_destroy")
+    if git_sub[:2] == ["reflog", "expire"] and any(
+            a in ("--expire=now", "--expire-unreachable=now")
+            or (a in ("--expire", "--expire-unreachable")
+                and i + 1 < len(git_sub)
+                and git_sub[i + 1] == "now")
+            for i, a in enumerate(git_sub)):
+        hits.append("infra_destroy")
+    if git_sub[:1] == ["gc"] and any(
+            a == "--prune=now"
+            or (a == "--prune" and i + 1 < len(git_sub)
+                and git_sub[i + 1] == "now")
+            for i, a in enumerate(git_sub)):
+        hits.append("infra_destroy")
+    if git_sub[:1] == ["filter-branch"] or (
+            git_sub[:1] == ["filter-repo"]
+            and "--analyze" not in git_sub):
+        hits.append("infra_destroy")
+    if cmd == "git-filter-repo" and "--analyze" not in args:
+        hits.append("infra_destroy")
+    if cmd == "restic" and not dry_run and (
+            sub[:1] == ["prune"]
+            or (sub[:1] == ["forget"] and "--prune" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "borg" and not dry_run \
+            and sub[:1] in (["prune"], ["delete"]):
+        hits.append("infra_destroy")
+    if cmd == "velero" and not dry_run and (
+            sub[:2] == ["backup", "delete"]
+            or sub[:2] == ["delete", "backup"]):
+        hits.append("infra_destroy")
+    if cmd == "heroku" and sub[:1] == ["pg:backups:destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "kopia" and sub[:2] == ["snapshot", "delete"] \
+            and "--all" in sub:
+        hits.append("infra_destroy")
+    if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]

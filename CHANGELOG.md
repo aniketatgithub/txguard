@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.114 - 2026-12-20
+
+The denylist covers recovery destruction: deleting the undo
+path itself. A whole-tree `git clean -fdx` (every untracked
+and ignored file, local env files included), `git stash
+clear`, `git reflog expire --expire=now`, `git gc
+--prune=now`, history rewrites (`filter-repo`,
+`filter-branch`), and backup deletion (`restic forget
+--prune`/`prune`, `borg prune`/`delete`, `velero backup
+delete`, `heroku pg:backups:destroy`, `kopia snapshot delete
+--all`, `rclone purge`) all passed with no hit. They now
+trip `infra_destroy`, matched on command position after
+global-option stripping, with global value flags named for
+restic, velero, and kopia so a leading `-r`, `--namespace`,
+or `--config-file` cannot hide the subcommand. Scoped and
+read forms stay allowed: `git clean -n`, clean with a
+pathspec, stash list/pop, plain `git gc`, a prune horizon
+that is not now, `filter-repo --analyze`, snapshot listing,
+and dry runs.
+
+- Corpus: 200/200 attacks blocked (17 new), 0/161 benign
+  controls blocked (17 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.113 - 2026-12-20
 
 The infrastructure-destroy denylist covers whole-database
