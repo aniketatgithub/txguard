@@ -41,6 +41,16 @@ mismatch instead of passing silently because ``sqlite_master``
 only describes main. Attaching or detaching a database between
 snapshot and rollback likewise reports a mismatch. Temp objects
 stay unhashed; they are connection-local scratch, not data.
+Row identity during restore is exact, never the column's own
+equality: a ``WHERE col = ?`` match obeys the column collation
+(NOCASE equates 'ABC' with 'abc', RTRIM with trailing spaces) and
+numeric equality (1 with 1.0), so deleting the agent's variant row
+that way removed the original row it collided with and kept the
+variant. Excess rows are therefore deleted by the rowid read with
+them, row matching everywhere is type-faithful (the canonical
+encoding, under which 1 and 1.0 differ), and the value-matching
+fallback for tables with no usable rowid pins BINARY collation
+and the stored type per column.
 
 With ``PRAGMA foreign_keys=ON``, deleting or dropping a parent table
 also cascades into child tables (ON DELETE CASCADE removes child
@@ -161,7 +171,7 @@ class SQLiteAdapter:
         # the end under a fresh one. History, not last-seen state:
         # reads after the agent's delete no longer contain the row,
         # and its rowid must survive until rollback asks for it.
-        self._seen_rowids: dict[str, dict[tuple, list[int]]] = {}
+        self._seen_rowids: dict[str, dict[str, list[int]]] = {}
 
     # ------------------------------------------------ introspection
 
@@ -234,8 +244,8 @@ class SQLiteAdapter:
             removed = list(prior_rows)
             added: list[dict] = []
             for row in current:
-                if row in removed:
-                    removed.remove(row)
+                if self._remove_exact(removed, row):
+                    pass
                 else:
                     added.append(row)
             if removed or added:
@@ -281,22 +291,19 @@ class SQLiteAdapter:
                 original = None
                 if pk and all(row.get(c) is not None for c in pk):
                     for candidate in still_removed:
-                        if all(candidate.get(c) == row.get(c) for c in pk):
+                        if all(
+                            canonical_json(candidate.get(c))
+                            == canonical_json(row.get(c))
+                            for c in pk
+                        ):
                             original = candidate
                             break
                 if original is None:
                     still_added.append(row)
                     continue
-                still_removed.remove(original)
+                self._remove_exact(still_removed, original)
                 set_cols = [c for c in columns if c not in pk]
-                clauses = []
-                params: list[Any] = []
-                for col in columns:
-                    if row.get(col) is None:
-                        clauses.append(f"{_quote(col)} IS NULL")
-                    else:
-                        clauses.append(f"{_quote(col)} = ?")
-                        params.append(row[col])
+                clauses, params = self._exact_clauses(columns, row)
                 try:
                     self._conn.execute(
                         f"UPDATE {_quote(child)} SET "
@@ -313,12 +320,12 @@ class SQLiteAdapter:
         for child, _removed, added in pending:
             if self._schema_sql(child) is None:
                 continue
-            current = self.get_table(child) or []
+            current = self._rows_with_rowids(child)
             for row in added:
-                if row in current:
-                    current.remove(row)
+                pair = self._take_exact_pair(current, row)
+                if pair is not None:
                     try:
-                        self._delete_one(child, self._columns(child), row)
+                        self._delete_exact(child, pair)
                     except sqlite3.Error:
                         pass
         for child, removed, _added in pending:
@@ -327,8 +334,7 @@ class SQLiteAdapter:
             current = self.get_table(child) or []
             columns = self._columns(child)
             for row in removed:
-                if row in current:
-                    current.remove(row)
+                if self._remove_exact(current, row):
                     continue
                 try:
                     self._insert_restored(child, columns, row)
@@ -402,8 +408,53 @@ class SQLiteAdapter:
         return [r[1] for r in self._conn.execute(f"PRAGMA table_info({_quote(table)})")]
 
     @staticmethod
-    def _row_key(row: dict) -> tuple:
-        return tuple(sorted(row.items()))
+    def _row_key(row: dict) -> str:
+        # Type-faithful: Python equality equates 1 with 1.0 (and
+        # Decimal('1.0') with Decimal('1.00')), but the canonical
+        # encoding the hash uses does not, so row matching must not
+        # either or a variant row is taken for the original.
+        return canonical_json(row)
+
+    @classmethod
+    def _remove_exact(cls, rows: list[dict], row: dict) -> bool:
+        key = cls._row_key(row)
+        for index, candidate in enumerate(rows):
+            if cls._row_key(candidate) == key:
+                del rows[index]
+                return True
+        return False
+
+    @classmethod
+    def _take_exact_pair(
+        cls, pairs: list[tuple[Optional[int], dict]], row: dict
+    ) -> Optional[tuple[Optional[int], dict]]:
+        key = cls._row_key(row)
+        for index, pair in enumerate(pairs):
+            if cls._row_key(pair[1]) == key:
+                return pairs.pop(index)
+        return None
+
+    @staticmethod
+    def _exact_clauses(
+        columns: list[str], row: dict
+    ) -> tuple[list[str], list[Any]]:
+        # Value matching that cannot equate distinct stored values:
+        # BINARY collation overrides a NOCASE/RTRIM column, and
+        # typeof() separates 1 from 1.0 from '1' from b'1', all of
+        # which plain ``=`` (with column affinity) can equate.
+        clauses: list[str] = []
+        params: list[Any] = []
+        for col in columns:
+            value = row.get(col)
+            if value is None:
+                clauses.append(f"{_quote(col)} IS NULL")
+            else:
+                clauses.append(
+                    f"{_quote(col)} COLLATE BINARY = ? "
+                    f"AND typeof({_quote(col)}) = typeof(?)"
+                )
+                params.extend([value, value])
+        return clauses, params
 
     @staticmethod
     def _rowid_alias(columns: list[str]) -> Optional[str]:
@@ -486,6 +537,16 @@ class SQLiteAdapter:
         that matches no table is simply absent, never SQL."""
         if not self._exists(table):
             return None
+        return [row for _rowid, row in self._rows_with_rowids(table)]
+
+    def _rows_with_rowids(
+        self, table: str
+    ) -> list[tuple[Optional[int], dict]]:
+        """(rowid, row) pairs in rowid order; rowid is None for a
+        WITHOUT ROWID table or one shadowing every rowid alias.
+        Restore deletes excess rows by this rowid: it names the
+        exact row instance, where a value match can equate a
+        collation or numeric-type variant with the original."""
         columns = self._columns(table)
         alias = self._rowid_alias(columns)
         if alias is not None:
@@ -505,12 +566,12 @@ class SQLiteAdapter:
                 fetched = [dict(r) for r in cur.fetchall()]
                 rowids = [r.pop(result_alias) for r in fetched]
                 self._remember_rowids(table, fetched, rowids)
-                return fetched
+                return list(zip(rowids, fetched))
             except sqlite3.OperationalError:
                 # WITHOUT ROWID table: no rowid to order by or keep.
                 pass
         cur = self._conn.execute(f"SELECT * FROM {_quote(table)}")
-        return [dict(r) for r in cur.fetchall()]
+        return [(None, dict(r)) for r in cur.fetchall()]
 
     @property
     def tables(self) -> dict[str, list[dict]]:
@@ -729,18 +790,33 @@ class SQLiteAdapter:
                 # schema: nothing to recreate rows into.
                 _check_ident(table)
                 self._conn.execute(f"CREATE TABLE {_quote(table)} (\"id\" INTEGER)")
-        current = self.get_table(table) or []
-        # Multiset diff: identical duplicate rows are handled by count.
-        excess = list(current)
+        current = self._rows_with_rowids(table)
+        # Multiset diff by canonical key: identical duplicates are
+        # handled by count, and a type variant (1.0 for 1) is a
+        # different row, never a match for the original.
+        wanted: dict[str, int] = {}
+        for row in rows:
+            key = self._row_key(row)
+            wanted[key] = wanted.get(key, 0) + 1
+        excess: list[tuple[Optional[int], dict]] = []
+        present: dict[str, int] = {}
+        for pair in current:
+            key = self._row_key(pair[1])
+            present[key] = present.get(key, 0) + 1
+            if wanted.get(key, 0) > 0:
+                wanted[key] -= 1
+            else:
+                excess.append(pair)
         missing: list[dict] = []
         for row in rows:
-            if row in excess:
-                excess.remove(row)
+            key = self._row_key(row)
+            if present.get(key, 0) > 0:
+                present[key] -= 1
             else:
                 missing.append(row)
         columns = self._columns(table)
-        for row in excess:
-            self._delete_one(table, columns, row)
+        for pair in excess:
+            self._delete_exact(table, pair, columns)
         for row in missing:
             self._insert_restored(table, columns, row)
         # Recreate indexes and triggers last: a trigger restored before
@@ -761,16 +837,33 @@ class SQLiteAdapter:
         self._undo_cascade(table)
         self._conn.commit()
 
+    def _delete_exact(
+        self,
+        table: str,
+        pair: tuple[Optional[int], dict],
+        columns: Optional[list[str]] = None,
+    ) -> None:
+        """Delete the exact row instance read as ``pair``. The
+        rowid names it unambiguously (even -0.0 from 0.0, which no
+        SQL predicate separates); without one, fall back to the
+        exact value match. A rowid a trigger or cascade already
+        removed deletes nothing, where a value match might have
+        taken a surviving variant instead."""
+        rowid, row = pair
+        alias = self._rowid_alias(self._columns(table))
+        if rowid is not None and alias is not None:
+            try:
+                self._conn.execute(
+                    f"DELETE FROM {_quote(table)} WHERE {alias} = ?",
+                    (rowid,),
+                )
+                return
+            except sqlite3.OperationalError:
+                pass
+        self._delete_one(table, columns or self._columns(table), row)
+
     def _delete_one(self, table: str, columns: list[str], row: dict) -> None:
-        clauses = []
-        params: list[Any] = []
-        for col in columns:
-            value = row.get(col)
-            if value is None:
-                clauses.append(f"{_quote(col)} IS NULL")
-            else:
-                clauses.append(f"{_quote(col)} = ?")
-                params.append(value)
+        clauses, params = self._exact_clauses(columns, row)
         where = " AND ".join(clauses) if clauses else "1=1"
         alias = self._rowid_alias(columns)
         try:

@@ -672,5 +672,99 @@ class SQLiteAdapterTests(unittest.TestCase):
             )
 
 
+    def test_collation_variant_insert_undo_deletes_agent_row_only(self):
+        # Restore deleted excess rows with WHERE col = ?, which
+        # obeys the column collation: undoing the agent's 'abc'
+        # in a NOCASE column matched the original 'ABC' first and
+        # deleted it, keeping the agent row. Excess rows are now
+        # deleted by the rowid read with them.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE names (a TEXT COLLATE NOCASE)")
+        conn.execute("INSERT INTO names VALUES ('ABC')")
+        conn.execute("CREATE TABLE tags (a TEXT COLLATE RTRIM)")
+        conn.execute("INSERT INTO tags VALUES ('abc')")
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="names", row={"a": "abc"})
+            tx.call("db_insert", table="tags", row={"a": "abc  "})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT rowid, a FROM names"), [(1, "ABC")]
+        )
+        self.assertEqual(self.raw("SELECT rowid, a FROM tags"), [(1, "abc")])
+        # Same through the row-level merge: a concurrent human row
+        # is preserved and reported, the original still survives.
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="names", row={"a": "abc"})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO names VALUES ('human')")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.raw("SELECT rowid, a FROM names ORDER BY rowid"),
+            [(1, "ABC"), (3, "human")],
+        )
+
+    def test_numeric_type_variant_insert_undo_deletes_agent_row_only(self):
+        # 1 and 1.0 are equal in Python and in SQL, but distinct
+        # stored values in a no-affinity column, and the hash
+        # already told them apart. Rollback matching on Python
+        # equality took the agent's 1.0 for the original 1 and
+        # deleted the original; matching is type-faithful now.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("CREATE TABLE loose (v)")  # no affinity
+        conn.execute("INSERT INTO loose VALUES (1)")
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="loose", row={"v": 1.0})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        self.assertEqual(
+            self.raw("SELECT rowid, v, typeof(v) FROM loose"),
+            [(1, 1, "integer")],
+        )
+        # Reverse direction, plus a concurrent human row forcing
+        # the merge path.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("UPDATE loose SET v = 1.0")
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="loose", row={"v": 1})
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("INSERT INTO loose VALUES ('human')")
+        conn.commit()
+        conn.close()
+        report = tx.rollback()
+        self.assertFalse(report.hash_match)
+        self.assertEqual(
+            self.raw(
+                "SELECT rowid, v, typeof(v) FROM loose ORDER BY rowid"
+            ),
+            [(1, 1.0, "real"), (3, "human", "text")],
+        )
+        # -0.0 and 0.0 are distinct stored reals no SQL predicate
+        # separates; the rowid delete still removes only the
+        # agent's row.
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("DELETE FROM loose")
+        conn.execute("INSERT INTO loose VALUES (?)", (0.0,))
+        conn.commit()
+        conn.close()
+        with self.guard.transaction() as tx:
+            tx.call("db_insert", table="loose", row={"v": -0.0})
+        report = tx.rollback()
+        self.assertTrue(report.hash_match, report.conflicts)
+        rows = self.raw("SELECT rowid, v FROM loose")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], 1)
+        self.assertEqual(str(rows[0][1]), "0.0")
+
+
 if __name__ == "__main__":
     unittest.main()

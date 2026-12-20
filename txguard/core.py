@@ -4656,6 +4656,26 @@ def _multiset_diff(rows: list, subtract: list) -> list:
     return out
 
 
+def _rows_equal(a: Any, b: Any) -> bool:
+    """Type-faithful row-list equality. Python equality equates
+    1 with 1.0 (and Decimal('1.0') with Decimal('1.00')), but the
+    canonical hash does not; rollback decisions made on Python
+    equality took a type-variant row for the original and could
+    remove the original while keeping the variant."""
+    if a is None or b is None:
+        return a is None and b is None
+    return canonical_json(a) == canonical_json(b)
+
+
+def _remove_exact_row(rows: list, row: Any) -> bool:
+    key = _row_key(row)
+    for index, candidate in enumerate(rows):
+        if _row_key(candidate) == key:
+            del rows[index]
+            return True
+    return False
+
+
 def _same_id_row(rows: list, row: Any) -> Optional[Any]:
     """A row with the same id as `row` but different content, if any.
     That is the signature of a concurrent edit to a specific row."""
@@ -4665,7 +4685,7 @@ def _same_id_row(rows: list, row: Any) -> Optional[Any]:
         if (
             isinstance(candidate, dict)
             and candidate.get("id") == row["id"]
-            and candidate != row
+            and _row_key(candidate) != _row_key(row)
         ):
             return candidate
     return None
@@ -5262,7 +5282,7 @@ class Transaction:
         guard = self.guard
         current = guard.db.get_table(table)
         after = self._table_after.get(table, current)
-        if current == prior:
+        if _rows_equal(current, prior):
             # The parent rows can be back at prior state (the agent
             # re-inserted what it deleted) while a foreign-key cascade
             # from the delete still has child rows missing. Restoring
@@ -5287,8 +5307,8 @@ class Transaction:
                 "rollback skipped)"
             )
             return
-        if force or current == after:
-            if current != after:
+        if force or _rows_equal(current, after):
+            if not _rows_equal(current, after):
                 conflicts.append(
                     f"table {table} (concurrent edit overwritten by force=True)"
                 )
@@ -5306,8 +5326,8 @@ class Transaction:
         after_rows = after or []
         working = copy.deepcopy(current or [])
         for row in _multiset_diff(after_rows, prior_rows):
-            if row in working:
-                working.remove(row)
+            if _remove_exact_row(working, row):
+                pass
             elif _same_id_row(working, row) is not None:
                 conflicts.append(
                     f"table {table} row id={row.get('id')} "
@@ -5316,7 +5336,7 @@ class Transaction:
             # else: a concurrent edit already removed the agent's row,
             # which is the state rollback wanted anyway.
         for row in _multiset_diff(prior_rows, after_rows):
-            if row in working:
+            if any(_row_key(candidate) == _row_key(row) for candidate in working):
                 continue
             if _same_id_row(working, row) is not None:
                 conflicts.append(
@@ -5337,7 +5357,7 @@ class Transaction:
         # Any residual divergence from prior state is preserved
         # concurrent work; name it so hash_match=False is explained.
         residual = working if not (prior is None and not working) else None
-        if residual != prior and not any(
+        if not _rows_equal(residual, prior) and not any(
             c.startswith(f"table {table} ") for c in conflicts
         ):
             conflicts.append(

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.87 - 2026-12-19
+
+SQLite rollback row identity is exact. Restore deleted excess
+rows with WHERE col = ?, which obeys the column's own equality:
+in a NOCASE column, undoing the agent's inserted 'abc' matched
+the original 'ABC' first and deleted it, keeping the agent row
+(RTRIM trailing spaces and numeric type, 1.0 for a stored 1,
+did the same, and Python-equality row matching in the merge
+took the variant for the original). Excess rows are now
+deleted by the rowid read with them, row matching everywhere
+in rollback is type-faithful like the hash, and the
+value-matching fallback pins BINARY collation and the stored
+type per column. A concurrent human row is still preserved
+and reported as a hash mismatch.
+
+- 435 tests (2 new: collation-variant and numeric-type-variant
+  inserts undo exact, including through the concurrent-row
+  merge and -0.0 against 0.0), bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.86 - 2026-12-19
 
 Postgres index storage parameters and tablespace now capture
