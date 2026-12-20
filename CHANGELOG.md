@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.81 - 2026-12-19
+
+The Postgres adapter now covers databases whose existing
+tables and columns carry names outside [A-Za-z_][A-Za-z0-9_]*,
+like a table named "order items" or a column containing a
+quote, mirroring the SQLite fix in 0.21.80. canonical()
+crashed on such a table name, so the recorder could neither
+hash nor undo anything in that database. Existing names are
+matched against the catalog and quote-escaped wherever SQL
+is built (foreign-key children and partitions included);
+creating a table still follows the strict identifier rule,
+and a delete where_key must name a real column. A name
+matching no existing table is simply absent, never SQL.
+
+- 424 tests (1 new live Postgres test: unusual pre-existing
+  table and column names hash, delete, insert, drop, and
+  roll back exact, while creation and where_key injection
+  stay rejected), bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.80 - 2026-12-19
 
 The SQLite adapter now covers databases whose existing

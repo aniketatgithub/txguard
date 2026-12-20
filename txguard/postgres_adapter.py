@@ -18,10 +18,17 @@ adapter will try ``psycopg`` then ``psycopg2`` lazily:
     guard = Guard(root, db=PostgresAdapter(dsn))
 
 Safety rules:
-  - Schema, table, and column identifiers must match
-    [A-Za-z_][A-Za-z0-9_]*. Anything else is rejected before SQL is
-    built, so an agent cannot smuggle SQL through an identifier.
-    Values are always bound parameters (%s), never interpolated.
+  - Identifiers for tables the adapter creates (and the schema it
+    is pointed at) must match [A-Za-z_][A-Za-z0-9_]*. A table that
+    already exists in the database may carry any name Postgres
+    allows (spaces, quotes, leading digits): it is matched against
+    the catalog and quote-escaped before SQL is built, and its
+    columns must match the existing schema exactly, so an agent
+    still cannot smuggle SQL through an identifier. Values are
+    always bound parameters (%s), never interpolated. Hashing and
+    rollback must cover the whole database the user actually has;
+    refusing a pre-existing ``order items`` table crashed
+    canonical() instead of recording it.
   - The adapter commits after every mutation so a second connection
     (the human, another process) sees agent writes immediately, which
     is what makes concurrent-edit detection at rollback time
@@ -364,6 +371,49 @@ def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _split_qualified(name: str) -> Optional[list[str]]:
+    """Split a catalog-deparsed qualified name (``schema.table``,
+    each half quoted only where it needs it, embedded quotes
+    doubled) back into its parts, or None if it does not parse.
+    The parts are catalog names, quote-escaped again wherever SQL
+    is built from them."""
+    parts: list[str] = []
+    i = 0
+    while i < len(name):
+        if name[i] == '"':
+            chars = []
+            i += 1
+            while i < len(name):
+                if name[i] == '"':
+                    if name[i + 1 : i + 2] == '"':
+                        chars.append('"')
+                        i += 2
+                    else:
+                        i += 1
+                        break
+                else:
+                    chars.append(name[i])
+                    i += 1
+            else:
+                return None
+            parts.append("".join(chars))
+        else:
+            j = name.find(".", i)
+            if j == -1:
+                j = len(name)
+            if j == i:
+                return None
+            parts.append(name[i:j])
+            i = j
+        if i < len(name):
+            if name[i] != ".":
+                return None
+            i += 1
+            if i == len(name):
+                return None
+    return parts or None
+
+
 def _quote_literal(text: str) -> str:
     # COMMENT ON takes a string literal, not a bound parameter, in
     # the statement form the dependents replay uses. The text is
@@ -478,7 +528,7 @@ class PostgresAdapter:
     # ------------------------------------------------ plumbing
 
     def _q(self, table: str) -> str:
-        return f'"{self.schema}"."{table}"'
+        return f"{_quote_ident(self.schema)}.{_quote_ident(table)}"
 
     def _firing_state_sql(
         self, table: str, kind: str, name: str, enabled: str
@@ -2058,19 +2108,20 @@ class PostgresAdapter:
 
     def get_table(self, table: str) -> Optional[list[dict]]:
         """Rows as dicts (primary-key order when a PK exists), or None
-        if no such table."""
-        _check_ident(table)
+        if no such table. Any existing table is readable, whatever
+        its name; a name that matches no table is simply absent,
+        never SQL (the catalog lookup binds it as a parameter)."""
         meta = self._columns_meta(table)
         if meta is None:
             return None
         cols = [c["name"] for c in meta["columns"]]
         sql = (
-            f'SELECT {", ".join(chr(34) + c + chr(34) for c in cols)} '
+            f'SELECT {", ".join(_quote_ident(c) for c in cols)} '
             f"FROM {self._q(table)}"
         )
         if meta["primary_key"]:
             sql += " ORDER BY " + ", ".join(
-                f'"{c}"' for c in meta["primary_key"]
+                _quote_ident(c) for c in meta["primary_key"]
             )
         rows = self._fetchall(sql)
         return [dict(zip(cols, row)) for row in rows]
@@ -2111,9 +2162,9 @@ class PostgresAdapter:
         transitively (a cascade into a child can cascade further),
         parents before children. The table itself is excluded: a
         self-referencing cascade lands in the table the caller
-        already snapshots. Child names that fail the identifier
-        rule are skipped; their loss still reports as a hash
-        mismatch rather than being silently claimed restored."""
+        already snapshots. Child names come from the catalog, so a
+        pre-existing child with an unusual name is followed like
+        any other instead of being skipped."""
         rows = self._fetchall(
             "SELECT tc.table_name, ccu.table_name "
             "FROM information_schema.table_constraints tc "
@@ -2126,8 +2177,6 @@ class PostgresAdapter:
         )
         children: dict[str, list[str]] = {}
         for child, parent in rows:
-            if not _IDENT.match(child):
-                continue
             siblings = children.setdefault(parent, [])
             if child not in siblings:
                 siblings.append(child)
@@ -2238,13 +2287,15 @@ class PostgresAdapter:
                 params: list[Any] = []
                 for col in columns:
                     if row.get(col) is None:
-                        clauses.append(f'"{col}" IS NULL')
+                        clauses.append(f"{_quote_ident(col)} IS NULL")
                     else:
-                        clauses.append(f'"{col}" = %s')
+                        clauses.append(f"{_quote_ident(col)} = %s")
                         params.append(row[col])
                 self._try_execute(
                     f'UPDATE {self._q(child)} SET '
-                    + ", ".join(f'"{c}" = %s' for c in set_cols)
+                    + ", ".join(
+                        f"{_quote_ident(c)} = %s" for c in set_cols
+                    )
                     + f' WHERE {" AND ".join(clauses)}',
                     [original.get(c) for c in set_cols] + params,
                 )
@@ -2265,9 +2316,11 @@ class PostgresAdapter:
                     params = []
                     for col in columns:
                         if row.get(col) is None:
-                            clauses.append(f'"{col}" IS NULL')
+                            clauses.append(
+                                f"{_quote_ident(col)} IS NULL"
+                            )
                         else:
-                            clauses.append(f'"{col}" = %s')
+                            clauses.append(f"{_quote_ident(col)} = %s")
                             params.append(row[col])
                     where = " AND ".join(clauses) if clauses else "TRUE"
                     self._try_execute(
@@ -2290,7 +2343,7 @@ class PostgresAdapter:
                 cols = [c for c in columns if c in row and c in writable]
                 sql = (
                     f'INSERT INTO {self._q(child)} '
-                    f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+                    f'({", ".join(_quote_ident(c) for c in cols)}) '
                     f'VALUES ({", ".join("%s" for _ in cols)})'
                 )
                 self._try_execute(sql, [row[c] for c in cols])
@@ -2306,7 +2359,7 @@ class PostgresAdapter:
             if key == "id" and isinstance(value, int) and not isinstance(value, bool):
                 cols.append('"id" BIGINT PRIMARY KEY')
             else:
-                cols.append(f'"{key}" {_infer_type(value)}')
+                cols.append(f"{_quote_ident(key)} {_infer_type(value)}")
         self._execute(f'CREATE TABLE {self._q(table)} ({", ".join(cols)})')
 
     def _recreate_sequences(
@@ -2480,18 +2533,12 @@ class PostgresAdapter:
                 if not current:
                     continue
                 # pg_get_serial_sequence returns a qualified name,
-                # quoted only where the identifiers need it; both
-                # halves are plain identifiers here (the table and
-                # column passed the identifier rule, and a sequence
-                # name needing quotes fails the check below and is
-                # left for canonical() to report).
-                parts = [
-                    part.strip('"')
-                    for part in str(current).rsplit(".", 1)
-                ]
-                if len(parts) != 2 or not all(
-                    _IDENT.match(part) for part in parts
-                ):
+                # quoted only where the identifiers need it; parse
+                # it back (a pre-existing table, column, or
+                # sequence may need quotes) and quote-escape the
+                # parts wherever SQL is built from them.
+                parts = _split_qualified(str(current))
+                if parts is None or len(parts) != 2:
                     continue
                 cur_schema, cur_name = parts
                 if cur_name != seq["name"]:
@@ -2554,7 +2601,6 @@ class PostgresAdapter:
     def _recreate_table(self, table: str, meta: dict) -> None:
         defs = []
         for col in meta["columns"]:
-            _check_ident(col["name"], "column")
             # The exact type comes from pg_catalog's format_type,
             # never from the agent; the default expression is the
             # database's own captured text. The information_schema
@@ -2567,7 +2613,7 @@ class PostgresAdapter:
                     type_sql += f'({col["char_length"]})'
                 elif col["data_type"] == "numeric" and col["precision"]:
                     type_sql += f'({col["precision"]},{col["scale"] or 0})'
-            definition = f'"{col["name"]}" {type_sql}'
+            definition = f'{_quote_ident(col["name"])} {type_sql}'
             if col.get("collation"):
                 coll_schema, coll_name = col["collation"]
                 definition += (
@@ -2632,7 +2678,9 @@ class PostgresAdapter:
         pk_clause = None
         pk_clause_unnamed = None
         if meta["primary_key"] and not foreign:
-            pk = ", ".join(f'"{c}"' for c in meta["primary_key"])
+            pk = ", ".join(
+                _quote_ident(c) for c in meta["primary_key"]
+            )
             pk_clause_unnamed = f"PRIMARY KEY ({pk})"
             pk_name = meta.get("primary_key_name")
             # Spell the captured name (see primary_key_name):
@@ -2698,18 +2746,19 @@ class PostgresAdapter:
 
     @_mutation
     def insert_row(self, table: str, row: dict) -> None:
-        _check_ident(table)
         if not isinstance(row, dict):
             raise ValueError("row must be a dict of column -> value")
         meta = self._columns_meta(table)
         if meta is None:
+            # Creating a table is where the strict identifier rule
+            # applies; an existing table keeps whatever name and
+            # column names the database already has.
+            _check_ident(table)
             self._create_table(table, row)
             self._dropped_schemas.pop(table, None)
             meta = self._columns_meta(table)
         columns = [c["name"] for c in meta["columns"]] if meta else []
         cols = [c for c in row if c in columns]
-        for col in cols:
-            _check_ident(col, "column")
         unknown = [c for c in row if c not in cols]
         if unknown:
             raise ValueError(
@@ -2719,7 +2768,7 @@ class PostgresAdapter:
         if cols:
             sql = (
                 f'INSERT INTO {self._q(table)} '
-                f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+                f'({", ".join(_quote_ident(c) for c in cols)}) '
                 f'VALUES ({", ".join("%s" for _ in cols)})'
             )
             self._execute(sql, [row[c] for c in cols])
@@ -2732,21 +2781,30 @@ class PostgresAdapter:
         self, table: str, where_key: Optional[str] = None, where_value: Any = None
     ) -> int:
         """Delete matching rows; returns how many were removed."""
-        _check_ident(table)
-        if self._columns_meta(table) is None:
+        meta = self._columns_meta(table)
+        if meta is None:
             return 0
         cascade_before = self._cascade_before(table)
         if where_key is None:
             cur = self._execute(f"DELETE FROM {self._q(table)}")
         else:
-            _check_ident(where_key, "column")
+            # A where_key must name a real column of the existing
+            # table; anything else is rejected before SQL is built.
+            columns = [c["name"] for c in meta["columns"]]
+            if where_key not in columns:
+                raise ValueError(
+                    f"unknown column {where_key!r} for table "
+                    f"{table!r}; columns are {columns}"
+                )
             if where_value is None:
                 cur = self._execute(
-                    f'DELETE FROM {self._q(table)} WHERE "{where_key}" IS NULL'
+                    f"DELETE FROM {self._q(table)} "
+                    f"WHERE {_quote_ident(where_key)} IS NULL"
                 )
             else:
                 cur = self._execute(
-                    f'DELETE FROM {self._q(table)} WHERE "{where_key}" = %s',
+                    f"DELETE FROM {self._q(table)} "
+                    f"WHERE {_quote_ident(where_key)} = %s",
                     (where_value,),
                 )
         removed = cur.rowcount
@@ -2764,10 +2822,9 @@ class PostgresAdapter:
         for child in (meta.get("inheritance") or {}).get(
             "partitions", []
         ):
-            if _IDENT.match(child):
-                child_meta = self._columns_meta(child)
-                if child_meta is not None:
-                    self._capture_partitions(child_meta)
+            child_meta = self._columns_meta(child)
+            if child_meta is not None:
+                self._capture_partitions(child_meta)
 
     def _recreate_partitions(
         self, table: str, meta: dict, queue: list
@@ -2783,8 +2840,6 @@ class PostgresAdapter:
         for child in (meta.get("inheritance") or {}).get(
             "partitions", []
         ):
-            if not _IDENT.match(child):
-                continue
             if self._columns_meta(child) is not None:
                 continue
             captured = self._dropped_schemas.pop(child, None)
@@ -2829,7 +2884,6 @@ class PostgresAdapter:
     def drop_table(self, table: str) -> int:
         """Drop a table, capturing its schema for rollback. Returns the
         row count destroyed (0 if the table did not exist)."""
-        _check_ident(table)
         meta = self._columns_meta(table)
         if meta is None:
             return 0
@@ -2856,7 +2910,6 @@ class PostgresAdapter:
         by deleting only excess rows and inserting only missing ones.
         Untouched rows keep their identity; triggers fire only on rows
         that actually change."""
-        _check_ident(table)
         dependents: list[str] = []
         index_attach_statements: list[str] = []
         sequence_dependent_statements: list[str] = []
@@ -2906,10 +2959,14 @@ class PostgresAdapter:
                     "index_attach_statements", []
                 )
             elif rows:
+                # No existing table and no captured schema: this
+                # creates one, so the strict identifier rule applies.
+                _check_ident(table)
                 self._create_table(table, rows[0])
             else:
                 # Restoring an empty table that never had a captured
                 # schema: nothing to recreate rows into.
+                _check_ident(table)
                 self._execute(f'CREATE TABLE {self._q(table)} ("id" BIGINT)')
             meta = self._columns_meta(table)
         columns = [c["name"] for c in meta["columns"]] if meta else []
@@ -2936,7 +2993,7 @@ class PostgresAdapter:
             cols = [c for c in columns if c in row and c in writable]
             sql = (
                 f'INSERT INTO {self._q(table)} '
-                f'({", ".join(chr(34) + c + chr(34) for c in cols)}) '
+                f'({", ".join(_quote_ident(c) for c in cols)}) '
                 f'VALUES ({", ".join("%s" for _ in cols)})'
             )
             self._execute(sql, [row[c] for c in cols])
@@ -3065,9 +3122,9 @@ class PostgresAdapter:
         for col in columns:
             value = row.get(col)
             if value is None:
-                clauses.append(f'"{col}" IS NULL')
+                clauses.append(f"{_quote_ident(col)} IS NULL")
             else:
-                clauses.append(f'"{col}" = %s')
+                clauses.append(f"{_quote_ident(col)} = %s")
                 params.append(value)
         where = " AND ".join(clauses) if clauses else "TRUE"
         # ctid picks exactly one physical row, so duplicate rows are

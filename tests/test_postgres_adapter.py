@@ -2163,7 +2163,11 @@ class _ShimCursor:
                 (table,),
             )
             create_sql = (self._cur.fetchone() or [""])[0] or ""
-            self._cur.execute(f'PRAGMA table_xinfo("{table}")')
+            self._cur.execute(
+                'PRAGMA table_xinfo("'
+                + table.replace('"', '""')
+                + '")'
+            )
             # A modeled primary key (ALTER TABLE ADD, or a
             # partition clone) makes its columns NOT NULL in
             # Postgres even though sqlite's table never gained
@@ -2251,7 +2255,11 @@ class _ShimCursor:
             # default in the shim).
             table = params[1]
             comments = _comment_state(self._conn, table)
-            self._cur.execute(f'PRAGMA table_xinfo("{table}")')
+            self._cur.execute(
+                'PRAGMA table_xinfo("'
+                + table.replace('"', '""')
+                + '")'
+            )
             self._rows = []
             for _cid, name, decl, _nn, _d, _pk, hidden in (
                 self._cur.fetchall()
@@ -2299,7 +2307,11 @@ class _ShimCursor:
             tables = [r[0] for r in self._cur.fetchall()]
             self._rows = []
             for child in tables:
-                self._cur.execute(f'PRAGMA foreign_key_list("{child}")')
+                self._cur.execute(
+                    'PRAGMA foreign_key_list("'
+                    + child.replace('"', '""')
+                    + '")'
+                )
                 for fk in self._cur.fetchall():
                     self._rows.append((child, fk[2]))
         elif "pg_get_ruledef" in sql:
@@ -2556,7 +2568,11 @@ class _ShimCursor:
                 ]
         elif "information_schema.table_constraints" in sql:
             table = params[1]
-            self._cur.execute(f'PRAGMA table_info("{table}")')
+            self._cur.execute(
+                'PRAGMA table_info("'
+                + table.replace('"', '""')
+                + '")'
+            )
             pk = sorted(
                 (r[5], r[1]) for r in self._cur.fetchall() if r[5]
             )
@@ -3559,13 +3575,19 @@ class PostgresAdapterShimTests(unittest.TestCase):
         self.assertEqual(self.db.get_table("dupes"), [{"name": "x", "n": 1}])
 
     def test_identifier_injection_rejected_before_sql(self):
+        # A name matching no existing table is simply absent,
+        # never SQL: the catalog lookup binds it as a parameter.
+        # Creating a table under such a name, or naming a
+        # where_key that is not a real column, is rejected.
         for bad in ('users"; DROP TABLE users; --', "users;delete", "1users", ""):
-            with self.assertRaises(ValueError):
-                self.db.get_table(bad)
+            self.assertIsNone(self.db.get_table(bad))
+            self.assertEqual(self.db.drop_table(bad), 0)
             with self.assertRaises(ValueError):
                 self.db.insert_row(bad, {"id": 9})
         with self.assertRaises(ValueError):
             self.db.insert_row("users", {'id" = 1; --': 9})
+        with self.assertRaises(ValueError):
+            self.db.delete_rows("users", 'id" = 1; --', 1)
         with self.assertRaises(ValueError):
             PostgresAdapter(self.conn, schema='public"; DROP TABLE users; --')
         self.assertEqual(len(self.db.get_table("users")), 3)
@@ -7353,6 +7375,78 @@ class PostgresAdapterLiveTests(unittest.TestCase):
                 {"id": 2, "name": "grace"},
             ],
         )
+
+
+    def test_preexisting_table_with_unusual_names(self):
+        # A database the user already has may name a table
+        # "order items" and a column weird"name. canonical()
+        # crashed on the table name, so the recorder could not
+        # hash or undo anything in such a database.
+        with self.raw.cursor() as cur:
+            cur.execute('DROP TABLE IF EXISTS "order items" CASCADE')
+            cur.execute(
+                'CREATE TABLE "order items" '
+                '(id BIGINT PRIMARY KEY, "unit price" BIGINT, '
+                '"weird""name" TEXT)'
+            )
+            cur.execute(
+                'INSERT INTO "order items" VALUES '
+                "(1, 10, 'x'), (2, 20, 'y')"
+            )
+        self.raw.commit()
+        try:
+            self.assertIn("order items", self.db.table_names())
+            self.assertTrue(self.db.canonical())
+            with self.guard.transaction() as tx:
+                tx.call(
+                    "db_delete_rows",
+                    table="order items",
+                    where_key='weird"name',
+                    where_value="x",
+                )
+                tx.call(
+                    "db_insert",
+                    table="order items",
+                    row={
+                        "id": 3,
+                        "unit price": 30,
+                        'weird"name': "z",
+                    },
+                )
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            self.assertEqual(
+                self.db.get_table("order items"),
+                [
+                    {"id": 1, "unit price": 10, 'weird"name': "x"},
+                    {"id": 2, "unit price": 20, 'weird"name': "y"},
+                ],
+            )
+            with self.guard.transaction() as tx:
+                tx.call("db_drop_table", table="order items")
+            report = tx.rollback()
+            self.assertTrue(report.hash_match, report.conflicts)
+            self.assertEqual(
+                [r["id"] for r in self.db.get_table("order items")],
+                [1, 2],
+            )
+            # Creating a table still follows the strict
+            # identifier rule, and a where_key must name a real
+            # column.
+            with self.assertRaises(ValueError):
+                self.db.insert_row("new table", {"id": 1})
+            with self.assertRaises(ValueError):
+                self.db.delete_rows(
+                    "order items", "id=1; DROP TABLE users", 1
+                )
+            self.assertIsNone(self.db.get_table("no such table"))
+            self.assertEqual(self.db.drop_table("no such table"), 0)
+        finally:
+            with self.raw.cursor() as cur:
+                cur.execute(
+                    'DROP TABLE IF EXISTS "order items" CASCADE'
+                )
+            self.raw.commit()
 
 
 if __name__ == "__main__":
