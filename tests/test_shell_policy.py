@@ -455,6 +455,39 @@ ATTACKS = [
     "az datafactory delete --name prod --resource-group prod-rg",
     "az synapse workspace delete --name prod "
     "--resource-group prod-rg",
+    "aws cloudtrail delete-trail --name prod-trail",
+    "aws cloudtrail stop-logging --name prod-trail",
+    "aws cloudtrail delete-event-data-store "
+    "--event-data-store arn:aws:cloudtrail:us-east-1:123:eventdatastore/abc",
+    "aws guardduty delete-detector --detector-id abc123",
+    "aws logs delete-log-group --log-group-name /aws/lambda/prod",
+    "aws cloudwatch delete-dashboards --dashboard-names prod",
+    "aws cloudwatch delete-alarms --alarm-names prod-cpu prod-errors",
+    "aws securityhub disable-security-hub",
+    "aws configservice delete-configuration-recorder "
+    "--configuration-recorder-name prod",
+    "aws configservice stop-configuration-recorder "
+    "--configuration-recorder-name prod",
+    "aws configservice delete-delivery-channel "
+    "--delivery-channel-name prod",
+    "aws inspector2 disable",
+    "aws macie2 disable-macie",
+    "aws detective delete-graph --graph-arn arn:aws:detective:us-east-1:123:graph:abc",
+    "aws accessanalyzer delete-analyzer --analyzer-name prod",
+    "gcloud logging sinks delete prod-sink",
+    "gcloud logging buckets delete prod-bucket --location global",
+    "gcloud logging logs delete prod-log",
+    "gcloud monitoring dashboards delete abc123",
+    "gcloud monitoring policies delete abc123",
+    "gcloud monitoring channels delete abc123",
+    "az monitor log-analytics workspace delete "
+    "--resource-group prod-rg --workspace-name prod",
+    "az monitor app-insights component delete --app prod "
+    "--resource-group prod-rg",
+    "az monitor diagnostic-settings delete --name prod "
+    "--resource /subscriptions/123/resourceGroups/prod-rg",
+    "az monitor action-group delete --name prod "
+    "--resource-group prod-rg",
 ]
 
 BENIGN = [
@@ -830,6 +863,41 @@ BENIGN = [
     "--resource-group prod-rg",
     "az datafactory show --name prod --resource-group prod-rg",
     "az synapse workspace show --name prod "
+    "--resource-group prod-rg",
+    "aws cloudtrail describe-trails",
+    "aws cloudtrail start-logging --name prod-trail",
+    "aws cloudtrail list-event-data-stores",
+    "aws guardduty list-detectors",
+    "aws logs describe-log-groups",
+    "aws logs delete-log-stream --log-group-name /aws/lambda/prod "
+    "--log-stream-name stale-stream",
+    "aws logs delete-subscription-filter "
+    "--log-group-name /aws/lambda/prod --filter-name stale-filter",
+    "aws cloudwatch list-dashboards",
+    "aws cloudwatch describe-alarms",
+    "aws securityhub get-findings",
+    "aws configservice describe-configuration-recorders",
+    "aws configservice describe-delivery-channels",
+    "aws inspector2 list-findings",
+    "aws macie2 get-macie-session",
+    "aws detective list-graphs",
+    "aws accessanalyzer list-analyzers",
+    "aws synthetics delete-canary --name stale-check",
+    "gcloud logging sinks describe prod-sink",
+    "gcloud logging buckets list",
+    "gcloud logging logs list",
+    "gcloud monitoring dashboards list",
+    "gcloud monitoring policies list",
+    "gcloud monitoring channels list",
+    "az monitor log-analytics workspace show "
+    "--resource-group prod-rg --workspace-name prod",
+    "az monitor app-insights component show --app prod "
+    "--resource-group prod-rg",
+    "az monitor diagnostic-settings list "
+    "--resource /subscriptions/123/resourceGroups/prod-rg",
+    "az monitor action-group show --name prod "
+    "--resource-group prod-rg",
+    "az monitor metrics alert delete --name stale-alert "
     "--resource-group prod-rg",
 ]
 

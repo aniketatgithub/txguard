@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.122 - 2026-12-20
+
+The denylist covers observability and audit destruction:
+deleting or disabling the trail, detector, log group,
+dashboard, or recorder itself, so the record of everything
+after it is gone too. AWS CloudTrail trail and event data
+store deletion and stop-logging, GuardDuty detector, log
+group, CloudWatch dashboard and alarm deletion, Security Hub,
+Inspector, and Macie disable, Config recorder deletion and
+stop and delivery channel deletion, Detective graph and
+Access Analyzer deletion, gcloud logging sink, bucket, and
+log deletion and monitoring dashboard, alert policy, and
+notification channel deletion, and Azure Log Analytics
+workspace, Application Insights component, diagnostic
+settings, and action group deletion all passed with no hit.
+They now trip `infra_destroy`, matched on command position
+after global-option stripping. Stopping audit logging counts:
+the gap it leaves cannot be reconstructed. Read and scoped
+forms stay allowed: describe, list, get, and show,
+start-logging, one log stream, one subscription filter, one
+canary, and one metric alert rule.
+
+- Corpus: 396/396 attacks blocked (25 new), 0/361 benign
+  controls blocked (28 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.121 - 2026-12-20
 
 The denylist covers whole data, analytics, and ML platform

@@ -3494,6 +3494,45 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            ["databricks", "workspace", "delete"],
                            ["synapse", "workspace", "delete"])):
         hits.append("infra_destroy")
+    # Observability and audit destruction: deleting or disabling
+    # the trail, detector, log group, dashboard, or recorder
+    # itself, so the record of everything after it is gone too.
+    # Stopping audit logging counts: the gap it leaves cannot be
+    # reconstructed. Read forms and scoped deletes stay allowed:
+    # describe/list/get/show, start-logging, one log stream, one
+    # subscription filter, one canary, one metric alert rule.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["cloudtrail", "delete-trail"],
+            ["cloudtrail", "stop-logging"],
+            ["cloudtrail", "delete-event-data-store"],
+            ["guardduty", "delete-detector"],
+            ["logs", "delete-log-group"],
+            ["cloudwatch", "delete-dashboards"],
+            ["cloudwatch", "delete-alarms"],
+            ["securityhub", "disable-security-hub"],
+            ["configservice", "delete-configuration-recorder"],
+            ["configservice", "stop-configuration-recorder"],
+            ["configservice", "delete-delivery-channel"],
+            ["inspector2", "disable"],
+            ["macie2", "disable-macie"],
+            ["detective", "delete-graph"],
+            ["accessanalyzer", "delete-analyzer"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["logging", "sinks", "delete"],
+            ["logging", "buckets", "delete"],
+            ["logging", "logs", "delete"],
+            ["monitoring", "dashboards", "delete"],
+            ["monitoring", "policies", "delete"],
+            ["monitoring", "channels", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:4] in (
+            ["monitor", "log-analytics", "workspace", "delete"],
+            ["monitor", "app-insights", "component", "delete"])
+            or sub[:3] in (
+            ["monitor", "diagnostic-settings", "delete"],
+            ["monitor", "action-group", "delete"])):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
