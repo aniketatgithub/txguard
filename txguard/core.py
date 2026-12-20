@@ -3490,11 +3490,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Whole data / analytics / ML platform destruction: the
     # search domain, catalog database, cluster, endpoint, or
     # workspace itself, including the managed database engines
-    # the earlier data-store pass did not name. Read forms and
-    # scoped deletes stay allowed: describe/list/show, one Glue
-    # table, an Athena work group deleted without the recursive
-    # option (which refuses while queries remain), and a
-    # SageMaker endpoint config.
+    # the earlier data-store pass did not name. The AI/ML
+    # remnants are the same shape: the agent, guardrail,
+    # knowledge base, model, notebook, feature group, dataset
+    # group, collection, classifier, or bot itself, and the
+    # dataset, index, or ML workspace holding it. Read forms
+    # and scoped deletes stay allowed: describe/list/show, one
+    # Glue table, an Athena work group deleted without the
+    # recursive option (which refuses while queries remain), a
+    # SageMaker endpoint config, one data source, user profile,
+    # or space inside a surviving knowledge base or domain, one
+    # custom job, and one model version.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["opensearch", "delete-domain"],
             ["es", "delete-elasticsearch-domain"],
@@ -3503,6 +3509,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["firehose", "delete-delivery-stream"],
             ["sagemaker", "delete-endpoint"],
             ["sagemaker", "delete-domain"],
+            ["bedrock-agent", "delete-agent"],
+            ["bedrock", "delete-guardrail"],
+            ["bedrock-agent", "delete-knowledge-base"],
+            ["sagemaker", "delete-model"],
+            ["sagemaker", "delete-notebook-instance"],
+            ["sagemaker", "delete-feature-group"],
+            ["sagemaker", "delete-project"],
+            ["sagemaker", "delete-pipeline"],
+            ["sagemaker", "delete-model-package-group"],
+            ["forecast", "delete-dataset-group"],
+            ["personalize", "delete-dataset-group"],
+            ["rekognition", "delete-collection"],
+            ["comprehend", "delete-document-classifier"],
+            ["lexv2-models", "delete-bot"],
             ["mwaa", "delete-environment"],
             ["neptune", "delete-db-cluster"],
             ["docdb", "delete-db-cluster"],
@@ -3521,13 +3541,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["dataproc", "clusters", "delete"],
             ["composer", "environments", "delete"],
             ["ai", "endpoints", "delete"],
-            ["ai", "models", "delete"]):
+            ["ai", "models", "delete"],
+            ["ai", "datasets", "delete"],
+            ["ai", "feature-groups", "delete"],
+            ["ai", "index-endpoints", "delete"],
+            ["ai", "indexes", "delete"],
+            ["notebooks", "instances", "delete"],
+            ["workbench", "instances", "delete"]):
         hits.append("infra_destroy")
     if cmd == "az" and (
-            sub[:2] == ["datafactory", "delete"]
+            sub[:2] in (["datafactory", "delete"],
+                        ["bot", "delete"])
             or sub[:3] in (["search", "service", "delete"],
                            ["databricks", "workspace", "delete"],
-                           ["synapse", "workspace", "delete"])):
+                           ["synapse", "workspace", "delete"],
+                           ["cognitiveservices", "account",
+                            "delete"],
+                           ["ml", "workspace", "delete"],
+                           ["ml", "online-endpoint", "delete"],
+                           ["ml", "batch-endpoint", "delete"])):
         hits.append("infra_destroy")
     # Observability and audit destruction: deleting or disabling
     # the trail, detector, log group, dashboard, or recorder

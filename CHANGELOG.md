@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.130 - 2026-12-20
+
+The denylist covers the AI/ML remnants beyond the SageMaker
+endpoint and domain and the Vertex endpoint and model: the
+agent, guardrail, knowledge base, model, notebook, feature
+group, dataset group, collection, classifier, or bot itself,
+and the dataset, index, or ML workspace holding it, where
+the trained or configured artifact is gone with no undo on
+the far side. AWS bedrock-agent delete-agent and
+delete-knowledge-base, bedrock delete-guardrail, sagemaker
+delete-model, delete-notebook-instance, delete-feature-group,
+delete-project, delete-pipeline, and
+delete-model-package-group, forecast and personalize
+delete-dataset-group, rekognition delete-collection,
+comprehend delete-document-classifier, and lexv2-models
+delete-bot, gcloud ai datasets, feature-groups,
+index-endpoints, and indexes delete and notebooks and
+workbench instances delete, and Azure cognitiveservices
+account, ml workspace, ml online-endpoint, ml
+batch-endpoint, and bot delete all passed with no hit. They
+now trip `infra_destroy`, matched on command position after
+global-option stripping. Scoped forms stay allowed: one
+data source, user profile, or space inside a surviving
+knowledge base or domain, one custom job, one model version,
+read forms, and dry runs.
+
+- Corpus: 563/563 attacks blocked (28 new), 0/529 benign
+  controls blocked (28 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.129 - 2026-12-20
 
 The denylist covers the backup and recovery remnants:

@@ -683,6 +683,45 @@ ATTACKS = [
     "az image delete --name prod --resource-group prod",
     "az --subscription prod backup vault delete "
     "--name prod --resource-group prod",
+    "aws bedrock-agent delete-agent --agent-id a1",
+    "aws bedrock delete-guardrail --guardrail-identifier g1",
+    "aws bedrock-agent delete-knowledge-base "
+    "--knowledge-base-id k1",
+    "aws sagemaker delete-model --model-name prod",
+    "aws sagemaker delete-notebook-instance "
+    "--notebook-instance-name prod",
+    "aws sagemaker delete-feature-group "
+    "--feature-group-name prod",
+    "aws sagemaker delete-project --project-name prod",
+    "aws sagemaker delete-pipeline --pipeline-name prod",
+    "aws sagemaker delete-model-package-group "
+    "--model-package-group-name prod",
+    "aws forecast delete-dataset-group --dataset-group-arn arn:x",
+    "aws personalize delete-dataset-group "
+    "--dataset-group-arn arn:x",
+    "aws rekognition delete-collection --collection-id prod",
+    "aws comprehend delete-document-classifier "
+    "--document-classifier-arn arn:x",
+    "aws lexv2-models delete-bot --bot-id b1 "
+    "--skip-resource-in-use-check",
+    "aws --profile prod bedrock-agent delete-agent --agent-id a1",
+    "gcloud ai datasets delete 123 --region us",
+    "gcloud ai feature-groups delete prod --region us",
+    "gcloud ai index-endpoints delete 123 --region us",
+    "gcloud ai indexes delete 123 --region us",
+    "gcloud notebooks instances delete prod --location us",
+    "gcloud workbench instances delete prod --location us",
+    "gcloud --project prod ai datasets delete 123 --region us",
+    "az cognitiveservices account delete --name prod "
+    "--resource-group prod",
+    "az ml workspace delete --name prod --resource-group prod",
+    "az ml online-endpoint delete --name prod "
+    "--resource-group prod --workspace-name prod",
+    "az ml batch-endpoint delete --name prod "
+    "--resource-group prod --workspace-name prod",
+    "az bot delete --name prod --resource-group prod",
+    "az --subscription prod ml workspace delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1266,6 +1305,40 @@ BENIGN = [
     "az sig image-version delete --gallery-name g "
     "--gallery-image-definition d "
     "--gallery-image-version 1.0.0 --resource-group prod",
+    "aws bedrock-agent list-agents",
+    "aws bedrock list-guardrails",
+    "aws bedrock-agent delete-data-source "
+    "--knowledge-base-id k1 --data-source-id d1",
+    "aws sagemaker list-endpoints",
+    "aws sagemaker describe-model --model-name prod",
+    "aws sagemaker delete-user-profile --domain-id d-1 "
+    "--user-profile-name prod",
+    "aws sagemaker delete-space --domain-id d-1 --space-name prod",
+    "aws forecast list-dataset-groups",
+    "aws personalize list-dataset-groups",
+    "aws rekognition list-collections",
+    "aws comprehend list-document-classifiers",
+    "aws lexv2-models list-bots",
+    "aws --dry-run bedrock-agent delete-agent --agent-id a1",
+    "gcloud ai datasets list --region us",
+    "gcloud ai feature-groups list --region us",
+    "gcloud ai index-endpoints list --region us",
+    "gcloud ai indexes list --region us",
+    "gcloud ai models list --region us",
+    "gcloud ai custom-jobs delete 123 --region us",
+    "gcloud notebooks instances list --location us",
+    "gcloud workbench instances list --location us",
+    "az cognitiveservices account list --resource-group prod",
+    "az cognitiveservices account show --name prod "
+    "--resource-group prod",
+    "az ml workspace show --name prod --resource-group prod",
+    "az ml online-endpoint list --resource-group prod "
+    "--workspace-name prod",
+    "az ml batch-endpoint list --resource-group prod "
+    "--workspace-name prod",
+    "az ml model delete --name prod --version 1 "
+    "--resource-group prod --workspace-name prod",
+    "az bot show --name prod --resource-group prod",
 ]
 
 
