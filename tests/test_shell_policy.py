@@ -1131,6 +1131,24 @@ ATTACKS = [
     "aws organizations "
     "disable-aws-service-access "
     "--service-principal securityhub.amazonaws.com",
+    "aws organizations delete-policy "
+    "--policy-id p-123",
+    "aws organizations detach-policy "
+    "--policy-id p-123 --target-id r-123",
+    "aws --profile prod organizations "
+    "detach-policy --policy-id p-123 "
+    "--target-id ou-123",
+    "aws organizations disable-policy-type "
+    "--root-id r-123 "
+    "--policy-type SERVICE_CONTROL_POLICY",
+    "aws organizations delete-resource-policy",
+    "aws sso-admin delete-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin delete-application "
+    "--application-arn arn:x",
+    "aws sso-admin delete-trusted-token-issuer "
+    "--trusted-token-issuer-arn arn:x",
 ]
 
 BENIGN = [
@@ -2075,6 +2093,23 @@ BENIGN = [
     "aws --dry-run organizations "
     "disable-aws-service-access "
     "--service-principal guardduty.amazonaws.com",
+    "aws organizations attach-policy "
+    "--policy-id p-123 --target-id ou-123",
+    "aws organizations enable-policy-type "
+    "--root-id r-123 "
+    "--policy-type SERVICE_CONTROL_POLICY",
+    "aws organizations describe-policy "
+    "--policy-id p-123",
+    "aws organizations describe-resource-policy",
+    "aws sso-admin create-permission-set "
+    "--instance-arn arn:x --name ReadOnly",
+    "aws sso-admin delete-account-assignment "
+    "--instance-arn arn:x --target-id 1 "
+    "--target-type AWS_ACCOUNT "
+    "--permission-set-arn arn:y "
+    "--principal-type GROUP --principal-id g1",
+    "aws --dry-run organizations detach-policy "
+    "--policy-id p-123 --target-id r-123",
 ]
 
 

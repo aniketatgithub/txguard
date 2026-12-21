@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.151 - 2026-12-20
+
+The denylist covers organization policy and
+IAM Identity Center remnants: detaching or
+deleting an organization policy, disabling a
+policy type, or deleting the organization
+resource policy removes a guardrail from
+every account under the target at once, and
+deleting a permission set, an Identity
+Center application, or a trusted token
+issuer destroys the access path built on it.
+AWS organizations delete-policy,
+detach-policy, disable-policy-type, and
+delete-resource-policy, and sso-admin
+delete-permission-set, delete-application,
+and delete-trusted-token-issuer all passed
+with no hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Attaching a policy,
+enabling a policy type, creating a
+permission set, deleting one scoped account
+assignment (ordinary offboarding, reversible
+by recreating it), read forms, and dry runs
+stay allowed. There is no
+update-organization command and no
+feature-set downgrade to block: enabling
+all features is one-way.
+
+- Corpus: 824/824 attacks blocked (8 new),
+  0/787 benign controls blocked (7 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.150 - 2026-12-20
 
 The denylist covers organization and identity

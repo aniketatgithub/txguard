@@ -4330,6 +4330,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["account", "put-contact-information"],
             ["account", "put-alternate-contact"]):
         hits.append("infra_destroy")
+    # Organization policy and Identity Center
+    # remnants: detaching or deleting an
+    # organization policy, disabling a policy
+    # type, or deleting the organization
+    # resource policy removes a guardrail from
+    # every account under the target at once,
+    # and deleting a permission set, an
+    # Identity Center application, or a trusted
+    # token issuer destroys the access path
+    # built on it. None has an undo on the far
+    # side. Attaching a policy, enabling a
+    # policy type, creating a permission set
+    # or token issuer, deleting one scoped
+    # account assignment (ordinary offboarding,
+    # reversible by recreating it), read forms,
+    # and dry runs stay allowed. There is no
+    # update-organization command and no
+    # feature-set downgrade to block: enabling
+    # all features is one-way.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["organizations", "delete-policy"],
+            ["organizations", "detach-policy"],
+            ["organizations", "disable-policy-type"],
+            ["organizations",
+             "delete-resource-policy"],
+            ["sso-admin", "delete-permission-set"],
+            ["sso-admin", "delete-application"],
+            ["sso-admin",
+             "delete-trusted-token-issuer"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
