@@ -4454,6 +4454,41 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["iam",
              "remove-role-from-instance-profile"]):
         hits.append("infra_destroy")
+    # IAM federation and trust rewriting:
+    # removing an OIDC client ID, replacing
+    # provider thumbprints or SAML metadata,
+    # or deleting a workload identity
+    # provider, its outbound signer, or its
+    # resource policy breaks or repoints
+    # federated sign-in for every workload
+    # behind it; rewriting a role trust
+    # policy changes who may assume the role,
+    # and updating another user's login
+    # profile resets their console password.
+    # Adding a client ID, creating a
+    # provider, changing your own password,
+    # scoped policy-version and password
+    # policy updates, renames, read forms,
+    # and dry runs stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iam",
+             "remove-client-id-from-"
+             "open-id-connect-provider"],
+            ["iam",
+             "delete-workload-identity-provider"],
+            ["iam",
+             "delete-workload-identity-"
+             "provider-outbound-signer"],
+            ["iam",
+             "delete-workload-identity-"
+             "provider-resource-policy"],
+            ["iam",
+             "update-open-id-connect-"
+             "provider-thumbprint"],
+            ["iam", "update-saml-provider"],
+            ["iam", "update-assume-role-policy"],
+            ["iam", "update-login-profile"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

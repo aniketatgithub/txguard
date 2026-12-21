@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.21.155 - 2026-12-20
+
+The denylist covers IAM federation and
+trust rewriting: removing an OIDC client
+ID, replacing provider thumbprints or
+SAML metadata, or deleting a workload
+identity provider, its outbound signer,
+or its resource policy breaks or repoints
+federated sign-in for every workload
+behind it; rewriting a role trust policy
+changes who may assume the role, and
+updating another user's login profile
+resets their console password. AWS iam
+remove-client-id-from-open-id-connect-provider,
+delete-workload-identity-provider,
+delete-workload-identity-provider-outbound-signer,
+delete-workload-identity-provider-resource-policy,
+update-open-id-connect-provider-thumbprint,
+update-saml-provider,
+update-assume-role-policy, and
+update-login-profile all passed with no
+hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Adding a client
+ID, creating a provider, changing your
+own password, scoped policy-version and
+password policy updates, renames, read
+forms, and dry runs stay allowed.
+
+- Corpus: 851/851 attacks blocked (8 new),
+  0/827 benign controls blocked (11 new).
+  Bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.154 - 2026-12-20
 
 The denylist covers IAM authentication and

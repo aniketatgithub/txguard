@@ -1204,6 +1204,31 @@ ATTACKS = [
     "aws iam remove-role-from-instance-profile "
     "--instance-profile-name app "
     "--role-name app",
+    "aws iam remove-client-id-from-"
+    "open-id-connect-provider "
+    "--open-id-connect-provider-arn arn:x "
+    "--client-id app",
+    "aws --profile prod iam "
+    "delete-workload-identity-provider "
+    "--name p",
+    "aws iam delete-workload-identity-"
+    "provider-outbound-signer "
+    "--provider-name p --signer-name s",
+    "aws iam delete-workload-identity-"
+    "provider-resource-policy "
+    "--provider-name p",
+    "aws iam update-open-id-connect-"
+    "provider-thumbprint "
+    "--open-id-connect-provider-arn arn:x "
+    "--thumbprint-list abc",
+    "aws iam update-saml-provider "
+    "--saml-provider-arn arn:x "
+    "--saml-metadata-document file://m.xml",
+    "aws iam update-assume-role-policy "
+    "--role-name app "
+    "--policy-document file://t.json",
+    "aws iam update-login-profile "
+    "--user-name bob --password x",
 ]
 
 BENIGN = [
@@ -2247,6 +2272,31 @@ BENIGN = [
     "--instance-profile-name app",
     "aws --dry-run iam delete-login-profile "
     "--user-name bob",
+    "aws iam add-client-id-to-"
+    "open-id-connect-provider "
+    "--open-id-connect-provider-arn arn:x "
+    "--client-id app",
+    "aws iam create-saml-provider "
+    "--name idp "
+    "--saml-metadata-document file://m.xml",
+    "aws iam get-open-id-connect-provider "
+    "--open-id-connect-provider-arn arn:x",
+    "aws iam list-saml-providers",
+    "aws iam get-role --role-name app",
+    "aws iam get-login-profile "
+    "--user-name bob",
+    "aws iam change-password "
+    "--old-password a --new-password b",
+    "aws iam set-default-policy-version "
+    "--policy-arn arn:x --version-id v2",
+    "aws iam update-account-password-policy "
+    "--minimum-password-length 14",
+    "aws iam update-user --user-name bob "
+    "--new-user-name bobby",
+    "aws --dry-run iam "
+    "update-assume-role-policy "
+    "--role-name app "
+    "--policy-document file://t.json",
 ]
 
 
