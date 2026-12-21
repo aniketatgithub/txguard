@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.135 - 2026-12-20
+
+The denylist covers governance and control-plane remnants:
+the AppConfig application, Verified Access instance, VPC
+Lattice service network, global network, Control Tower
+landing zone, Service Catalog portfolio, Proton environment,
+CodeStar project, Audit Manager assessment, RAM resource
+share, license configuration, or IAM Identity Center
+instance itself. Deleting the container tears down the
+governance or sharing structure other accounts and teams
+hang off, with no undo on the far side. AWS appconfig
+delete-application, verifiedaccess
+delete-verified-access-instance, vpc-lattice
+delete-service-network, networkmanager
+delete-global-network, controltower delete-landing-zone,
+servicecatalog delete-portfolio, proton delete-environment,
+codestar delete-project, auditmanager delete-assessment, ram
+delete-resource-share, license-manager
+delete-license-configuration, and sso-admin delete-instance
+all passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option stripping.
+Scoped forms stay allowed: one configuration profile in a
+surviving application, read forms, and dry runs.
+
+- Corpus: 662/662 attacks blocked (13 new), 0/627 benign
+  controls blocked (14 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.134 - 2026-12-20
 
 The denylist covers specialty data-store remnants: the FHIR,

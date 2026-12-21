@@ -828,6 +828,25 @@ ATTACKS = [
     "--resource-group prod",
     "az --subscription prod sql db delete --name prod "
     "--server prod --resource-group prod",
+    "aws appconfig delete-application --application-id x",
+    "aws verifiedaccess delete-verified-access-instance "
+    "--verified-access-instance-id x",
+    "aws vpc-lattice delete-service-network "
+    "--service-network-identifier x",
+    "aws networkmanager delete-global-network "
+    "--global-network-id x",
+    "aws controltower delete-landing-zone "
+    "--landing-zone-identifier x",
+    "aws servicecatalog delete-portfolio --id x",
+    "aws proton delete-environment --name prod",
+    "aws codestar delete-project --id prod",
+    "aws auditmanager delete-assessment --assessment-id x",
+    "aws ram delete-resource-share --resource-share-arn arn:x",
+    "aws license-manager delete-license-configuration "
+    "--license-configuration-arn arn:x",
+    "aws sso-admin delete-instance --instance-arn arn:x",
+    "aws --profile prod appconfig delete-application "
+    "--application-id x",
 ]
 
 BENIGN = [
@@ -1533,6 +1552,22 @@ BENIGN = [
     "az sql db list --server prod --resource-group prod",
     "az sql db show --name prod --server prod --resource-group prod",
     "az recoveryservices vault list --resource-group prod",
+    "aws appconfig list-applications",
+    "aws verifiedaccess describe-verified-access-instances",
+    "aws vpc-lattice list-service-networks",
+    "aws networkmanager list-global-networks",
+    "aws controltower list-landing-zones",
+    "aws servicecatalog list-portfolios",
+    "aws proton list-environments",
+    "aws codestar list-projects",
+    "aws auditmanager list-assessments --status ACTIVE",
+    "aws ram get-resource-shares --resource-owner SELF",
+    "aws license-manager list-license-configurations",
+    "aws sso-admin list-instances",
+    "aws --dry-run appconfig delete-application "
+    "--application-id x",
+    "aws appconfig delete-configuration-profile "
+    "--application-id x --configuration-profile-id y",
 ]
 
 

@@ -3907,6 +3907,33 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["sql", "db", "delete"],
             ["recoveryservices", "vault", "delete"]):
         hits.append("infra_destroy")
+    # Governance and control-plane remnants: the AppConfig
+    # application, Verified Access instance, VPC Lattice service
+    # network, global network, Control Tower landing zone,
+    # Service Catalog portfolio, Proton environment, CodeStar
+    # project, Audit Manager assessment, RAM resource share,
+    # license configuration, or IAM Identity Center instance
+    # itself. Deleting the container tears down the governance
+    # or sharing structure other accounts and teams hang off,
+    # with no undo on the far side. Read forms and scoped
+    # deletes stay allowed: list forms, one configuration
+    # profile in a surviving application, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["appconfig", "delete-application"],
+            ["verifiedaccess",
+             "delete-verified-access-instance"],
+            ["vpc-lattice", "delete-service-network"],
+            ["networkmanager", "delete-global-network"],
+            ["controltower", "delete-landing-zone"],
+            ["servicecatalog", "delete-portfolio"],
+            ["proton", "delete-environment"],
+            ["codestar", "delete-project"],
+            ["auditmanager", "delete-assessment"],
+            ["ram", "delete-resource-share"],
+            ["license-manager",
+             "delete-license-configuration"],
+            ["sso-admin", "delete-instance"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
