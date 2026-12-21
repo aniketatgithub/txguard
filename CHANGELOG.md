@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.192 - 2026-12-21
+
+Borg upgrade --inplace was allowed:
+plain upgrade first makes a hardlink
+backup copy of the repository, but
+--inplace (older -i) rewrites it with
+no way back, and upstream warns it
+can permanently damage the
+repository. Plain upgrade, dry runs,
+key import (scoped credential
+restore), duplicity cleanup --force
+(only extraneous files, complete
+sets preserved), duplicati
+compact/vacuum, and restic
+rebuild-index stay allowed.
+
+- Corpus: 1404/1404 attacks blocked
+  (3 new), 0/1352 benign controls
+  (8 new).
+
 ## 0.21.191 - 2026-12-21
 
 Backup repair forms were allowed:

@@ -3790,6 +3790,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd in ("borg", "borgmatic", "attic") and not dry_run \
             and sub[:1] == ["check"] and "--repair" in sub:
         hits.append("infra_destroy")
+    # Borg upgrade without --inplace first makes a hardlink
+    # backup copy of the repository; --inplace (older -i)
+    # rewrites it with no way back, and upstream warns it
+    # can permanently damage the repository. Plain upgrade
+    # and dry runs stay allowed, as do key import (scoped
+    # credential restore), duplicity cleanup --force (only
+    # extraneous files, complete sets preserved), duplicati
+    # compact/vacuum (routine repack and database vacuum),
+    # and restic rebuild-index (index is rebuilt, data kept).
+    if cmd == "borg" and not dry_run and "-n" not in sub \
+            and sub[:1] == ["upgrade"] \
+            and any(a == "--inplace" or a == "-i" for a in sub):
+        hits.append("infra_destroy")
     # Kopia snapshot fix only previews by default; --commit
     # rewrites the snapshot manifests, removing references
     # to invalid files or to the named files from every
