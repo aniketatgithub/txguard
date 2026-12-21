@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.21.152 - 2026-12-20
+
+The denylist covers Identity Center
+permission-set and application policy
+stripping: deleting a permission set's
+inline policy or permissions boundary, or
+detaching a managed or customer managed
+policy from it, rewrites access for every
+principal and account provisioned from
+that set at once, and detaching a deny
+policy or dropping the boundary expands
+access instead of removing it. Deleting
+an application's authentication method,
+access scope, or grant breaks the sign-in
+path built on it the same way. AWS
+sso-admin
+delete-inline-policy-from-permission-set,
+delete-permissions-boundary-from-permission-set,
+detach-managed-policy-from-permission-set,
+detach-customer-managed-policy-reference-from-permission-set,
+delete-application-authentication-method,
+delete-application-access-scope, and
+delete-application-grant all passed with
+no hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Attaching or
+putting a policy or boundary,
+provisioning, deleting one scoped
+application assignment or group
+membership (ordinary offboarding,
+reversible by recreating it), read forms,
+and dry runs stay allowed.
+
+- Corpus: 831/831 attacks blocked (7 new),
+  0/795 benign controls blocked (8 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.151 - 2026-12-20
 
 The denylist covers organization policy and

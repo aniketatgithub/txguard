@@ -4360,6 +4360,47 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["sso-admin",
              "delete-trusted-token-issuer"]):
         hits.append("infra_destroy")
+    # Permission-set and application policy
+    # stripping: deleting a permission set's
+    # inline policy or permissions boundary,
+    # or detaching a managed or customer
+    # managed policy from it, rewrites access
+    # for every principal and account
+    # provisioned from that set at once, and
+    # detaching a deny policy or dropping the
+    # boundary expands access instead of
+    # removing it. Deleting an application's
+    # authentication method, access scope, or
+    # grant breaks the sign-in path built on
+    # it the same way. None has an undo on
+    # the far side. Attaching or putting a
+    # policy or boundary, provisioning,
+    # deleting one scoped application
+    # assignment or group membership
+    # (ordinary offboarding, reversible by
+    # recreating it), read forms, and dry
+    # runs stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["sso-admin",
+             "delete-inline-policy-"
+             "from-permission-set"],
+            ["sso-admin",
+             "delete-permissions-boundary-"
+             "from-permission-set"],
+            ["sso-admin",
+             "detach-managed-policy-"
+             "from-permission-set"],
+            ["sso-admin",
+             "detach-customer-managed-policy-"
+             "reference-from-permission-set"],
+            ["sso-admin",
+             "delete-application-"
+             "authentication-method"],
+            ["sso-admin",
+             "delete-application-access-scope"],
+            ["sso-admin",
+             "delete-application-grant"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

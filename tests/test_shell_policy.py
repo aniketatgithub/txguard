@@ -1149,6 +1149,36 @@ ATTACKS = [
     "--application-arn arn:x",
     "aws sso-admin delete-trusted-token-issuer "
     "--trusted-token-issuer-arn arn:x",
+    "aws sso-admin "
+    "delete-inline-policy-from-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin "
+    "delete-permissions-boundary-"
+    "from-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin "
+    "detach-managed-policy-from-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--managed-policy-arn arn:z",
+    "aws --profile prod sso-admin "
+    "detach-customer-managed-policy-reference-"
+    "from-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin "
+    "delete-application-authentication-method "
+    "--application-arn arn:x "
+    "--authentication-method-type IAM",
+    "aws sso-admin "
+    "delete-application-access-scope "
+    "--application-arn arn:x "
+    "--scope sso:account:access",
+    "aws sso-admin delete-application-grant "
+    "--application-arn arn:x "
+    "--grant-type authorization_code",
 ]
 
 BENIGN = [
@@ -2110,6 +2140,40 @@ BENIGN = [
     "--principal-type GROUP --principal-id g1",
     "aws --dry-run organizations detach-policy "
     "--policy-id p-123 --target-id r-123",
+    "aws sso-admin "
+    "attach-managed-policy-to-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--managed-policy-arn arn:z",
+    "aws sso-admin "
+    "put-inline-policy-to-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--inline-policy file://p.json",
+    "aws sso-admin "
+    "put-permissions-boundary-"
+    "to-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin provision-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--target-type ALL_PROVISIONED_ACCOUNTS",
+    "aws sso-admin "
+    "get-inline-policy-for-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y",
+    "aws sso-admin "
+    "delete-application-assignment "
+    "--application-arn arn:x "
+    "--principal-id u1 --principal-type USER",
+    "aws identitystore delete-group-membership "
+    "--identity-store-id d-1 --membership-id m1",
+    "aws --dry-run sso-admin "
+    "detach-managed-policy-from-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--managed-policy-arn arn:z",
 ]
 
 
