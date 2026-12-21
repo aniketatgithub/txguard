@@ -3196,6 +3196,7 @@ _GLOBAL_VALUE_FLAGS = {
                 "-i", "--access-key-id", "-k",
                 "--access-key-secret", "-t", "--sts-token"},
     "virsh": {"-c", "--connect"},
+    "vmrun": {"-T", "-h", "-P", "-u", "-p", "-gu", "-gp"},
     "pulsar-admin": {"--admin-url", "--auth-plugin",
                      "--auth-params"},
     "rabbitmqadmin": {"-H", "--host", "-P", "--port", "-u",
@@ -4567,6 +4568,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "flashrom" and (
             short & {"w", "E"}
             or {"write", "erase"} & set(longs)):
+        hits.append("infra_destroy")
+    # Whole-device erase below the mkfs/wipefs forms already
+    # covered: nvme format and sanitize erase the namespace
+    # or device, delete-ns removes the namespace itself,
+    # hdparm --security-erase(-enhanced) is the ATA secure
+    # erase, and vmrun deleteVM deletes the VM and its disks
+    # like VBoxManage unregistervm --delete. Scoped forms
+    # stay allowed: list/id/smart reads, hdparm identify and
+    # timing, vmrun list/stop, and virsh destroy, which only
+    # powers the guest off. oras has no repo delete command
+    # (repo ls/tags only), so nothing to gate there.
+    if cmd == "nvme" and sub[:1] in (
+            ["format"], ["sanitize"], ["delete-ns"]):
+        hits.append("infra_destroy")
+    if cmd == "hdparm" and {
+            "security-erase",
+            "security-erase-enhanced"} & set(longs):
+        hits.append("infra_destroy")
+    if cmd == "vmrun" and sub[:1] == ["deleteVM"]:
         hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk

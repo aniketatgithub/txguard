@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.198 - 2026-12-21
+
+Whole-device erase was allowed: nvme
+format and sanitize erase the namespace
+or device, nvme delete-ns removes the
+namespace itself, hdparm
+--security-erase and
+--security-erase-enhanced are the ATA
+secure erase, and vmrun deleteVM
+deletes the VM and its disks. All now
+trip infra_destroy, with vmrun global
+flags (-T/-h/-P/-u/-p/-gu/-gp) stripped
+so they cannot hide the subcommand.
+Scoped forms stay allowed: nvme
+list/id-ctrl/smart-log, hdparm -I/-t,
+vmrun list/stop, and virsh destroy,
+which only powers the guest off. oras
+repo delete does not exist (repo
+ls/tags only), so nothing was added
+for it.
+
+- Corpus: 1451/1451 attacks blocked
+  (8 new), 0/1399 benign controls
+  (8 new).
+
 ## 0.21.197 - 2026-12-21
 
 Postgres backup and cluster deletion
