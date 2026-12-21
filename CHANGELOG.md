@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.194 - 2026-12-21
+
+Borg 2 was allowed: it ships as
+borg2 (and as a borg binary speaking
+the 2.x syntax), and judging only
+the borg 1 head let borg2 prune,
+delete, recreate with an exclude
+filter, check --repair, and the new
+repo-delete whole-repository form
+through, plus remote-repository
+create as egress. Both heads now
+judge the same destructive forms.
+Repo listing, dry-run prune,
+recompress recreate, plain check,
+compact, and rename stay allowed.
+
+- Corpus: 1421/1421 attacks blocked
+  (9 new), 0/1364 benign controls
+  (7 new).
+
 ## 0.21.193 - 2026-12-21
 
 Borg with-lock was allowed: it runs

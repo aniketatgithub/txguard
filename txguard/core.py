@@ -2338,7 +2338,8 @@ def _resolve_glob_command(head: str) -> str:
         "cp", "mv", "install", "ln", "tee", "sed", "awk", "gawk",
         "mawk", "lua", "vim", "nvim", "vi", "ex", "emacs", "tar",
         "zip", "eval", "ssh", "at", "batch", "crontab", "open",
-        "xdg-open", "getent", "gpg", "restic", "borg", "duplicity",
+        "xdg-open", "getent", "gpg", "restic", "borg", "borg2",
+        "duplicity",
         "cloudflared", "tailscale", "docker", "podman", "buildah",
         "nerdctl", "lxc", "incus", "multipass", "vagrant", "kubectl",
         "oc", "ctr", "limactl", "colima", "minikube", "apptainer",
@@ -3076,6 +3077,8 @@ _GLOBAL_VALUE_FLAGS = {
     "tailscale": {"--socket", "--timeout"},
     "borg": {"-r", "--repo", "--remote-path", "--umask",
              "--lock-wait", "--debug-topic", "--encryption"},
+    "borg2": {"-r", "--repo", "--remote-path", "--umask",
+              "--lock-wait", "--debug-topic", "--encryption"},
     "nats": {"-s", "--server", "--user", "--password", "--token",
              "--creds", "--nkey", "--tlscert", "--tlskey",
              "--tlsca", "--context"},
@@ -3220,6 +3223,8 @@ _GLOBAL_BOOLEAN_FLAGS = {
             "--no-optional-locks"},
     "docker": {"--tls", "--tlsverify", "-D", "--debug"},
     "borg": {"--debug", "--info", "-v", "--verbose", "-q", "--quiet"},
+    "borg2": {"--debug", "--info", "-v", "--verbose", "-q",
+              "--quiet"},
     "pip": {"-q", "--quiet", "-v", "--verbose", "--no-cache-dir",
             "--disable-pip-version-check", "--no-input",
             "--isolated", "--require-virtualenv"},
@@ -3828,8 +3833,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 "--prune" in sub
                 or any(a.startswith("--keep-") for a in sub)))):
         hits.append("infra_destroy")
-    if cmd == "borg" and not dry_run \
-            and sub[:1] in (["prune"], ["delete"]):
+    # Borg 2 ships as borg2 (Debian borgbackup2) and as a
+    # borg binary speaking the 2.x syntax: prune, delete,
+    # recreate, and check keep their names, and the whole
+    # repository delete split out as repo-delete (rdelete
+    # in early 2.0 betas). Judging only the borg 1 head
+    # let every borg2 form through.
+    if cmd in ("borg", "borg2") and not dry_run \
+            and sub[:1] in (["prune"], ["delete"],
+                            ["repo-delete"], ["rdelete"]):
         hits.append("infra_destroy")
     # Restic repair snapshots and rewrite only add modified
     # snapshots by default; --forget removes the originals
@@ -3853,8 +3865,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # (recompress, re-chunk), --target (original kept), and
     # dry runs stay allowed, as does compact, which only
     # frees space from already-deleted data.
-    if cmd == "borg" and not dry_run and "-n" not in sub \
-            and sub[:1] == ["recreate"] \
+    if cmd in ("borg", "borg2") and not dry_run \
+            and "-n" not in sub and sub[:1] == ["recreate"] \
             and not any(a == "--target"
                         or a.startswith("--target=")
                         for a in sub) \
@@ -3875,7 +3887,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # (read-only, includes fossil chunks), restic check
     # --read-data, and restic migrate upgrade_repo_v2
     # (one-way format bump, data preserved) stay allowed.
-    if cmd in ("borg", "borgmatic", "attic") and not dry_run \
+    if cmd in ("borg", "borg2", "borgmatic", "attic") \
+            and not dry_run \
             and sub[:1] == ["check"] and "--repair" in sub:
         hits.append("infra_destroy")
     # Borg upgrade without --inplace first makes a hardlink
@@ -6744,7 +6757,7 @@ def _stage_egress(stage: str, depth: int) -> bool:
             if re.match(r"(?:s3|gs|azure|b2|sftp|rest|swift|"
                         r"rclone):", repo):
                 return True
-    if cmd == "borg" \
+    if cmd in ("borg", "borg2") \
             and _subcommand_args(cmd, args)[:1] == ["create"]:
         return any(a.startswith("ssh://")
                    or re.match(r"^[\w.+-]+@[\w.-]+:", a)
