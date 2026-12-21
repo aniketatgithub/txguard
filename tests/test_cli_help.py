@@ -178,3 +178,22 @@ class TestArgumentValues(unittest.TestCase):
                 code, out, _ = run(["hook", phase, "--harness-arg"])
             self.assertEqual(code, 0, phase)
             self.assertEqual(out.strip(), "{}", phase)
+
+
+class TestVersionConsistency(unittest.TestCase):
+    # __version__ drifted 50 releases behind pyproject because
+    # release bumps only touched pyproject and CHANGELOG, so
+    # --version and doctor reported a stale build. Tie the three
+    # surfaces together so a bump that misses one fails CI.
+    def test_version_matches_pyproject_and_changelog(self):
+        import re
+
+        root = Path(__file__).resolve().parents[1]
+        pyproject = (root / "pyproject.toml").read_text()
+        match = re.search(r'^version = "([^"]+)"', pyproject, re.M)
+        self.assertIsNotNone(match)
+        self.assertEqual(__version__, match.group(1))
+        changelog = (root / "CHANGELOG.md").read_text()
+        match = re.search(r"^## (\S+) - ", changelog, re.M)
+        self.assertIsNotNone(match)
+        self.assertEqual(__version__, match.group(1))

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.157 - 2026-12-20
+
+`txguard --version` and the doctor
+report no longer lie about the build.
+`__version__` had drifted to 0.21.106
+while releases bumped only pyproject
+and the changelog, so every version
+surface reported a build fifty
+releases old. All three surfaces now
+agree, and a regression test ties
+`__version__`, the pyproject version,
+and the top changelog heading together
+so a future bump that misses one fails
+CI instead of shipping stale.
+
+- Corpus unchanged: 859/859 attacks
+  blocked, 0/838 benign controls
+  blocked. Bench unchanged 24/24,
+  0/60 benign.
 ## 0.21.156 - 2026-12-20
 
 The denylist takes a scoped position on
