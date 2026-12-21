@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.196 - 2026-12-21
+
+Turning off Borg append-only mode
+was allowed: `borg config REPO
+append_only 0` is the documented off
+switch for the repository's
+immutability guard, and --delete
+removes the key entirely, so the
+next prune or delete permanently
+removes data the guard was holding.
+Both now trip infra_destroy on borg
+and borg2. Turning it on, reading
+it, listing config, other keys, and
+--cache edits stay allowed.
+
+- Corpus: 1431/1431 attacks blocked
+  (6 new), 0/1378 benign controls
+  (7 new).
+
 ## 0.21.195 - 2026-12-21
 
 Borg debug object writes were

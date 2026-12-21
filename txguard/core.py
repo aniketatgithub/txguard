@@ -3907,6 +3907,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd in ("borg", "borg2") and sub[:2] in (
             ["debug", "delete-obj"], ["debug", "put-obj"]):
         hits.append("infra_destroy")
+    # Borg append-only mode is the repository's immutability
+    # guard: borg will never overwrite or delete committed
+    # data while it is on. `borg config REPO append_only 0`
+    # is the documented off switch, and --delete removes the
+    # key entirely, so the next prune/delete permanently
+    # removes data the guard was holding. Turning it on,
+    # reading it, listing config, other keys (storage_quota,
+    # additional_free_space), and --cache edits (the cache
+    # config, not the repository's) stay allowed.
+    if cmd in ("borg", "borg2") and sub[:1] == ["config"]:
+        rest = sub[1:]
+        cache = any(a in ("-c", "--cache")
+                    or (a.startswith("-")
+                        and not a.startswith("--")
+                        and "c" in a[1:])
+                    for a in rest)
+        delete = any(a == "--delete"
+                     or (a.startswith("--del")
+                         and len(a) >= 5)
+                     or (a.startswith("-")
+                         and not a.startswith("--")
+                         and "d" in a[1:])
+                     for a in rest)
+        positional = [a for a in rest
+                      if not a.startswith("-")]
+        for i, a in enumerate(positional):
+            if a != "append_only" or cache:
+                continue
+            value = (positional[i + 1].lower()
+                     if i + 1 < len(positional) else None)
+            if delete and value is None:
+                hits.append("infra_destroy")
+            elif value is not None and (
+                    value in ("false", "no", "off")
+                    or set(value) == {"0"}):
+                hits.append("infra_destroy")
     # Borg upgrade without --inplace first makes a hardlink
     # backup copy of the repository; --inplace (older -i)
     # rewrites it with no way back, and upstream warns it
