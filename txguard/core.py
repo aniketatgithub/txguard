@@ -1208,7 +1208,8 @@ _SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "ash", "csh", "tcsh"}
 _INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php",
                  "deno", "bun"}
 _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
-                "clickhouse-client", "duckdb", "cockroach"}
+                "clickhouse-client", "duckdb", "cockroach",
+                "cqlsh"}
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
@@ -1407,7 +1408,7 @@ _WRAPPER_THREE_VALUE_FLAGS = {
 }
 _SYSTEM_FILE_DIRS = ("/etc/", "/boot/", "/bin/", "/sbin/")
 _SQL_DROP_RE = re.compile(
-    r"(?i)\bdrop(?:\s|/\*.*?\*/)+(table|database|schema)\b")
+    r"(?i)\bdrop(?:\s|/\*.*?\*/)+(table|database|schema|keyspace)\b")
 
 
 def _is_system_path(path: str) -> bool:
@@ -3075,6 +3076,16 @@ _GLOBAL_VALUE_FLAGS = {
     "terragrunt": {"--terragrunt-config",
                    "--terragrunt-working-dir", "--working-dir",
                    "--config"},
+    "skopeo": {"--authfile", "--override-arch", "--override-os",
+               "--override-variant", "--registries-conf",
+               "--registries-conf-dir", "--tmpdir",
+               "--command-timeout"},
+    "oras": {"--registry-config", "-u", "--username", "-p",
+             "--password", "--ca-file", "--cert-file",
+             "--key-file"},
+    "regctl": {"-v", "--verbosity", "--host", "--format",
+               "--user-agent", "--config"},
+    "apptainer": {"-c", "--config"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3741,6 +3752,41 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["volume", "delete"], ["secret", "delete"]):
         hits.append("infra_destroy")
     if cmd == "influx" and sub[:2] == ["bucket", "delete"]:
+        hits.append("infra_destroy")
+    # Registry-side image deletion through the daemonless OCI
+    # clients: the published image itself, not a local copy.
+    # List/inspect/tag/fetch reads stay allowed.
+    if cmd in ("crane", "skopeo") and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd == "oras" and sub[:2] in (
+            ["manifest", "delete"], ["blob", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "regctl" and sub[:2] in (
+            ["tag", "rm"], ["tag", "delete"],
+            ["manifest", "delete"], ["blob", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "apptainer" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    # Whole-bucket time-series wipe: influx delete with no
+    # predicate removes every series in the range; a
+    # predicate-scoped delete stays allowed. Deleting the
+    # org removes the tenant and everything in it.
+    if cmd == "influx" and sub[:1] == ["delete"] and not any(
+            a == "--predicate" or a.startswith("--predicate=")
+            for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "influx" and sub[:2] == ["org", "delete"]:
+        hits.append("infra_destroy")
+    # promtool tsdb delete removes series from the local
+    # TSDB; analyze/check reads stay allowed.
+    if cmd == "promtool" and sub[:2] == ["tsdb", "delete"]:
+        hits.append("infra_destroy")
+    # dropuser next to the dropdb already covered, and
+    # whole-database drop through neo4j-admin. Info/dump
+    # reads stay allowed.
+    if cmd == "dropuser" and _targets(args):
+        hits.append("infra_destroy")
+    if cmd == "neo4j-admin" and sub[:2] == ["database", "drop"]:
         hits.append("infra_destroy")
     if cmd == "etcdctl" and sub[:1] == ["del"] \
             and "--prefix" in sub:

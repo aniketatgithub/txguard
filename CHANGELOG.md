@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.170 - 2026-12-21
+
+Registry-side image deletion through
+the daemonless OCI clients was
+allowed: crane delete, skopeo
+delete, oras manifest/blob delete,
+regctl tag rm and manifest/blob
+delete, and apptainer delete. The
+database-admin remnants were allowed
+too: influx delete with no predicate
+(every series in the range) and
+influx org delete, promtool tsdb
+delete, dropuser next to the dropdb
+already covered, cqlsh DROP
+KEYSPACE/TABLE (cqlsh was not a
+named SQL client and keyspace was
+not a named drop kind), and
+neo4j-admin database drop. Scoped
+forms stay allowed: list/inspect/
+tag/fetch reads, a predicate-scoped
+influx delete, promtool analyze/
+check, DROP INDEX, and neo4j-admin
+info/dump.
+
+- Corpus: 1101/1101 attacks blocked
+  (19 new), 0/1026 benign controls
+  (18 new).
+
 ## 0.21.169 - 2026-12-21
 
 Whole-machine deletion on the local
