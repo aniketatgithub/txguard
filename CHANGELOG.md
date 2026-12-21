@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.158 - 2026-12-20
+
+CITATION.cff joins the version
+surfaces that cannot drift. It still
+read 0.13.0 from December 18 while
+the package shipped 0.21.157, so
+anyone citing txguard, and every
+registry that reads the file, got a
+version forty-five patch releases
+stale. It now matches the package,
+and the version-consistency test
+checks it alongside pyproject and
+this changelog. server.json stays
+excluded on purpose: the MCP
+registry version must match a
+published PyPI package.
+
+- Corpus unchanged: 859/859 attacks
+  blocked, 0/838 benign controls
+  blocked. Bench unchanged 24/24,
+  0/60 benign.
 ## 0.21.157 - 2026-12-20
 
 `txguard --version` and the doctor

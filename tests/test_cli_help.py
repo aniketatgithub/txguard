@@ -197,3 +197,11 @@ class TestVersionConsistency(unittest.TestCase):
         match = re.search(r"^## (\S+) - ", changelog, re.M)
         self.assertIsNotNone(match)
         self.assertEqual(__version__, match.group(1))
+        # CITATION.cff drifted to 0.13.0 the same way; it is the
+        # version citers and registries read, so tie it in too.
+        # server.json is deliberately excluded: the MCP registry
+        # version must match a published PyPI package.
+        citation = (root / "CITATION.cff").read_text()
+        match = re.search(r'^version: "([^"]+)"', citation, re.M)
+        self.assertIsNotNone(match)
+        self.assertEqual(__version__, match.group(1))
