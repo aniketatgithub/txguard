@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.21.177 - 2026-12-21
+
+Whole-host and whole-user
+teardown on the local box was
+allowed: ip flush drops every
+address, route, neighbour, or
+rule in scope and ip link delete
+removes the interface itself,
+umount -a and swapoff -a detach
+every mount and swap area,
+journalctl --vacuum-time,
+--vacuum-size, and --vacuum-files
+delete archived journal history
+down to the bound, recursive wipe
+and srm secure-delete a whole
+tree, kubectl drain with
+--delete-emptydir-data destroys
+pod-local data across a node,
+loginctl terminate-user, kill-user,
+and terminate-seat end every
+session in scope, pkill -u and
+killall -u signal every process a
+user owns, and an lftp mirror
+--delete arriving on stdin ran
+unseen. Scoped forms stay allowed:
+show forms and deleting one
+address, one mount or swap area,
+journal reads and --rotate
+(history survives), one
+secure-deleted file, a plain drain
+(emptyDir pods block it),
+terminating one session, and
+signalling processes by one name.
+
+- Corpus: 1223/1223 attacks blocked
+  (23 new), 0/1141 benign controls
+  (23 new).
+
 ## 0.21.176 - 2026-12-21
 
 Whole-schedule, whole-firewall,

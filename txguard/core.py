@@ -2876,6 +2876,7 @@ _GLOBAL_VALUE_FLAGS = {
     "oc": {"-n", "--namespace", "--context", "--cluster",
            "--user", "-s", "--server", "--kubeconfig",
            "--token", "--as", "--as-group", "--config"},
+    "ip": {"-n", "-b", "-l", "-f"},
     "helm": {"-n", "--namespace", "--kube-context", "--kubeconfig",
              "--kube-apiserver", "--kube-token", "--kube-as-user",
              "--kube-as-group", "--kube-ca-file",
@@ -3916,6 +3917,52 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "lftp" and re.search(
             r"\bmirror\b[^;]*--(?:delete|Remove-source-files)\b",
             " ".join(args)):
+        hits.append("infra_destroy")
+    # Whole-host and whole-user teardown on the local box:
+    # ip flush drops every address/route/neighbour/rule in
+    # scope and link delete removes the interface itself,
+    # umount/swapoff -a detach every mount and swap area,
+    # journalctl --vacuum-* deletes archived journal history
+    # down to the bound, recursive wipe/srm secure-deletes a
+    # whole tree, kubectl drain with --delete-emptydir-data
+    # destroys pod-local data cluster-node-wide, loginctl
+    # terminate/kill-user and terminate-seat end every
+    # session in scope, and pkill/killall -u signals every
+    # process a user owns. Scoped forms stay allowed: show
+    # forms and deleting one address, one mount or swap
+    # area, journal reads and --rotate (history survives),
+    # one secure-deleted file, a plain drain (emptyDir pods
+    # block it), terminating one session, and signalling
+    # processes by one name.
+    if cmd == "ip" and len(sub) >= 2 and (
+            (sub[1] == "flush" and sub[0] in (
+                "a", "addr", "address", "r", "route", "n",
+                "neigh", "neighbour", "neighbor", "rule",
+                "mroute"))
+            or sub[:2] in (["link", "delete"], ["link", "del"])):
+        hits.append("infra_destroy")
+    if cmd in ("umount", "swapoff") and (
+            "a" in short or "all" in longs):
+        hits.append("infra_destroy")
+    if cmd == "journalctl" and any(
+            a.startswith("vacuum-") for a in longs):
+        hits.append("infra_destroy")
+    if cmd in ("wipe", "srm") and (
+            short & {"r", "R"} or "recursive" in longs):
+        hits.append("infra_destroy")
+    if cmd in ("kubectl", "oc") and sub[:1] == ["drain"] \
+            and not dry_run and any(
+                a.startswith("--delete-emptydir-data")
+                and not a.endswith("=false") for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "loginctl" and sub[:1] in (
+            ["terminate-user"], ["kill-user"],
+            ["terminate-seat"]):
+        hits.append("infra_destroy")
+    if cmd in ("pkill", "killall") and (
+            "u" in short or any(
+                a.startswith(("--uid", "--euid", "--user"))
+                for a in args)):
         hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
@@ -5777,6 +5824,12 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         if any(c in _SQL_CLIENTS for c in stage_cmds) and \
                 _SQL_DROP_RE.search(" ".join(pipeline)):
             add("sql_drop")
+        # lftp commands arriving on stdin run as written:
+        # echo 'mirror --delete src dst' | lftp host
+        if "lftp" in stage_cmds and re.search(
+                r"\bmirror\b[^;]*--(?:delete|Remove-source-files)\b",
+                " ".join(pipeline)):
+            add("infra_destroy")
         # A literal piped into crontab/at runs later, as written.
         for body in _scheduled_bodies(pipeline):
             for rule in shell_denylist_hits(body, _depth + 1):
