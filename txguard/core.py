@@ -3123,6 +3123,11 @@ _GLOBAL_VALUE_FLAGS = {
                "--selector", "-l", "--log-level"},
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
+    "pgbackrest": {"--stanza", "--config", "--config-include-path",
+                   "--repo", "--log-level-console",
+                   "--log-level-file", "--log-level-stderr"},
+    "barman": {"-c", "--config", "--format"},
+    "wal-g": {"--config"},
     "snapper": {"-c", "--config", "--root-prefix"},
     "nmcli": {"-f", "--fields", "-e", "--escape", "-m", "--mode",
               "-c", "--colors", "-w", "--wait"},
@@ -4043,6 +4048,54 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                for flag in ("--keep-latest", "--keep-hourly",
                             "--keep-daily", "--keep-weekly",
                             "--keep-monthly", "--keep-annual")):
+            hits.append("infra_destroy")
+    # Postgres backup managers, same shape as borg delete
+    # above: pgbackrest stanza-delete permanently removes
+    # every backup and WAL archive for the stanza, and
+    # barman delete removes the named backup. The cloud
+    # variant deletes by backup id, or by a retention policy
+    # zeroed to REDUNDANCY 0 / a zero recovery window, which
+    # claims every backup; a real redundancy count and
+    # --dry-run stay allowed, as do info/backup/list reads.
+    if cmd == "pgbackrest" and sub[:1] == ["stanza-delete"]:
+        hits.append("infra_destroy")
+    if cmd == "barman" and sub[:1] == ["delete"] \
+            and len(sub) > 2:
+        hits.append("infra_destroy")
+    if cmd == "barman-cloud-backup-delete" \
+            and "--dry-run" not in args:
+        policy = ""
+        for i, a in enumerate(args):
+            if a in ("-r", "--retention-policy") \
+                    and i + 1 < len(args):
+                policy = args[i + 1]
+            elif a.startswith("--retention-policy="):
+                policy = a.split("=", 1)[1]
+        zero_policy = bool(re.fullmatch(
+            r"(?i)\s*(redundancy\s+0|recovery\s+window\s+of\s+0"
+            r"\s+(days|weeks|months))\s*", policy))
+        if zero_policy or any(
+                a in ("-b", "--backup-id")
+                or a.startswith("--backup-id=")
+                or (a.startswith("-b") and len(a) > 2)
+                for a in args):
+            hits.append("infra_destroy")
+    # wal-g delete only previews until --confirm. With it,
+    # everything (FORCE also takes permanent backups), a
+    # retain count of zero, and target (one named backup,
+    # like barman delete) remove backup history; retain with
+    # a real count and before <name> are the routine
+    # retention shapes, like borg prune --keep-daily 7.
+    if cmd == "wal-g" and sub[:1] == ["delete"] \
+            and "--confirm" in sub:
+        mode = sub[1:2]
+        retain_zero = False
+        if mode == ["retain"]:
+            nums = [a for a in sub[2:]
+                    if a not in ("FULL", "FIND_FULL")
+                    and not a.startswith("-")]
+            retain_zero = bool(nums) and nums[0] == "0"
+        if mode in (["everything"], ["target"]) or retain_zero:
             hits.append("infra_destroy")
     # Backup-history deletion through the older tools, same
     # shape as restic forget --prune and borg prune above.
@@ -6335,6 +6388,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             for a in sub):
         hits.append("infra_destroy")
     if cmd == "dropdb" and _targets(args):
+        hits.append("infra_destroy")
+    # pg_dropcluster removes the whole Debian Postgres
+    # cluster, data directory included, like dropdb for
+    # every database in it at once. pg_lsclusters and
+    # pg_ctlcluster start/stop stay allowed.
+    if cmd == "pg_dropcluster" and _targets(args):
         hits.append("infra_destroy")
     if cmd == "redis-cli" and any(
             a.lower() in ("flushall", "flushdb") for a in args):

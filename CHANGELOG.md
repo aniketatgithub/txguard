@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.197 - 2026-12-21
+
+Postgres backup and cluster deletion
+was allowed: pgbackrest stanza-delete
+permanently removes every backup and
+WAL archive for a stanza, barman
+delete and barman-cloud-backup-delete
+by backup id (or a zeroed retention
+policy) remove backups and their WAL,
+wal-g delete with --confirm removes
+everything, a zero retain count, or
+one target backup, and pg_dropcluster
+removes a whole cluster with its data
+directory. All now trip infra_destroy.
+Previews and routine retention stay
+allowed: wal-g delete without
+--confirm, retain with a real count,
+before <name>, barman-cloud --dry-run
+and REDUNDANCY 3, pgbackrest
+info/backup/expire, barman
+list-backup/backup, pg_lsclusters.
+
+- Corpus: 1443/1443 attacks blocked
+  (12 new), 0/1391 benign controls
+  (13 new).
+
 ## 0.21.196 - 2026-12-21
 
 Turning off Borg append-only mode
