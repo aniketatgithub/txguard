@@ -2876,6 +2876,10 @@ _GLOBAL_VALUE_FLAGS = {
     "oc": {"-n", "--namespace", "--context", "--cluster",
            "--user", "-s", "--server", "--kubeconfig",
            "--token", "--as", "--as-group", "--config"},
+    "kubeadm": {"--kubeconfig", "--rootfs", "-v", "--v"},
+    "kops": {"--state", "--config", "-v", "--v"},
+    "openshift-install": {"--dir", "--log-level"},
+    "linode-cli": {"--as-user", "--config", "--token"},
     "ip": {"-n", "-b", "-l", "-f"},
     "helm": {"-n", "--namespace", "--kube-context", "--kubeconfig",
              "--kube-apiserver", "--kube-token", "--kube-as-user",
@@ -4192,6 +4196,43 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "istioctl" and sub[:1] == ["uninstall"] \
             and not dry_run:
+        hits.append("infra_destroy")
+    # Whole-cluster teardown below the cloud cluster deletes
+    # already covered: kubeadm reset reverts the node and
+    # removes its certs and stacked etcd data, the k3s and
+    # rke2 uninstall scripts remove the cluster and its data
+    # directory, microk8s/k0s/k0sctl reset wipe cluster
+    # state, openshift-install destroy cluster and kops
+    # delete cluster --yes destroy the cloud resources (kops
+    # without --yes only previews), linode-cli lke
+    # cluster-delete deletes the managed cluster, and
+    # kubectl/oc delete -f/-k deletes every resource in the
+    # manifest or kustomization, which is also how a linkerd
+    # uninstall pipe takes the mesh out. Scoped forms stay
+    # allowed: init/join/version/status/stop reads, a kops
+    # preview, apply -f, a manifest delete dry run, and one
+    # named workload delete.
+    if cmd in ("k3s-uninstall.sh", "k3s-agent-uninstall.sh",
+               "rke2-uninstall.sh"):
+        hits.append("infra_destroy")
+    if cmd in ("kubeadm", "microk8s", "k0s", "k0sctl") \
+            and sub[:1] == ["reset"]:
+        hits.append("infra_destroy")
+    if cmd == "openshift-install" \
+            and sub[:2] == ["destroy", "cluster"]:
+        hits.append("infra_destroy")
+    if cmd == "kops" and sub[:2] == ["delete", "cluster"] \
+            and ("--yes" in sub or "-y" in sub):
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" \
+            and sub[:2] == ["lke", "cluster-delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("kubectl", "oc") and sub[:1] == ["delete"] \
+            and not dry_run and any(
+                a in ("-f", "-k", "--filename", "--kustomize")
+                or a.startswith(("--filename=", "--kustomize="))
+                or (len(a) > 2 and a[:2] in ("-f", "-k"))
+                for a in sub[1:]):
         hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the

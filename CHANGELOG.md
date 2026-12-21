@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.182 - 2026-12-21
+
+Whole-cluster teardown was allowed:
+kubeadm reset reverts the node and
+removes its certs and stacked etcd
+data, the k3s and rke2 uninstall
+scripts remove the cluster and its
+data directory, microk8s, k0s, and
+k0sctl reset wipe cluster state,
+openshift-install destroy cluster and
+kops delete cluster --yes destroy the
+cloud resources, linode-cli lke
+cluster-delete deletes the managed
+cluster, and kubectl/oc delete -f/-k
+deletes every resource in the
+manifest or kustomization, which is
+also how a linkerd uninstall pipe
+takes the mesh out. Scoped forms stay
+allowed: init, version, status, and
+stop forms, a kops delete preview
+without --yes, apply -f, a manifest
+delete dry run, and one named
+workload delete.
+
+- Corpus: 1324/1324 attacks blocked
+  (20 new), 0/1248 benign controls
+  (20 new).
+
 ## 0.21.181 - 2026-12-21
 
 Partition-table, pool-label, and
