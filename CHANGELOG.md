@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.148 - 2026-12-20
+
+The denylist covers billing guardrail
+remnants: the budget notification (deleting it
+also deletes its subscribers) and budget action
+that warn on or act against overspend, the
+procurement portal preference e-invoices are
+delivered through, the account alternate
+contact for billing, operations, or security,
+and the resource policy sharing a Marketplace
+entity or billing view. AWS budgets
+delete-notification and delete-budget-action,
+invoicing delete-procurement-portal-preference,
+account delete-alternate-contact,
+marketplace-catalog delete-resource-policy,
+and billing delete-resource-policy all passed
+with no hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Scoped forms stay
+allowed: deleting one budget subscriber, read
+forms, and dry runs. Queued forms that do not
+exist in the CLI were dropped rather than
+padded in: freetier, Cost Explorer scheduled
+report and notification subscription, billing
+preference, Partner Central selling system
+settings, and Cost Optimization Hub enrollment
+deletion.
+
+- Corpus: 805/805 attacks blocked (7 new),
+  0/767 benign controls blocked (6 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.147 - 2026-12-20
 
 The denylist covers tax, billing-view, and

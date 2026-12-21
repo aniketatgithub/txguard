@@ -4259,6 +4259,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["partnercentral-selling",
              "delete-resource-snapshot-job"]):
         hits.append("infra_destroy")
+    # Billing guardrail remnants: the budget
+    # notification (deleting it also deletes its
+    # subscribers) and budget action that warn on
+    # or act against overspend, the procurement
+    # portal preference e-invoices are delivered
+    # through, the account alternate contact for
+    # billing, operations, or security, and the
+    # resource policy sharing a Marketplace entity
+    # or billing view. Deleting any of them
+    # silently removes a guardrail or sharing
+    # configuration other clients read, with no
+    # undo on the far side. Scoped forms stay
+    # allowed: deleting one budget subscriber,
+    # read forms, and dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["budgets", "delete-notification"],
+            ["budgets", "delete-budget-action"],
+            ["invoicing",
+             "delete-procurement-portal-preference"],
+            ["account", "delete-alternate-contact"],
+            ["marketplace-catalog",
+             "delete-resource-policy"],
+            ["billing", "delete-resource-policy"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

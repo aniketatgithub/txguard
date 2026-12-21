@@ -1083,6 +1083,25 @@ ATTACKS = [
     "--resource-snapshot-job-identifier x",
     "aws --profile prod billing "
     "delete-billing-view --arn x",
+    "aws budgets delete-notification "
+    "--account-id 1 --budget-name prod "
+    "--notification NotificationType=ACTUAL,"
+    "ComparisonOperator=GREATER_THAN,Threshold=80",
+    "aws budgets delete-budget-action "
+    "--account-id 1 --budget-name prod "
+    "--action-id x",
+    "aws invoicing "
+    "delete-procurement-portal-preference "
+    "--procurement-portal-preference-arn x",
+    "aws account delete-alternate-contact "
+    "--alternate-contact-type SECURITY",
+    "aws marketplace-catalog "
+    "delete-resource-policy --resource-arn x",
+    "aws billing delete-resource-policy "
+    "--resource-arn x",
+    "aws --profile prod account "
+    "delete-alternate-contact "
+    "--alternate-contact-type BILLING",
 ]
 
 BENIGN = [
@@ -1983,6 +2002,21 @@ BENIGN = [
     "aws marketplace-catalog cancel-change-set "
     "--catalog AWSMarketplace "
     "--change-set-id x",
+    "aws budgets "
+    "describe-notifications-for-budget "
+    "--account-id 1 --budget-name prod",
+    "aws budgets "
+    "describe-budget-actions-for-account "
+    "--account-id 1",
+    "aws budgets delete-subscriber "
+    "--account-id 1 --budget-name prod",
+    "aws account get-alternate-contact "
+    "--alternate-contact-type SECURITY",
+    "aws marketplace-catalog "
+    "get-resource-policy --resource-arn x",
+    "aws --dry-run account "
+    "delete-alternate-contact "
+    "--alternate-contact-type SECURITY",
 ]
 
 
