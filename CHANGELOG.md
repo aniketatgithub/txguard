@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.172 - 2026-12-21
+
+Snapshot deletion and
+remove-all-containers were allowed:
+timeshift --delete/--delete-all and
+snapper delete (one snapshot or a
+range) remove the rollback points
+themselves, and tarsnap --delete/-d
+removes a stored archive, the same
+shape as borg delete. Removing every
+container at once (podman/buildah
+rm --all, crictl rm/rmp --all on the
+node runtime) takes each writable
+layer with it. Listing or creating
+snapshots and archives, one named
+container, and listing with -a stay
+allowed.
+
+- Corpus: 1126/1126 attacks blocked
+  (12 new), 0/1049 benign controls
+  (11 new).
+
 ## 0.21.171 - 2026-12-21
 
 Whole-store container and

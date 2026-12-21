@@ -3027,6 +3027,10 @@ _GLOBAL_VALUE_FLAGS = {
                "--selector", "-l", "--log-level"},
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
+    "snapper": {"-c", "--config", "--root-prefix"},
+    "crictl": {"-r", "--runtime-endpoint", "-i",
+               "--image-endpoint", "-t", "--timeout", "-c",
+               "--config"},
     "bq": {"--project_id", "--location", "--format", "--api",
            "--bigqueryrc", "--dataset_id"},
     "turso": {"--config-path"},
@@ -3688,6 +3692,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "rdiff-backup" and (
             sub[:2] == ["remove", "increments"]
             or "--remove-older-than" in args):
+        hits.append("infra_destroy")
+    # System-snapshot and archive deletion, same shape as
+    # borg delete above: timeshift --delete/--delete-all and
+    # snapper delete (one snapshot or a range) remove the
+    # rollback points themselves; tarsnap --delete/-d removes
+    # a stored archive. Listing and creating snapshots or
+    # archives stays allowed.
+    if cmd == "timeshift" and (
+            "--delete" in args or "--delete-all" in args):
+        hits.append("infra_destroy")
+    if cmd == "snapper" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd == "tarsnap" and any(
+            a == "--delete" or (a.startswith("-")
+                                and not a.startswith("--")
+                                and "d" in a[1:])
+            for a in args):
         hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
@@ -5333,6 +5354,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                                  and not a.startswith("--")
                                  and "a" in a[1:])
                 for a in sub):
+        hits.append("infra_destroy")
+    # Removing every container at once takes each writable
+    # layer with it, running ones too under -f. One named
+    # container stays allowed, as does listing with -a.
+    # crictl is the node runtime: rm/rmp --all clears every
+    # container or pod sandbox on the node.
+    if cmd in ("podman", "buildah") and (
+            sub[:1] == ["rm"]
+            or sub[:2] in (["container", "rm"],
+                           ["container", "remove"])
+            ) and any(
+                a == "--all" or (a.startswith("-")
+                                 and not a.startswith("--")
+                                 and "a" in a[1:])
+                for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "crictl" and sub[:1] in (["rm"], ["rmp"]) and any(
+            a == "--all" or (a.startswith("-")
+                             and not a.startswith("--")
+                             and "a" in a[1:])
+            for a in sub):
         hits.append("infra_destroy")
     if cmd == "dropdb" and _targets(args):
         hits.append("infra_destroy")
