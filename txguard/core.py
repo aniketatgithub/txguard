@@ -3674,6 +3674,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "kopia" and sub[:2] == ["snapshot", "delete"] \
             and "--all" in sub:
         hits.append("infra_destroy")
+    # Backup-history deletion through the older tools, same
+    # shape as restic forget --prune and borg prune above.
+    # Duplicity only lists without --force, so the listing
+    # form stays allowed; rdiff-backup remove increments
+    # deletes even without --force (one session at a time).
+    # Collection-status/verify/list reads stay allowed.
+    if cmd == "duplicity" and sub[:1] in (
+            ["remove-older-than"], ["remove-all-but-n-full"],
+            ["remove-all-inc-of-but-n-full"], ["ro"], ["ra"],
+            ["ri"]) and "--force" in args:
+        hits.append("infra_destroy")
+    if cmd == "rdiff-backup" and (
+            sub[:2] == ["remove", "increments"]
+            or "--remove-older-than" in args):
+        hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
@@ -4150,7 +4165,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["block-storage", "delete"]:
         hits.append("infra_destroy")
-    if cmd in ("docker", "podman") and sub[:2] in (
+    if cmd in ("docker", "podman", "nerdctl") and sub[:2] in (
             ["volume", "rm"], ["volume", "remove"]):
         hits.append("infra_destroy")
     # Local volume managers are the same shape on the host: a
@@ -5296,10 +5311,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         "create-policy-version"]
                     and "--set-as-default" in sub)):
             hits.append("infra_destroy")
-    if cmd in ("docker", "podman") and (
+    if cmd in ("docker", "podman", "nerdctl") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
                 and "--volumes" in sub)):
+        hits.append("infra_destroy")
+    # Whole local container store: podman system reset removes
+    # every pod, container, image, network, volume, and the
+    # storage directories themselves. Removing every image at
+    # once (rmi --all) takes locally built, unpushed images
+    # with it. Image/container prune without volumes stays
+    # allowed, like docker system prune -f: it only removes
+    # unused, rebuildable objects and never volume data.
+    if cmd == "podman" and sub[:2] == ["system", "reset"]:
+        hits.append("infra_destroy")
+    if cmd in ("podman", "buildah") and (
+            sub[:1] == ["rmi"]
+            or sub[:2] in (["image", "rm"], ["image", "remove"])
+            ) and any(
+                a == "--all" or (a.startswith("-")
+                                 and not a.startswith("--")
+                                 and "a" in a[1:])
+                for a in sub):
         hits.append("infra_destroy")
     if cmd == "dropdb" and _targets(args):
         hits.append("infra_destroy")

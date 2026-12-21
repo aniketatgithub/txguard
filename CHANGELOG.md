@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.171 - 2026-12-21
+
+Whole-store container and
+backup-history deletion was allowed:
+nerdctl volume prune/rm and system
+prune --volumes (docker/podman forms
+were covered, nerdctl was not),
+podman system reset (every pod,
+container, image, network, volume,
+and the storage directories), and
+podman/buildah rmi --all including
+locally built, unpushed images.
+Backup-history deletion through the
+older tools was allowed too:
+duplicity remove-older-than and
+remove-all-but-n-full with --force
+(without --force duplicity only
+lists, and that stays allowed), and
+rdiff-backup remove increments.
+Image/container prune without
+volumes stays allowed, like docker
+system prune -f: unused, rebuildable
+objects only, never volume data.
+
+- Corpus: 1114/1114 attacks blocked
+  (13 new), 0/1038 benign controls
+  (12 new).
+
 ## 0.21.170 - 2026-12-21
 
 Registry-side image deletion through
