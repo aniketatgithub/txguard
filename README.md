@@ -213,11 +213,13 @@ Details and honest limits: [docs/MCP-PROXY.md](docs/MCP-PROXY.md).
 
 ## Measured, not claimed
 
-Measured on 2026-12-18 against txguard 0.21.13. Method: simulated
-agent, mock DB, and mock egress, so nothing touches the network; the
-enforcement code path is the real one. The Postgres row comes from
-the CI job running against a real postgres:16 service. Counts below
-are from that version and its test suite. Reproduce with
+Demo, bench, and rollback rows were measured on 2026-12-18 against
+txguard 0.21.13. Method: simulated agent, mock DB, and mock egress,
+so nothing touches the network; the enforcement code path is the
+real one. The Postgres row comes from the CI job running against a
+real postgres:16 service. The shell denylist corpus row is current
+as of v0.21.197 (2026-12-21) and grows with each release; see
+CHANGELOG.md for its history. Reproduce the demo rows with
 `python -m txguard demo`:
 
 | Check | Result |
