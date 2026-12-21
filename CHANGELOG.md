@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.145 - 2026-12-20
+
+The denylist covers billing and cost-management
+remnants: the billing group charges are grouped
+by, the budget alerting on spend, the cost anomaly
+monitor and subscription watching for spikes, the
+cost and usage report definition finance reads,
+the invoice unit invoices are issued to, the
+billing data export feeding reporting, and the
+purchase order procurement tracks against.
+Deleting the container drops the configured
+billing guardrail other clients depend on, with
+no undo on the far side. AWS billingconductor
+delete-billing-group, budgets delete-budget, ce
+delete-anomaly-monitor and
+delete-anomaly-subscription, cur
+delete-report-definition, invoicing
+delete-invoice-unit, bcm-data-exports
+delete-export, and purchase-orders
+delete-purchase-order all passed with no hit.
+They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped
+forms stay allowed: read forms and dry runs.
+
+- Corpus: 784/784 attacks blocked (9 new), 0/747
+  benign controls blocked (9 new). Bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.144 - 2026-12-20
 
 The denylist covers Signer, Route 53 Resolver, IoT

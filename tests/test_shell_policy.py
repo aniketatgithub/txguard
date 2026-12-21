@@ -1031,6 +1031,24 @@ ATTACKS = [
     "--partnership-id x",
     "aws --profile prod signer "
     "delete-signing-profile --profile-name prod",
+    "aws billingconductor delete-billing-group "
+    "--arn x",
+    "aws budgets delete-budget --account-id 1 "
+    "--budget-name prod",
+    "aws ce delete-anomaly-monitor "
+    "--monitor-arn x",
+    "aws ce delete-anomaly-subscription "
+    "--subscription-arn x",
+    "aws cur delete-report-definition "
+    "--report-name prod",
+    "aws invoicing delete-invoice-unit "
+    "--invoice-unit-arn x",
+    "aws bcm-data-exports delete-export "
+    "--export-arn x",
+    "aws purchase-orders delete-purchase-order "
+    "--purchase-order-id x",
+    "aws --profile prod budgets delete-budget "
+    "--account-id 1 --budget-name prod",
 ]
 
 BENIGN = [
@@ -1894,6 +1912,16 @@ BENIGN = [
     "aws b2bi list-partnerships",
     "aws --dry-run signer delete-signing-profile "
     "--profile-name prod",
+    "aws billingconductor list-billing-groups",
+    "aws budgets describe-budgets --account-id 1",
+    "aws ce get-anomaly-monitors",
+    "aws ce get-anomaly-subscriptions",
+    "aws cur describe-report-definitions",
+    "aws invoicing list-invoice-units",
+    "aws bcm-data-exports list-exports",
+    "aws purchase-orders list-purchase-orders",
+    "aws --dry-run budgets delete-budget "
+    "--account-id 1 --budget-name prod",
 ]
 
 

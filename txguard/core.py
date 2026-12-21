@@ -4186,6 +4186,31 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "delete-id-mapping-workflow"],
             ["b2bi", "delete-partnership"]):
         hits.append("infra_destroy")
+    # Billing and cost-management remnants: the
+    # billing group charges are grouped by, the
+    # budget alerting on spend, the cost anomaly
+    # monitor and subscription watching for spikes,
+    # the cost and usage report definition finance
+    # reads, the invoice unit invoices are issued
+    # to, the billing data export feeding reporting,
+    # and the purchase order procurement tracks
+    # against. Deleting the container drops the
+    # configured billing guardrail other clients
+    # depend on, with no undo on the far side.
+    # Scoped forms stay allowed: read forms and
+    # dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["billingconductor",
+             "delete-billing-group"],
+            ["budgets", "delete-budget"],
+            ["ce", "delete-anomaly-monitor"],
+            ["ce", "delete-anomaly-subscription"],
+            ["cur", "delete-report-definition"],
+            ["invoicing", "delete-invoice-unit"],
+            ["bcm-data-exports", "delete-export"],
+            ["purchase-orders",
+             "delete-purchase-order"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
