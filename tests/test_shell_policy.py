@@ -1060,6 +1060,29 @@ ATTACKS = [
     "aws --profile prod ce "
     "delete-cost-category-definition "
     "--cost-category-arn x",
+    "aws taxsettings delete-tax-registration "
+    "--account-id 1",
+    "aws taxsettings "
+    "batch-delete-tax-registration "
+    "--account-ids 1 2",
+    "aws taxsettings "
+    "delete-supplemental-tax-registration "
+    "--account-id 1 "
+    "--supplemental-tax-registration-id x",
+    "aws billing delete-billing-view --arn x "
+    "--force",
+    "aws billingconductor "
+    "delete-custom-line-item --arn x",
+    "aws billingconductor delete-pricing-plan "
+    "--arn x",
+    "aws billingconductor delete-pricing-rule "
+    "--arn x",
+    "aws partnercentral-selling "
+    "delete-resource-snapshot-job "
+    "--catalog AWS "
+    "--resource-snapshot-job-identifier x",
+    "aws --profile prod billing "
+    "delete-billing-view --arn x",
 ]
 
 BENIGN = [
@@ -1943,6 +1966,23 @@ BENIGN = [
     "aws --dry-run ce "
     "delete-cost-category-definition "
     "--cost-category-arn x",
+    "aws taxsettings get-tax-registration",
+    "aws billing list-billing-views",
+    "aws billingconductor list-pricing-plans",
+    "aws billingconductor list-pricing-rules",
+    "aws billingconductor "
+    "list-custom-line-items "
+    "--billing-period 2026-12",
+    "aws partnercentral-selling "
+    "list-resource-snapshot-jobs --catalog AWS",
+    "aws partnercentral-selling "
+    "stop-resource-snapshot-job --catalog AWS "
+    "--resource-snapshot-job-identifier x",
+    "aws --dry-run billing "
+    "delete-billing-view --arn x",
+    "aws marketplace-catalog cancel-change-set "
+    "--catalog AWSMarketplace "
+    "--change-set-id x",
 ]
 
 

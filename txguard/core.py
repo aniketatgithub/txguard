@@ -4230,6 +4230,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["bcm-pricing-calculator",
              "delete-workload-estimate"]):
         hits.append("infra_destroy")
+    # Tax, billing-view, and pricing remnants: the
+    # tax registration invoices are issued under,
+    # the billing view cost access is scoped by
+    # (force deletion breaks derived views and
+    # budgets), the Billing Conductor pricing plan,
+    # pricing rule, and custom line item pro forma
+    # bills are computed from, and the Partner
+    # Central resource snapshot job. Deleting any
+    # of them drops configuration other clients
+    # read, with no undo on the far side. Scoped
+    # forms stay allowed: read forms, stopping a
+    # snapshot job, and dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["taxsettings",
+             "delete-tax-registration"],
+            ["taxsettings",
+             "batch-delete-tax-registration"],
+            ["taxsettings",
+             "delete-supplemental-tax-registration"],
+            ["billing", "delete-billing-view"],
+            ["billingconductor",
+             "delete-custom-line-item"],
+            ["billingconductor",
+             "delete-pricing-plan"],
+            ["billingconductor",
+             "delete-pricing-rule"],
+            ["partnercentral-selling",
+             "delete-resource-snapshot-job"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

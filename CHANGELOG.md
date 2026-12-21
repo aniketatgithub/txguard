@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.147 - 2026-12-20
+
+The denylist covers tax, billing-view, and
+pricing remnants: the tax registration invoices
+are issued under, the billing view cost access
+is scoped by (force deletion breaks derived
+views and budgets), the Billing Conductor
+pricing plan, pricing rule, and custom line
+item pro forma bills are computed from, and the
+Partner Central resource snapshot job. AWS
+taxsettings delete-tax-registration,
+batch-delete-tax-registration, and
+delete-supplemental-tax-registration, billing
+delete-billing-view, billingconductor
+delete-custom-line-item, delete-pricing-plan,
+and delete-pricing-rule, and
+partnercentral-selling
+delete-resource-snapshot-job all passed with no
+hit. They now trip `infra_destroy`, matched on
+command position after global-option stripping.
+Scoped forms stay allowed: read forms, stopping
+a snapshot job, cancelling an open Marketplace
+change set, and dry runs.
+
+- Corpus: 798/798 attacks blocked (9 new),
+  0/761 benign controls blocked (9 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.146 - 2026-12-20
 
 The denylist covers cost-category and
