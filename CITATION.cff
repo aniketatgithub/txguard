@@ -23,6 +23,6 @@ abstract: >-
   AI agent safety tool: a flight recorder for coding agents with
   verified undo and rollback. Records Claude Code hooks and MCP tool
   calls in a hash-chained audit journal outside the workspace, with a
-  deterministic tool firewall, dry-run diffs, snapshot rollback
+  deterministic policy checks, dry-run diffs, snapshot rollback
   verified by hash, and a per-task budget kill-switch. Stdlib-only
   Python, no model calls in the enforcement path, no telemetry.
