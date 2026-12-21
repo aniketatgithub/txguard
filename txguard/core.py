@@ -4015,6 +4015,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["groundstation",
              "delete-dataflow-endpoint-group"]):
         hits.append("infra_destroy")
+    # Workplace and contact remnants: the SES v2
+    # configuration set, contact list (with every contact
+    # on it), or dedicated IP pool, AppStream fleet, stack,
+    # or image builder, Chime SDK Voice SIP media
+    # application, voice profile domain (every enrolled
+    # voice print), voice connector, or connector group,
+    # Connect outbound campaign or its instance config,
+    # Amazon Q App, WorkSpaces pool, or WorkSpaces IP
+    # access control group itself. Deleting the container
+    # drops the configured service other clients depend
+    # on, with no undo on the far side. Scoped forms stay
+    # allowed: one contact in a surviving list, one event
+    # destination, one AppStream user or entitlement, one
+    # phone number, one voice profile in a surviving
+    # domain, read forms, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["sesv2", "delete-configuration-set"],
+            ["sesv2", "delete-contact-list"],
+            ["sesv2", "delete-dedicated-ip-pool"],
+            ["appstream", "delete-fleet"],
+            ["appstream", "delete-stack"],
+            ["appstream", "delete-image-builder"],
+            ["chime-sdk-voice",
+             "delete-sip-media-application"],
+            ["chime-sdk-voice",
+             "delete-voice-profile-domain"],
+            ["chime-sdk-voice", "delete-voice-connector"],
+            ["chime-sdk-voice",
+             "delete-voice-connector-group"],
+            ["connectcampaigns", "delete-campaign"],
+            ["connectcampaigns",
+             "delete-connect-instance-config"],
+            ["qapps", "delete-q-app"],
+            ["workspaces", "terminate-workspaces-pool"],
+            ["workspaces", "delete-ip-group"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

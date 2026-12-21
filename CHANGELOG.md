@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.139 - 2026-12-20
+
+The denylist covers workplace and contact remnants:
+the SES v2 configuration set, contact list, or
+dedicated IP pool, AppStream fleet, stack, or image
+builder, Chime SDK Voice SIP media application, voice
+profile domain, voice connector, or connector group,
+Connect outbound campaign or its instance config,
+Amazon Q App, WorkSpaces pool, or WorkSpaces IP access
+control group itself. Deleting the container drops the
+configured service other clients depend on, with no
+undo on the far side: a contact list takes every
+contact on it, a voice profile domain takes every
+enrolled voice print. AWS sesv2
+delete-configuration-set, delete-contact-list, and
+delete-dedicated-ip-pool, appstream delete-fleet,
+delete-stack, and delete-image-builder, chime-sdk-voice
+delete-sip-media-application,
+delete-voice-profile-domain, delete-voice-connector,
+and delete-voice-connector-group, connectcampaigns
+delete-campaign and delete-connect-instance-config,
+qapps delete-q-app, and workspaces
+terminate-workspaces-pool and delete-ip-group all
+passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option
+stripping. Scoped forms stay allowed: one contact in a
+surviving list, one event destination, one AppStream
+user, one phone number, one voice profile in a
+surviving domain, read forms, and dry runs.
+
+- Corpus: 719/719 attacks blocked (16 new), 0/682 benign
+  controls blocked (14 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.138 - 2026-12-20
 
 The denylist covers media, location, and IoT remnants:

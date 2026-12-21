@@ -911,6 +911,32 @@ ATTACKS = [
     "--dataflow-endpoint-group-id x",
     "aws --profile prod location delete-tracker "
     "--tracker-name prod",
+    "aws sesv2 delete-configuration-set "
+    "--configuration-set-name prod",
+    "aws sesv2 delete-contact-list "
+    "--contact-list-name prod",
+    "aws sesv2 delete-dedicated-ip-pool --pool-name prod",
+    "aws appstream delete-fleet --name prod",
+    "aws appstream delete-stack --name prod",
+    "aws appstream delete-image-builder --name prod",
+    "aws chime-sdk-voice delete-sip-media-application "
+    "--sip-media-application-id x",
+    "aws chime-sdk-voice delete-voice-profile-domain "
+    "--voice-profile-domain-id x",
+    "aws chime-sdk-voice delete-voice-connector "
+    "--voice-connector-id x",
+    "aws chime-sdk-voice delete-voice-connector-group "
+    "--voice-connector-group-id x",
+    "aws connectcampaigns delete-campaign --id x",
+    "aws connectcampaigns delete-connect-instance-config "
+    "--connect-instance-id x",
+    "aws qapps delete-q-app --instance-id x --app-id y",
+    "aws workspaces terminate-workspaces-pool "
+    "--pool-id wspool-123456789",
+    "aws workspaces delete-ip-group "
+    "--group-id wsipg-12345678",
+    "aws --profile prod appstream delete-fleet "
+    "--name prod",
 ]
 
 BENIGN = [
@@ -1684,6 +1710,25 @@ BENIGN = [
     "--room-identifier y",
     "aws --dry-run location delete-tracker "
     "--tracker-name prod",
+    "aws sesv2 list-configuration-sets",
+    "aws sesv2 list-contact-lists",
+    "aws appstream describe-fleets",
+    "aws appstream describe-stacks",
+    "aws chime-sdk-voice list-sip-media-applications",
+    "aws connectcampaigns describe-campaign --id x",
+    "aws qapps list-q-apps --instance-id x",
+    "aws workspaces describe-workspaces-pools",
+    "aws sesv2 delete-contact --contact-list-name prod "
+    "--email-address a@example.com",
+    "aws sesv2 delete-configuration-set-event-destination "
+    "--configuration-set-name prod --event-destination-name x",
+    "aws appstream delete-user --user-name x "
+    "--authentication-type USERPOOL",
+    "aws chime-sdk-voice delete-phone-number "
+    "--phone-number-id x",
+    "aws chime-sdk-voice delete-voice-profile "
+    "--voice-profile-id x",
+    "aws --dry-run appstream delete-fleet --name prod",
 ]
 
 
