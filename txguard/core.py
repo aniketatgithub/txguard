@@ -4211,6 +4211,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["purchase-orders",
              "delete-purchase-order"]):
         hits.append("infra_destroy")
+    # Cost-category and pricing-calculator remnants:
+    # the cost category definition expenses are
+    # categorized by, and the saved bill estimate,
+    # bill scenario, and workload estimate finance
+    # modeled spend in. Deleting the definition
+    # stops categorization from this month forward;
+    # deleting a saved estimate drops the modeled
+    # numbers other clients read, with no undo on
+    # the far side. Scoped forms stay allowed: read
+    # forms and dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["ce", "delete-cost-category-definition"],
+            ["bcm-pricing-calculator",
+             "delete-bill-estimate"],
+            ["bcm-pricing-calculator",
+             "delete-bill-scenario"],
+            ["bcm-pricing-calculator",
+             "delete-workload-estimate"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

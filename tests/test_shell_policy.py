@@ -1049,6 +1049,17 @@ ATTACKS = [
     "--purchase-order-id x",
     "aws --profile prod budgets delete-budget "
     "--account-id 1 --budget-name prod",
+    "aws ce delete-cost-category-definition "
+    "--cost-category-arn x",
+    "aws bcm-pricing-calculator "
+    "delete-bill-estimate --identifier x",
+    "aws bcm-pricing-calculator "
+    "delete-bill-scenario --identifier x",
+    "aws bcm-pricing-calculator "
+    "delete-workload-estimate --identifier x",
+    "aws --profile prod ce "
+    "delete-cost-category-definition "
+    "--cost-category-arn x",
 ]
 
 BENIGN = [
@@ -1922,6 +1933,16 @@ BENIGN = [
     "aws purchase-orders list-purchase-orders",
     "aws --dry-run budgets delete-budget "
     "--account-id 1 --budget-name prod",
+    "aws ce list-cost-category-definitions",
+    "aws bcm-pricing-calculator "
+    "list-bill-estimates",
+    "aws bcm-pricing-calculator "
+    "list-bill-scenarios",
+    "aws bcm-pricing-calculator "
+    "list-workload-estimates",
+    "aws --dry-run ce "
+    "delete-cost-category-definition "
+    "--cost-category-arn x",
 ]
 
 

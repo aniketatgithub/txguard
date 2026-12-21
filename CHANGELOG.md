@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.146 - 2026-12-20
+
+The denylist covers cost-category and
+pricing-calculator remnants: the cost category
+definition expenses are categorized by, and the
+saved bill estimate, bill scenario, and workload
+estimate finance modeled spend in. Deleting the
+definition stops categorization from this month
+forward; deleting a saved estimate drops the
+modeled numbers other clients read, with no undo
+on the far side. AWS ce
+delete-cost-category-definition and
+bcm-pricing-calculator delete-bill-estimate,
+delete-bill-scenario, and
+delete-workload-estimate all passed with no hit.
+They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped
+forms stay allowed: read forms and dry runs.
+
+- Corpus: 789/789 attacks blocked (5 new), 0/752
+  benign controls blocked (5 new). Bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.145 - 2026-12-20
 
 The denylist covers billing and cost-management
