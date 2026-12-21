@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.21.180 - 2026-12-21
+
+Certificate, DNS-zone, and
+trust-store destruction was allowed:
+acme.sh --remove and --revoke delete
+or revoke the cert like certbot
+delete, step ca certificate revoke
+revokes it at the CA, vault lease
+revoke -prefix mass-revokes every
+lease under the prefix, etcdctl
+snapshot restore overwrites the
+cluster data directory, knotc
+zone-purge, pdnsutil delete-zone,
+and rndc delzone delete the zone,
+iptables-restore and nft -f replace
+the whole ruleset from a file,
+semanage fcontext -D deletes every
+local file-context customization,
+veritysetup and integritysetup
+format overwrite the device
+metadata, tpm2_clear destroys TPM
+ownership and every sealed key,
+sbctl remove-keys and mokutil
+--reset wipe the secure boot key
+stores, and flashrom -w/-E writes or
+erases the firmware itself. Scoped
+forms stay allowed: list and status
+reads, renewing a cert, revoking one
+lease, saving or checking a
+snapshot, flushing a zone journal to
+its file, a noflush or test firewall
+load, an nft check-only load,
+reading firmware back, DNS cache
+flushes, and ip route del default,
+one scoped reversible route.
+
+- Corpus: 1286/1286 attacks blocked
+  (21 new), 0/1210 benign controls
+  (24 new).
+
 ## 0.21.179 - 2026-12-21
 
 Firewall and host-state teardown

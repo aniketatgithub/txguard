@@ -4089,6 +4089,72 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 pos.append(a)
         if pos and re.fullmatch(r"0+[mhd]?", pos[0]):
             hits.append("infra_destroy")
+    # Certificate, DNS-zone, and trust-store destruction, plus
+    # whole-ruleset firewall file loads: acme.sh --remove and
+    # --revoke delete or revoke the cert like certbot delete,
+    # step ca certificate revoke revokes it at the CA, vault
+    # lease revoke -prefix mass-revokes every lease under the
+    # prefix, etcdctl snapshot restore overwrites the cluster
+    # data directory with the snapshot, knotc zone-purge,
+    # pdnsutil delete-zone, and rndc delzone delete the zone,
+    # iptables-restore and nft -f replace the whole ruleset
+    # from a file, semanage fcontext -D deletes every local
+    # file-context customization, veritysetup and
+    # integritysetup format overwrite the device metadata,
+    # tpm2_clear destroys TPM ownership and every sealed key,
+    # sbctl remove-keys and mokutil --reset wipe the secure
+    # boot key stores, and flashrom -w/-E writes or erases
+    # the firmware itself. Scoped forms stay allowed: list
+    # and status reads, renewing a cert, revoking one lease,
+    # saving or checking a snapshot, flushing a zone journal
+    # to its file, a noflush or test firewall load, an nft
+    # check-only load, reading firmware back, and DNS cache
+    # flushes, which only drop rebuildable cache like the
+    # other cache purges. ip route del default is one scoped
+    # reversible route and stays allowed like deleting one
+    # address.
+    if cmd == "acme.sh" and {"remove", "revoke"} & set(longs):
+        hits.append("infra_destroy")
+    if cmd == "step" and sub[:3] == ["ca", "certificate",
+                                     "revoke"]:
+        hits.append("infra_destroy")
+    if cmd == "vault" and sub[:2] == ["lease", "revoke"] and any(
+            a in ("-prefix", "--prefix")
+            or (a.startswith(("-prefix=", "--prefix="))
+                and not a.endswith("=false"))
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "etcdctl" and sub[:2] == ["snapshot", "restore"]:
+        hits.append("infra_destroy")
+    if cmd == "knotc" and sub[:1] == ["zone-purge"]:
+        hits.append("infra_destroy")
+    if cmd == "pdnsutil" and sub[:1] == ["delete-zone"]:
+        hits.append("infra_destroy")
+    if cmd == "rndc" and sub[:1] == ["delzone"]:
+        hits.append("infra_destroy")
+    if cmd in ("iptables-restore", "ip6tables-restore") and not (
+            "noflush" in longs or "test" in longs
+            or short & {"n", "t"}):
+        hits.append("infra_destroy")
+    if cmd == "nft" and ("f" in short or "file" in longs) \
+            and not ("c" in short or "check" in longs):
+        hits.append("infra_destroy")
+    if cmd == "semanage" and sub[:1] == ["fcontext"] \
+            and "D" in short:
+        hits.append("infra_destroy")
+    if cmd in ("veritysetup", "integritysetup") \
+            and sub[:1] == ["format"]:
+        hits.append("infra_destroy")
+    if cmd == "tpm2_clear":
+        hits.append("infra_destroy")
+    if cmd == "sbctl" and sub[:1] == ["remove-keys"]:
+        hits.append("infra_destroy")
+    if cmd == "mokutil" and "reset" in longs:
+        hits.append("infra_destroy")
+    if cmd == "flashrom" and (
+            short & {"w", "E"}
+            or {"write", "erase"} & set(longs)):
+        hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
     # bucket, project, or collection itself, not one object in
