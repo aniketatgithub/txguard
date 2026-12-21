@@ -4431,6 +4431,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["iam",
              "delete-account-password-policy"]):
         hits.append("infra_destroy")
+    # IAM authentication and instance-profile
+    # destruction: deleting a login profile
+    # destroys the console password with no
+    # undo, deactivating or deleting an MFA
+    # device strips the second factor, and
+    # removing a role from an instance
+    # profile or deleting the profile cuts
+    # every EC2 workload using it off from
+    # its credentials at once. Creating a
+    # login profile, enabling MFA, adding a
+    # role to a profile, deleting one scoped
+    # credential (access key, service-specific
+    # credential, server or signing
+    # certificate, SSH key), read forms, and
+    # dry runs stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iam", "delete-login-profile"],
+            ["iam", "deactivate-mfa-device"],
+            ["iam", "delete-virtual-mfa-device"],
+            ["iam", "delete-instance-profile"],
+            ["iam",
+             "remove-role-from-instance-profile"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

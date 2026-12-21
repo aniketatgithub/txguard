@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.154 - 2026-12-20
+
+The denylist covers IAM authentication and
+instance-profile destruction: deleting a
+login profile destroys the console password
+with no undo, deactivating or deleting an
+MFA device strips the second factor, and
+removing a role from an instance profile or
+deleting the profile cuts every EC2 workload
+using it off from its credentials at once.
+AWS iam delete-login-profile,
+deactivate-mfa-device,
+delete-virtual-mfa-device,
+delete-instance-profile, and
+remove-role-from-instance-profile all passed
+with no hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Creating a login
+profile, enabling MFA, adding a role to a
+profile, deleting one scoped credential
+(access key, service-specific credential,
+server or signing certificate, SSH key),
+read forms, and dry runs stay allowed.
+
+- Corpus: 843/843 attacks blocked (5 new),
+  0/816 benign controls blocked (12 new).
+  Bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.153 - 2026-12-20
 
 The denylist covers IAM policy stripping:

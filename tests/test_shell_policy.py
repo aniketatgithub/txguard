@@ -1192,6 +1192,18 @@ ATTACKS = [
     "aws iam delete-user-permissions-boundary "
     "--user-name bob",
     "aws iam delete-account-password-policy",
+    "aws iam delete-login-profile "
+    "--user-name bob",
+    "aws iam deactivate-mfa-device "
+    "--user-name bob --serial-number arn:x",
+    "aws --profile prod iam "
+    "delete-virtual-mfa-device "
+    "--serial-number arn:x",
+    "aws iam delete-instance-profile "
+    "--instance-profile-name app",
+    "aws iam remove-role-from-instance-profile "
+    "--instance-profile-name app "
+    "--role-name app",
 ]
 
 BENIGN = [
@@ -2205,6 +2217,36 @@ BENIGN = [
     "--user-name bob --policy-arn arn:x",
     "aws --dry-run iam detach-role-policy "
     "--role-name app --policy-arn arn:x",
+    "aws iam update-access-key "
+    "--user-name bob --access-key-id AKIA "
+    "--status Inactive",
+    "aws iam delete-service-specific-credential "
+    "--user-name bob "
+    "--service-specific-credential-id x",
+    "aws iam reset-service-specific-credential "
+    "--user-name bob "
+    "--service-specific-credential-id x",
+    "aws iam delete-server-certificate "
+    "--server-certificate-name c",
+    "aws iam delete-signing-certificate "
+    "--user-name bob --certificate-id x",
+    "aws iam delete-ssh-public-key "
+    "--user-name bob --ssh-public-key-id x",
+    "aws iam create-login-profile "
+    "--user-name bob --password x "
+    "--password-reset-required",
+    "aws iam enable-mfa-device "
+    "--user-name bob --serial-number arn:x "
+    "--authentication-code1 1 "
+    "--authentication-code2 2",
+    "aws iam add-role-to-instance-profile "
+    "--instance-profile-name app "
+    "--role-name app",
+    "aws iam list-mfa-devices --user-name bob",
+    "aws iam get-instance-profile "
+    "--instance-profile-name app",
+    "aws --dry-run iam delete-login-profile "
+    "--user-name bob",
 ]
 
 
