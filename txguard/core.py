@@ -3061,6 +3061,15 @@ _GLOBAL_VALUE_FLAGS = {
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
               "-client-cert", "-client-key", "-tls-server-name",
               "-format", "--format"},
+    "etcdctl": {"--endpoints", "--user", "--password", "--cacert",
+                "--cert", "--key", "--dial-timeout",
+                "--command-timeout", "-w", "--write-out"},
+    "consul": {"-http-addr", "-token", "-token-file", "-ca-file",
+               "-ca-path", "-client-cert", "-client-key",
+               "-tls-server-name", "-datacenter"},
+    "nomad": {"-address", "-region", "-namespace", "-token",
+              "-ca-cert", "-ca-path", "-client-cert",
+              "-client-key", "-tls-server-name"},
     "op": {"--account", "--session", "--config"},
     "bw": {"--session"},
     "doppler": {"--api-host", "--token", "--project", "--config",
@@ -4590,6 +4599,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:2] == ["identity", "delete"]):
         hits.append("infra_destroy")
     if cmd == "vault" and sub[:2] == ["auth", "disable"]:
+        hits.append("infra_destroy")
+    # The same whole-identity line in the self-hosted identity
+    # stores: etcd user/role delete and auth disable (auth off
+    # cluster-wide), Consul and Nomad ACL policy, role,
+    # auth-method, and binding-rule delete, and vault policy
+    # delete remove the principal, policy, or login path itself
+    # with no undo on the far side, like the IAM deletes above.
+    # Scoped forms stay allowed: deleting or revoking one token
+    # is credential rotation, removing one etcd member leaves
+    # the cluster standing, and list/read/write forms are
+    # ordinary administration.
+    if cmd == "etcdctl" and (sub[:2] in (
+            ["user", "delete"], ["role", "delete"],
+            ["auth", "disable"])):
+        hits.append("infra_destroy")
+    if cmd in ("consul", "nomad") and sub[:3] in (
+            ["acl", "policy", "delete"],
+            ["acl", "role", "delete"],
+            ["acl", "auth-method", "delete"],
+            ["acl", "binding-rule", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "vault" and sub[:2] == ["policy", "delete"]:
         hits.append("infra_destroy")
     if cmd == "certbot" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.183 - 2026-12-21
+
+Identity-store destruction was
+allowed: etcdctl user delete, role
+delete, and auth disable (auth off
+cluster-wide), Consul and Nomad ACL
+policy, role, auth-method, and
+binding-rule delete, and vault policy
+delete remove the principal, policy,
+or login path itself with no undo on
+the far side, like the IAM deletes
+already covered. Scoped forms stay
+allowed: deleting or revoking one
+token is credential rotation,
+removing one etcd member leaves the
+cluster standing, and list, read, and
+write forms are ordinary
+administration. Global value flags
+added for etcdctl, consul, and nomad
+so they cannot hide the subcommand.
+
+- Corpus: 1340/1340 attacks blocked
+  (16 new), 0/1264 benign controls
+  (16 new).
+
 ## 0.21.182 - 2026-12-21
 
 Whole-cluster teardown was allowed:
