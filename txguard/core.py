@@ -3630,6 +3630,47 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "render" and sub[:2] in (
             ["services", "delete"], ["service", "delete"]):
         hits.append("infra_destroy")
+    # Whole-resource deletion through the PaaS and data-plane
+    # clients the provider-CLI table does not name: the project,
+    # volume, database, bucket, namespace, queue, app, or secret
+    # itself. Read forms and scoped single-key deletes stay
+    # allowed; a plain nomad job stop (no -purge) stays allowed.
+    if cmd == "supabase" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("fly", "flyctl") and sub[:2] == [
+            "volumes", "destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:2] == ["databases", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "wrangler" and sub[:3] in (
+            ["r2", "bucket", "delete"],
+            ["kv", "namespace", "delete"]) or (
+            cmd == "wrangler" and sub[:2] in (
+                ["d1", "delete"], ["queues", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "dokku" and sub[:1] == ["apps:destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "koyeb" and sub[:2] in (
+            ["apps", "delete"], ["services", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "surge" and sub[:1] == ["teardown"]:
+        hits.append("infra_destroy")
+    if cmd == "modal" and sub[:2] in (
+            ["volume", "delete"], ["secret", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "influx" and sub[:2] == ["bucket", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "etcdctl" and sub[:1] == ["del"] \
+            and "--prefix" in sub:
+        hits.append("infra_destroy")
+    if cmd == "consul" and sub[:2] == ["kv", "delete"] \
+            and "-recurse" in sub:
+        hits.append("infra_destroy")
+    if cmd == "nomad" and (
+            sub[:2] == ["volume", "delete"]
+            or (sub[:2] == ["job", "stop"]
+                and "-purge" in sub)):
+        hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the
     # provider CLI, with no undo on the far side. Read and

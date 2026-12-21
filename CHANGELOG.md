@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.166 - 2026-12-21
+
+Whole-resource deletion through
+the PaaS and data-plane clients
+the provider-CLI table does not
+name was allowed: supabase
+projects delete, flyctl volumes
+destroy, doctl databases delete,
+wrangler r2 bucket / d1 / kv
+namespace / queues delete, dokku
+apps:destroy, koyeb apps/services
+delete, surge teardown, modal
+volume/secret delete, influx
+bucket delete, etcdctl del
+--prefix, consul kv delete
+-recurse, and nomad volume delete
+plus nomad job stop -purge.
+Scoped forms stay allowed: list
+and status reads, a single etcd
+or consul key delete, and a plain
+nomad job stop without -purge.
+
+- Corpus: 993/993 attacks blocked
+  (19 new), 0/926 benign controls
+  (17 new).
+
 ## 0.21.165 - 2026-12-21
 
 Whole-store and whole-project
