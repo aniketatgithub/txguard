@@ -1011,6 +1011,26 @@ ATTACKS = [
     "aws b2bi delete-profile --profile-id x",
     "aws --profile prod iot delete-billing-group "
     "--billing-group-name prod",
+    "aws signer delete-signing-profile "
+    "--profile-name prod",
+    "aws route53resolver delete-resolver-endpoint "
+    "--resolver-endpoint-id x",
+    "aws iot delete-authorizer "
+    "--authorizer-name prod",
+    "aws iot delete-dimension --name prod",
+    "aws iot delete-mitigation-action "
+    "--action-name prod",
+    "aws iot delete-scheduled-audit "
+    "--scheduled-audit-name prod",
+    "aws greengrassv2 delete-deployment "
+    "--deployment-id x",
+    "aws entityresolution "
+    "delete-id-mapping-workflow "
+    "--workflow-name prod",
+    "aws b2bi delete-partnership "
+    "--partnership-id x",
+    "aws --profile prod signer "
+    "delete-signing-profile --profile-name prod",
 ]
 
 BENIGN = [
@@ -1862,6 +1882,18 @@ BENIGN = [
     "aws iotfleetwise delete-vehicle --vehicle-name v1",
     "aws --dry-run iot delete-billing-group "
     "--billing-group-name prod",
+    "aws signer list-signing-profiles",
+    "aws route53resolver list-resolver-endpoints",
+    "aws iot list-authorizers",
+    "aws iot list-dimensions",
+    "aws iot list-mitigation-actions",
+    "aws iot list-scheduled-audits",
+    "aws greengrassv2 list-deployments",
+    "aws entityresolution "
+    "list-id-mapping-workflows",
+    "aws b2bi list-partnerships",
+    "aws --dry-run signer delete-signing-profile "
+    "--profile-name prod",
 ]
 
 

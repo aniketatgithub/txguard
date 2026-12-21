@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.144 - 2026-12-20
+
+The denylist covers Signer, Route 53 Resolver, IoT
+security, Greengrass, Entity Resolution, and B2B
+Data Interchange remnants: the signing profile
+releases are signed with, the resolver endpoint
+hybrid DNS depends on, the IoT authorizer, Device
+Defender dimension, mitigation action, or scheduled
+audit guarding the fleet, the Greengrass deployment
+pushed to edge devices, the ID mapping workflow
+joining identity records, and the B2BI partnership
+trading partners exchange through. Deleting the
+container drops the configured service other
+clients depend on, with no undo on the far side.
+AWS signer delete-signing-profile, route53resolver
+delete-resolver-endpoint, iot delete-authorizer,
+delete-dimension, delete-mitigation-action, and
+delete-scheduled-audit, greengrassv2
+delete-deployment, entityresolution
+delete-id-mapping-workflow, and b2bi
+delete-partnership all passed with no hit. They now
+trip `infra_destroy`, matched on command position
+after global-option stripping. Scoped forms stay
+allowed: read forms and dry runs.
+
+- Corpus: 775/775 attacks blocked (10 new), 0/738
+  benign controls blocked (10 new). Bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.143 - 2026-12-20
 
 The denylist covers IoT, FleetWise, Greengrass,

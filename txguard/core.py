@@ -4158,6 +4158,34 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["b2bi", "delete-transformer"],
             ["b2bi", "delete-profile"]):
         hits.append("infra_destroy")
+    # Signer, Route 53 Resolver, IoT security,
+    # Greengrass, Entity Resolution, and B2B Data
+    # Interchange remnants: the signing profile
+    # releases are signed with, the resolver endpoint
+    # hybrid DNS depends on, the IoT authorizer,
+    # Device Defender dimension, mitigation action,
+    # or scheduled audit guarding the fleet, the
+    # Greengrass deployment pushed to edge devices,
+    # the ID mapping workflow joining identity
+    # records, and the B2BI partnership trading
+    # partners exchange through. Deleting the
+    # container drops the configured service other
+    # clients depend on, with no undo on the far
+    # side. Scoped forms stay allowed: read forms
+    # and dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["signer", "delete-signing-profile"],
+            ["route53resolver",
+             "delete-resolver-endpoint"],
+            ["iot", "delete-authorizer"],
+            ["iot", "delete-dimension"],
+            ["iot", "delete-mitigation-action"],
+            ["iot", "delete-scheduled-audit"],
+            ["greengrassv2", "delete-deployment"],
+            ["entityresolution",
+             "delete-id-mapping-workflow"],
+            ["b2bi", "delete-partnership"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
