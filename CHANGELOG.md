@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.21.169 - 2026-12-21
+
+Whole-machine deletion on the local
+hypervisors and VM managers was
+allowed: virsh undefine, vol-delete,
+and pool-delete; Proxmox qm/pct
+destroy; VBoxManage unregistervm
+--delete; prlctl, tart, limactl,
+colima, and orb/orbctl delete (plus
+orb reset); multipass delete/purge;
+vagrant destroy; podman/docker
+machine rm; and talosctl reset. The
+IaC wrappers around terraform
+destroy were allowed too: terragrunt
+destroy, run-all destroy, and run
+--all destroy, plus cdktf destroy.
+OpenShift oc delete project (and the
+namespace/pv/pvc/crd/--all kinds
+kubectl already gated) was allowed,
+as were pulsar-admin topics,
+namespaces, tenants, and clusters
+delete and rabbitmqadmin delete
+queue/vhost. Scoped forms stay
+allowed: stop/halt/shutdown and list
+reads, virsh destroy (power-off
+only), pool-destroy, one snapshot
+delete, unregistervm without
+--delete, terragrunt plan/apply,
+cdktf deploy, one Pulsar subscription
+delete, and one rabbitmqadmin
+exchange delete.
+
+- Corpus: 1082/1082 attacks blocked
+  (35 new), 0/1008 benign controls
+  (37 new).
+
 ## 0.21.168 - 2026-12-21
 
 Remaining whole-resource deletion

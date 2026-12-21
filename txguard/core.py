@@ -3064,6 +3064,17 @@ _GLOBAL_VALUE_FLAGS = {
     "ossutil": {"-c", "--config-file", "-e", "--endpoint",
                 "-i", "--access-key-id", "-k",
                 "--access-key-secret", "-t", "--sts-token"},
+    "virsh": {"-c", "--connect"},
+    "pulsar-admin": {"--admin-url", "--auth-plugin",
+                     "--auth-params"},
+    "rabbitmqadmin": {"-H", "--host", "-P", "--port", "-u",
+                      "--username", "-p", "--password", "-V",
+                      "--vhost"},
+    "talosctl": {"--talosconfig", "-e", "--endpoints", "-n",
+                 "--nodes"},
+    "terragrunt": {"--terragrunt-config",
+                   "--terragrunt-working-dir", "--working-dir",
+                   "--config"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3397,17 +3408,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:1] == ["destroy"]
             or (sub[:1] == ["apply"] and "-destroy" in sub)):
         hits.append("infra_destroy")
-    if cmd == "kubectl" and sub[:1] == ["delete"] and not dry_run:
+    if cmd in ("kubectl", "oc") and sub[:1] == ["delete"] \
+            and not dry_run:
         kinds = {a.split("/", 1)[0] for a in _targets(sub[1:])}
         # Namespace and --all wipe a scope; pv/pvc delete the
         # data itself and a crd delete cascades to every
-        # instance of the kind cluster-wide.
+        # instance of the kind cluster-wide. An OpenShift
+        # project is a namespace under its other name.
         if kinds & {"namespace", "namespaces", "ns",
                     "pv", "persistentvolume", "persistentvolumes",
                     "pvc", "persistentvolumeclaim",
                     "persistentvolumeclaims",
                     "crd", "customresourcedefinition",
                     "customresourcedefinitions"} \
+                or (cmd == "oc"
+                    and kinds & {"project", "projects"}) \
                 or "--all" in sub:
             hits.append("infra_destroy")
     if cmd == "aws" and not dry_run and (
@@ -3465,6 +3480,62 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "minikube" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd == "k3d" and sub[:2] == ["cluster", "delete"]:
+        hits.append("infra_destroy")
+    # Whole-machine deletion on the local hypervisors and VM
+    # managers: the guest and its disks, not a power action.
+    # Stop/halt/shutdown forms stay allowed, as do virsh
+    # destroy (force power-off only, the guest survives),
+    # pool-destroy, one snapshot delete, and VBoxManage
+    # unregistervm without --delete (files stay on disk).
+    if cmd == "virsh" and sub[:1] in (
+            ["undefine"], ["vol-delete"], ["pool-delete"]):
+        hits.append("infra_destroy")
+    if cmd in ("qm", "pct") and sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    if cmd in ("VBoxManage", "vboxmanage") \
+            and sub[:1] == ["unregistervm"] \
+            and "--delete" in sub:
+        hits.append("infra_destroy")
+    if cmd in ("prlctl", "tart", "limactl", "colima") \
+            and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("orb", "orbctl") and sub[:1] in (
+            ["delete"], ["reset"]):
+        hits.append("infra_destroy")
+    if cmd == "multipass" and sub[:1] in (
+            ["delete"], ["purge"]):
+        hits.append("infra_destroy")
+    if cmd == "vagrant" and sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    if cmd in ("podman", "docker") and sub[:2] in (
+            ["machine", "rm"], ["machine", "remove"]):
+        hits.append("infra_destroy")
+    if cmd == "talosctl" and sub[:1] == ["reset"]:
+        hits.append("infra_destroy")
+    # The IaC wrappers around the terraform destroy already
+    # covered: terragrunt (single, run-all, and run --all
+    # spellings) and cdktf. Plan/apply/deploy stay allowed.
+    if cmd == "terragrunt" and (
+            sub[:1] == ["destroy"]
+            or sub[:2] == ["run-all", "destroy"]
+            or (sub[:1] == ["run"] and "destroy" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "cdktf" and sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    # Whole-topic/namespace/tenant deletion through Pulsar's
+    # admin CLI and whole-queue/vhost deletion through
+    # rabbitmqadmin, next to the kafka-topics and
+    # rabbitmqctl forms already covered. One subscription
+    # or exchange delete stays allowed.
+    if cmd == "pulsar-admin" and sub[:2] in (
+            ["topics", "delete"],
+            ["topics", "delete-partitioned-topic"],
+            ["namespaces", "delete"],
+            ["tenants", "delete"],
+            ["clusters", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "rabbitmqadmin" and sub[:2] in (
+            ["delete", "queue"], ["delete", "vhost"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] == [
             "container", "clusters", "delete"]:
