@@ -6,7 +6,7 @@
 > before each mutation happens, so `txguard log` shows what the agent
 > changed and `txguard undo` restores the before-state, refusing to
 > clobber a file that changed again since. Around the recorder sit a
-> deterministic tool firewall, dry-run diffs, snapshot rollback
+> deterministic policy checks, dry-run diffs, snapshot rollback
 > verified by SHA-256 hash, and a per-task budget kill-switch.
 > Stdlib-only Python 3.10+, no model calls in the enforcement path,
 > no telemetry, no paid APIs. MIT license.
