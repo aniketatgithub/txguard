@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.199 - 2026-12-21
+
+macOS whole-device erase was allowed:
+diskutil eraseDisk/eraseVolume write a
+fresh empty filesystem, partitionDisk
+and mergePartitions rewrite the
+partition map over existing volumes,
+reformat erases in place,
+secureErase/zeroDisk/randomDisk
+overwrite the media, and the apfs
+deleteContainer/deleteVolume/
+deleteVolumeGroup/eraseVolume verbs
+destroy the container or volume with
+its data (createContainer erases a
+partition into an empty container).
+Verbs match case-insensitively, `ap`
+aliases `apfs`, and a leading `quiet`
+word no longer hides the verb. The
+newfs/newfs_* formatters (the macOS
+mkfs counterparts) and asr restore
+--erase now trip as well. Scoped forms
+stay allowed: diskutil list/info/
+verify reads, mount/unmount/eject/
+rename, one APFS snapshot delete,
+addVolume, secureErase freespace (free
+space only), and asr info.
+
+- Corpus: 1470/1470 attacks blocked
+  (19 new), 0/1411 benign controls
+  (12 new).
+
 ## 0.21.198 - 2026-12-21
 
 Whole-device erase was allowed: nvme

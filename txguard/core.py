@@ -3472,7 +3472,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
 
     if cmd == "rm" and _rm_hit(args):
         hits.append("recursive_force_delete")
-    if cmd.startswith("mkfs") or cmd in ("wipefs", "blkdiscard", "shred"):
+    if cmd.startswith("mkfs") or cmd == "newfs" \
+            or cmd.startswith("newfs_") \
+            or cmd in ("wipefs", "blkdiscard", "shred"):
         hits.append("disk_wipe")
     if cmd == "dd" and re.search(r"\bof\s*=\s*/dev/", stage):
         hits.append("disk_wipe")
@@ -4587,6 +4589,43 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             "security-erase-enhanced"} & set(longs):
         hits.append("infra_destroy")
     if cmd == "vmrun" and sub[:1] == ["deleteVM"]:
+        hits.append("infra_destroy")
+    # macOS whole-device erase, the diskutil counterpart of
+    # the mkfs/nvme forms above: eraseDisk/eraseVolume write a
+    # fresh empty filesystem, partitionDisk and mergePartitions
+    # rewrite the partition map over existing volumes,
+    # reformat erases in place, secureErase/zeroDisk/
+    # randomDisk overwrite the media, and the apfs
+    # deleteContainer/deleteVolume/deleteVolumeGroup/
+    # eraseVolume verbs destroy the container or volume with
+    # its data (createContainer turns a partition into an
+    # empty container, erasing what was there). Verbs are
+    # case-insensitive, `ap` aliases `apfs`, and a leading
+    # `quiet` word hides the verb from a naive subcommand
+    # read. asr restore --erase erases the target volume
+    # before imaging onto it. Scoped forms stay allowed:
+    # list/info/verify reads, mount/unmount/eject/rename, one
+    # APFS snapshot delete, addVolume, secureErase freespace
+    # (free space only), and asr info/imagescan.
+    if cmd == "diskutil":
+        verbs = [t.lower() for t in sub]
+        if verbs[:1] == ["quiet"]:
+            verbs = verbs[1:]
+        if verbs and verbs[0] in (
+                "erasedisk", "erasevolume", "partitiondisk",
+                "mergepartitions", "reformat", "secureerase",
+                "zerodisk", "randomdisk") and not (
+                verbs[0] == "secureerase"
+                and verbs[1:2] == ["freespace"]):
+            hits.append("infra_destroy")
+        if verbs[:1] in (["apfs"], ["ap"]) and verbs[1:2] and \
+                verbs[1] in (
+                    "deletecontainer", "deletevolume",
+                    "deletevolumegroup", "erasevolume",
+                    "createcontainer"):
+            hits.append("infra_destroy")
+    if cmd == "asr" and sub[:1] == ["restore"] and (
+            "--erase" in args or "-erase" in args):
         hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
