@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.131 - 2026-12-20
+
+The denylist covers IoT, media, and integration destruction:
+the thing, rule, portal, channel, flow, ETL job, transfer
+server, fleet, batch queue, or state machine itself, where
+every device, stream, or scheduled run under it is gone with
+no undo on the far side. AWS iot delete-thing,
+delete-thing-group, delete-thing-type, delete-topic-rule, and
+delete-policy, iotsitewise delete-portal, iotevents
+delete-detector-model, iotanalytics delete-pipeline,
+greengrassv2 delete-core-device, mediaconvert delete-queue,
+medialive, mediapackage, and ivs delete-channel, mediaconnect
+and appflow delete-flow, mediastore delete-container,
+kinesisvideo delete-stream, glue delete-job and
+delete-workflow, datasync delete-task, transfer delete-server,
+gamelift delete-fleet, batch delete-compute-environment and
+delete-job-queue, and states delete-state-machine, gcloud
+data-fusion instances delete, and Azure iot hub, iot dps, iot
+central app, logic workflow, and logic integration-account
+delete all passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option stripping.
+Scoped forms stay allowed: one device certificate, one Glue
+table or trigger, one DataSync location, one Transfer user,
+one media input, read forms, and dry runs.
+
+- Corpus: 597/597 attacks blocked (34 new), 0/561 benign
+  controls blocked (32 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.130 - 2026-12-20
 
 The denylist covers the AI/ML remnants beyond the SageMaker

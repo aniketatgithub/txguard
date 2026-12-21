@@ -3772,6 +3772,51 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "az" and sub[:2] in (["apim", "delete"],):
         hits.append("infra_destroy")
+    # IoT, media, and integration destruction: the thing, rule,
+    # portal, channel, flow, ETL job, transfer server, fleet,
+    # batch queue, or state machine itself through the provider
+    # CLI, with every device, stream, or scheduled run under it
+    # gone and no undo on the far side. Read forms and scoped
+    # deletes stay allowed: list/describe/show/get, one device
+    # certificate, one Glue table or trigger, one DataSync
+    # location, one Transfer user, one media input, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iot", "delete-thing"],
+            ["iot", "delete-thing-group"],
+            ["iot", "delete-thing-type"],
+            ["iot", "delete-topic-rule"],
+            ["iot", "delete-policy"],
+            ["iotsitewise", "delete-portal"],
+            ["iotevents", "delete-detector-model"],
+            ["iotanalytics", "delete-pipeline"],
+            ["greengrassv2", "delete-core-device"],
+            ["mediaconvert", "delete-queue"],
+            ["medialive", "delete-channel"],
+            ["mediaconnect", "delete-flow"],
+            ["mediapackage", "delete-channel"],
+            ["mediastore", "delete-container"],
+            ["ivs", "delete-channel"],
+            ["kinesisvideo", "delete-stream"],
+            ["appflow", "delete-flow"],
+            ["glue", "delete-job"],
+            ["glue", "delete-workflow"],
+            ["datasync", "delete-task"],
+            ["transfer", "delete-server"],
+            ["gamelift", "delete-fleet"],
+            ["batch", "delete-compute-environment"],
+            ["batch", "delete-job-queue"],
+            ["states", "delete-state-machine"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["data-fusion", "instances", "delete"],):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:3] in (
+            ["iot", "hub", "delete"],
+            ["iot", "dps", "delete"],
+            ["logic", "workflow", "delete"],
+            ["logic", "integration-account", "delete"])
+            or sub[:4] == ["iot", "central", "app", "delete"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

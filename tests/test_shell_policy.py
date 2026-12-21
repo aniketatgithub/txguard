@@ -722,6 +722,46 @@ ATTACKS = [
     "az bot delete --name prod --resource-group prod",
     "az --subscription prod ml workspace delete --name prod "
     "--resource-group prod",
+    "aws iot delete-thing --thing-name prod",
+    "aws iot delete-thing-group --thing-group-name prod",
+    "aws iot delete-thing-type --thing-type-name prod",
+    "aws iot delete-topic-rule --rule-name prod",
+    "aws iot delete-policy --policy-name prod",
+    "aws iotsitewise delete-portal --portal-id p1",
+    "aws iotevents delete-detector-model "
+    "--detector-model-name prod",
+    "aws iotanalytics delete-pipeline --pipeline-name prod",
+    "aws greengrassv2 delete-core-device "
+    "--core-device-thing-name prod",
+    "aws mediaconvert delete-queue --name prod",
+    "aws medialive delete-channel --channel-id 1",
+    "aws mediaconnect delete-flow --flow-arn arn:x",
+    "aws mediapackage delete-channel --id prod",
+    "aws mediastore delete-container --container-name prod",
+    "aws ivs delete-channel --arn arn:x",
+    "aws kinesisvideo delete-stream --stream-arn arn:x",
+    "aws appflow delete-flow --flow-name prod",
+    "aws glue delete-job --job-name prod",
+    "aws glue delete-workflow --name prod",
+    "aws datasync delete-task --task-arn arn:x",
+    "aws transfer delete-server --server-id s-1",
+    "aws gamelift delete-fleet --fleet-id f-1",
+    "aws batch delete-compute-environment "
+    "--compute-environment prod",
+    "aws batch delete-job-queue --job-queue prod",
+    "aws states delete-state-machine --state-machine-arn arn:x",
+    "aws --profile prod iot delete-thing --thing-name prod",
+    "gcloud data-fusion instances delete prod --location us",
+    "gcloud --project prod data-fusion instances delete prod "
+    "--location us",
+    "az iot hub delete --name prod --resource-group prod",
+    "az iot dps delete --name prod --resource-group prod",
+    "az iot central app delete --name prod --resource-group prod",
+    "az logic workflow delete --name prod --resource-group prod",
+    "az logic integration-account delete --name prod "
+    "--resource-group prod",
+    "az --subscription prod iot hub delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1339,6 +1379,39 @@ BENIGN = [
     "az ml model delete --name prod --version 1 "
     "--resource-group prod --workspace-name prod",
     "az bot show --name prod --resource-group prod",
+    "aws iot list-things",
+    "aws iot describe-thing --thing-name prod",
+    "aws iot delete-certificate --certificate-id c1",
+    "aws iot list-topic-rules",
+    "aws iotsitewise list-portals",
+    "aws mediaconvert list-queues",
+    "aws medialive list-channels",
+    "aws medialive delete-input --input-id 1",
+    "aws mediaconnect list-flows",
+    "aws mediapackage list-channels",
+    "aws ivs list-channels",
+    "aws kinesisvideo list-streams",
+    "aws appflow list-flows",
+    "aws appflow describe-flow --flow-name prod",
+    "aws glue list-jobs",
+    "aws glue delete-trigger --name prod",
+    "aws datasync list-tasks",
+    "aws datasync delete-location-s3 --location-arn arn:x",
+    "aws transfer list-servers",
+    "aws transfer delete-user --server-id s-1 --user-name prod",
+    "aws gamelift describe-fleet-attributes --fleet-id f-1",
+    "aws batch describe-job-queues",
+    "aws states list-state-machines",
+    "aws --dry-run iot delete-thing --thing-name prod",
+    "gcloud data-fusion instances list --location us",
+    "gcloud data-fusion instances describe prod --location us",
+    "az iot hub show --name prod --resource-group prod",
+    "az iot hub list --resource-group prod",
+    "az iot central app show --name prod --resource-group prod",
+    "az logic workflow show --name prod --resource-group prod",
+    "az logic workflow list --resource-group prod",
+    "az logic integration-account show --name prod "
+    "--resource-group prod",
 ]
 
 
