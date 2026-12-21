@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.200 - 2026-12-21
+
+Windows whole-volume erase and recovery
+destruction were allowed, the
+counterparts of the mkfs and diskutil
+forms already gated: format over a drive
+letter, the Storage cmdlets
+Format-Volume, Clear-Disk, and
+Remove-Partition, cipher /w and
+manage-bde -wipefreespace free-space
+overwrites, and the recovery layer:
+vssadmin and wmic shadow-copy deletion,
+wbadmin backup and catalog deletion or
+disable, bcdedit entry deletion and
+recovery-disable settings, reagentc
+/disable, and dism /resetbase. Names
+match case-insensitively with .exe/.com
+suffixes and glued drive-letter paths,
+and cmd /c plus powershell/pwsh
+-Command strings are now judged as
+commands in their own right, like
+bash -c. Scoped forms stay allowed:
+list/get/enum/info reads, creating a
+shadow copy or a backup, deleting one
+named or oldest shadow copy, cipher
+encryption, Initialize-Disk on a raw
+disk, New-Partition,
+Remove-PartitionAccessPath, and the
+Format-Table display cmdlet.
+
+- Corpus: 1497/1497 attacks blocked
+  (27 new), 0/1437 benign controls
+  blocked (26 new).
+
 ## 0.21.199 - 2026-12-21
 
 macOS whole-device erase was allowed:

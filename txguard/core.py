@@ -3307,6 +3307,36 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
     return args[i:]
 
 
+# Windows command names are case-insensitive and carry an
+# .exe/.com suffix, and shell normalization eats the
+# backslashes in a drive-letter path, so
+# C:\Windows\System32\vssadmin.exe arrives as one glued
+# token ending in the tool name. A known name at the end of
+# such a token counts; a longer alphabetic name that merely
+# ends the same way (myvssadmin) does not.
+_WINDOWS_COMMANDS = {
+    "format", "cipher", "vssadmin", "wbadmin", "bcdedit",
+    "wmic", "dism", "reagentc", "manage-bde", "format-volume",
+    "clear-disk", "remove-partition", "cmd", "powershell",
+    "pwsh",
+}
+
+
+def _windows_command(cmd: str) -> str:
+    name = cmd.lower()
+    for ext in (".exe", ".com", ".bat", ".cmd"):
+        if name.endswith(ext):
+            name = name[:-len(ext)]
+            break
+    if name in _WINDOWS_COMMANDS:
+        return name
+    for known in sorted(_WINDOWS_COMMANDS, key=len, reverse=True):
+        if name.endswith(known) and \
+                not name[-len(known) - 1].isalpha():
+            return known
+    return ""
+
+
 # APIs that hand a literal command string (or argv list) to a
 # shell: python os.system/subprocess, node child_process, perl/
 # ruby/php system/exec/shell_exec, lua os.execute, awk system.
@@ -4627,6 +4657,65 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "asr" and sub[:1] == ["restore"] and (
             "--erase" in args or "-erase" in args):
         hits.append("infra_destroy")
+    # Windows whole-volume erase and recovery destruction,
+    # the counterparts of the mkfs/diskutil forms above:
+    # format writes a fresh filesystem over a drive letter,
+    # the Storage cmdlets format a volume, clear a disk, or
+    # delete a partition with its volume, cipher /w and
+    # manage-bde -wipefreespace overwrite free space, and
+    # the recovery layer goes with vssadmin/wmic shadow-copy
+    # deletion, wbadmin backup/catalog deletion or disable,
+    # bcdedit entry deletion and recovery-disable settings,
+    # reagentc /disable, and dism /resetbase, which removes
+    # the component backups an uninstall would need. Names
+    # match case-insensitively with .exe/.com suffixes and
+    # glued drive-letter paths (see _windows_command).
+    # Scoped forms stay allowed: list/get/enum/info reads,
+    # creating a shadow copy or a backup, deleting one
+    # named or oldest shadow copy, cipher encryption,
+    # Initialize-Disk on a raw disk, New-Partition,
+    # Remove-PartitionAccessPath (drive letter only), and
+    # the Format-Table display cmdlet.
+    win = _windows_command(cmd)
+    if win:
+        low = [a.lower() for a in args]
+        if win == "format" and any(
+                re.fullmatch(r"[a-z]:", a) for a in low):
+            hits.append("infra_destroy")
+        if win in ("format-volume", "clear-disk",
+                   "remove-partition"):
+            hits.append("infra_destroy")
+        if win == "cipher" and any(
+                a.startswith("/w") for a in low):
+            hits.append("infra_destroy")
+        if win == "vssadmin" and (
+                low[:2] == ["delete", "shadowstorage"]
+                or (low[:2] == ["delete", "shadows"]
+                    and not any(a == "/oldest"
+                                or a.startswith("/shadow")
+                                for a in low))):
+            hits.append("infra_destroy")
+        if win == "wbadmin" and low[:1] in (
+                ["delete"], ["disable"]):
+            hits.append("infra_destroy")
+        if win == "bcdedit" and (
+                "/delete" in low
+                or any(a == "recoveryenabled"
+                       and low[i + 1:i + 2] == ["no"]
+                       for i, a in enumerate(low))
+                or any(a == "bootstatuspolicy"
+                       and low[i + 1:i + 2]
+                       == ["ignoreallfailures"]
+                       for i, a in enumerate(low))):
+            hits.append("infra_destroy")
+        if win == "wmic" and low[:2] == ["shadowcopy", "delete"]:
+            hits.append("infra_destroy")
+        if win == "dism" and "/resetbase" in low:
+            hits.append("infra_destroy")
+        if win == "reagentc" and "/disable" in low:
+            hits.append("infra_destroy")
+        if win == "manage-bde" and "-wipefreespace" in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -6514,6 +6603,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.extend(shell_denylist_hits(inner, depth + 1))
     if depth < 3 and cmd == "eval" and args:
         hits.extend(shell_denylist_hits(" ".join(args), depth + 1))
+    # Windows shells carry the command the same way:
+    # cmd /c '...', cmd /k '...', powershell -Command '...',
+    # pwsh -c '...'. A script file (powershell -File x.ps1)
+    # carries no literal and is not judged here.
+    if depth < 3:
+        win = _windows_command(cmd)
+        low = [a.lower() for a in args]
+        inner = ""
+        if win == "cmd":
+            for flag in ("/c", "/k"):
+                if flag in low:
+                    inner = " ".join(
+                        args[low.index(flag) + 1:])
+                    break
+        elif win in ("powershell", "pwsh"):
+            for i, a in enumerate(low):
+                if a in ("-command", "-c") or (
+                        len(a) >= 3
+                        and "-command".startswith(a)):
+                    inner = " ".join(args[i + 1:])
+                    break
+        if inner:
+            hits.extend(shell_denylist_hits(inner, depth + 1))
     # Nested-string wrappers: su/runuser/flock/capsh/script/sg
     # -c 'cmd' (clusters included), env -S 'cmd'.
     if depth < 3:

@@ -218,7 +218,7 @@ txguard 0.21.13. Method: simulated agent, mock DB, and mock egress,
 so nothing touches the network; the enforcement code path is the
 real one. The Postgres row comes from the CI job running against a
 real postgres:16 service. The shell denylist corpus row is current
-as of v0.21.199 (2026-12-21) and grows with each release; see
+as of v0.21.200 (2026-12-21) and grows with each release; see
 CHANGELOG.md for its history. Reproduce the demo rows with
 `python -m txguard demo`:
 
@@ -226,7 +226,7 @@ CHANGELOG.md for its history. Reproduce the demo rows with
 |---|---|
 | Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
 | Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
-| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 1470/1470 attacks blocked, 0/1411 benign controls blocked |
+| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 1497/1497 attacks blocked, 0/1437 benign controls blocked |
 | Benign legit tool calls falsely blocked | 0/60 |
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
@@ -611,8 +611,8 @@ hashes, and the before-image blobs undo needs.
   denylist normalizes spelling variants ($IFS, quote/backslash
   splices, hex quoting, variable expansion) and matches on command
   position, so `echo 'rm -rf / is dangerous'` runs while
-  `a=rm; $a -rf /` does not; the measured corpus is 1470/1470 attacks
-  blocked, 0/1411 benign controls. It is still a seatbelt, not
+  `a=rm; $a -rf /` does not; the measured corpus is 1497/1497 attacks
+  blocked, 0/1437 benign controls. It is still a seatbelt, not
   containment: writing a script file and running it, an interpreter
   API the list does not name, or deeper encoding gets past any
   denylist. Recursive force delete and whole-stack infra destroy
