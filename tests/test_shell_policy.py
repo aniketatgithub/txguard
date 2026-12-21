@@ -976,6 +976,19 @@ ATTACKS = [
     "aws healthomics delete-reference-store --id x",
     "aws --profile prod gamelift delete-build "
     "--build-id x",
+    "aws appsync delete-graphql-api --api-id x",
+    "aws iotanalytics delete-dataset "
+    "--dataset-name prod",
+    "aws iotanalytics delete-channel "
+    "--channel-name prod",
+    "aws iotanalytics delete-datastore "
+    "--datastore-name prod",
+    "aws iotsitewise delete-asset --asset-id x",
+    "aws iotsitewise delete-project --project-id x",
+    "aws personalize delete-campaign "
+    "--campaign-arn x",
+    "aws --profile prod appsync delete-graphql-api "
+    "--api-id x",
 ]
 
 BENIGN = [
@@ -1800,6 +1813,19 @@ BENIGN = [
     "--queue-id y --job-id z",
     "aws healthomics delete-run --id x",
     "aws --dry-run gamelift delete-build --build-id x",
+    "aws appsync list-graphql-apis",
+    "aws appsync get-graphql-api --api-id x",
+    "aws iotanalytics list-datasets",
+    "aws iotanalytics describe-channel "
+    "--channel-name prod",
+    "aws iotsitewise list-assets",
+    "aws iotsitewise describe-project --project-id x",
+    "aws personalize list-campaigns",
+    "aws personalize describe-campaign "
+    "--campaign-arn x",
+    "aws appsync delete-api-key --api-id x --id y",
+    "aws --dry-run appsync delete-graphql-api "
+    "--api-id x",
 ]
 
 

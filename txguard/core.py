@@ -4106,6 +4106,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["healthomics", "delete-workflow"],
             ["healthomics", "delete-reference-store"]):
         hits.append("infra_destroy")
+    # AppSync, IoT Analytics, IoT SiteWise, and
+    # Personalize remnants: the GraphQL API clients
+    # call, the IoT Analytics dataset, channel, or
+    # datastore holding the ingested history, the
+    # SiteWise asset or project modeling the plant,
+    # and the Personalize campaign serving
+    # recommendations. Deleting the container drops
+    # the configured service other clients depend on,
+    # with no undo on the far side. Scoped forms stay
+    # allowed: one AppSync API key, read forms, dry
+    # runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["appsync", "delete-graphql-api"],
+            ["iotanalytics", "delete-dataset"],
+            ["iotanalytics", "delete-channel"],
+            ["iotanalytics", "delete-datastore"],
+            ["iotsitewise", "delete-asset"],
+            ["iotsitewise", "delete-project"],
+            ["personalize", "delete-campaign"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

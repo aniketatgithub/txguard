@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.142 - 2026-12-20
+
+The denylist covers AppSync, IoT Analytics, IoT
+SiteWise, and Personalize remnants: the GraphQL API
+clients call, the IoT Analytics dataset, channel, or
+datastore holding the ingested history, the SiteWise
+asset or project modeling the plant, and the
+Personalize campaign serving recommendations.
+Deleting the container drops the configured service
+other clients depend on, with no undo on the far
+side. AWS appsync delete-graphql-api, iotanalytics
+delete-dataset, delete-channel, and delete-datastore,
+iotsitewise delete-asset and delete-project, and
+personalize delete-campaign all passed with no hit.
+They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped forms
+stay allowed: one AppSync API key, read forms, and
+dry runs.
+
+- Corpus: 752/752 attacks blocked (8 new), 0/716 benign
+  controls blocked (10 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.141 - 2026-12-20
 
 The denylist covers messaging, GameLift, Deadline,
