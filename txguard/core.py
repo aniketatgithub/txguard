@@ -3743,14 +3743,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "borg" and not dry_run \
             and sub[:1] in (["prune"], ["delete"]):
         hits.append("infra_destroy")
+    # Velero schedule delete stops every future backup the
+    # schedule would have made, like aws backup
+    # delete-backup-plan; the backups it already made
+    # survive, and pause/unpause/get/describe stay allowed.
     if cmd == "velero" and not dry_run and (
             sub[:2] == ["backup", "delete"]
-            or sub[:2] == ["delete", "backup"]):
+            or sub[:2] == ["delete", "backup"]
+            or sub[:2] == ["schedule", "delete"]):
         hits.append("infra_destroy")
     if cmd == "heroku" and sub[:1] == ["pg:backups:destroy"]:
         hits.append("infra_destroy")
-    if cmd == "kopia" and sub[:2] == ["snapshot", "delete"] \
-            and "--all" in sub:
+    # Kopia snapshot delete and expire only preview without
+    # --delete (the hidden --unsafe-ignore-source is its
+    # alias on delete); with it they remove the snapshot
+    # manifests, like borg delete. The preview forms and
+    # --delete=false stay allowed.
+    if cmd == "kopia" and sub[:2] in (
+            ["snapshot", "delete"], ["snapshot", "expire"]) \
+            and any(a in ("--delete", "--unsafe-ignore-source")
+                    or a.startswith("--delete=true")
+                    for a in sub):
         hits.append("infra_destroy")
     # Backup-history deletion through the older tools, same
     # shape as restic forget --prune and borg prune above.

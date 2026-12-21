@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.186 - 2026-12-21
+
+Confirmed Kopia snapshot deletion and
+Velero schedule deletion were allowed:
+kopia snapshot delete <id> --delete
+(including --all-snapshots-for-source)
+and kopia snapshot expire --delete
+remove snapshot manifests, like borg
+delete; the previous rule only matched
+a --all form Kopia does not have.
+velero schedule delete stops every
+future backup the schedule would have
+made, like aws backup
+delete-backup-plan. Kopia previews
+without --delete, --delete=false,
+snapshot create/list, and velero
+schedule get/describe/pause stay
+allowed.
+
+- Corpus: 1370/1370 attacks blocked
+  (5 net new, 1 form corrected),
+  0/1298 benign controls (7 new).
+
 ## 0.21.185 - 2026-12-21
 
 Key destruction on the other clouds
