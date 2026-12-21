@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.21.161 - 2026-12-20
+
+gcloud release-track bypass,
+found by the gcloud/az spelling
+audit queued after the AWS pass.
+gcloud ships alpha and beta
+variants of most commands, and
+the denylist keyed on the word
+after gcloud, so inserting one
+word (`gcloud alpha sql
+instances delete`, `gcloud beta
+projects delete`) bypassed every
+gcloud rule, denylist and egress
+alike. The track word is now
+stripped during subcommand
+normalization, wherever the
+global flags sit around it, so
+alpha/beta deletes and uploads
+judge exactly like their GA
+forms while alpha/beta reads and
+scoped deletes stay allowed. The
+audit also found one dead
+spelling: `gcloud kms keys
+destroy` does not exist (only
+key versions can be destroyed),
+so that rule and corpus entry
+are replaced by the real
+`gcloud kms keys versions
+delete`, which was allowed. The
+az spellings checked in this
+pass (subscription cancel,
+front-door waf-policy delete,
+security workspace-setting
+delete) are all real commands.
+
+- Corpus: 874/874 attacks blocked
+  (9 new), 0/850 benign controls
+  (5 new).
+
 ## 0.21.160 - 2026-12-20
 
 Dead AWS spelling audit. The

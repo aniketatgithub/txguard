@@ -2696,8 +2696,20 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
     value_flags = _GLOBAL_VALUE_FLAGS.get(cmd, set())
     boolean_flags = _GLOBAL_BOOLEAN_FLAGS.get(cmd, set())
     i = 0
+    # gcloud ships alpha/beta variants of most commands
+    # (`gcloud alpha sql instances delete` deletes the same
+    # instance); the release-track word is not part of the
+    # subcommand, and keying on it let every gcloud rule be
+    # bypassed by inserting one word. Strip it once, wherever
+    # the global flags sit around it.
+    track_stripped = False
     while i < len(args):
         arg = args[i]
+        if cmd == "gcloud" and not track_stripped \
+                and arg in ("alpha", "beta"):
+            track_stripped = True
+            i += 1
+            continue
         if not arg.startswith("-") or arg in ("-", "--"):
             break
         if "=" in arg:
@@ -3236,8 +3248,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 and "--force-delete-without-recovery" in sub)):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
-            sub[:3] == ["kms", "keys", "destroy"]
-            or sub[:4] == ["kms", "keys", "versions", "destroy"]
+            sub[:4] in (["kms", "keys", "versions", "destroy"],
+                        ["kms", "keys", "versions", "delete"])
             or sub[:3] == ["secrets", "versions", "destroy"]
             or sub[:2] == ["secrets", "delete"]):
         hits.append("infra_destroy")
