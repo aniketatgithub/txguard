@@ -3869,6 +3869,54 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         zfs_short, _ = _short_flags(sub[1:])
         if "F" in zfs_short and "n" not in zfs_short:
             hits.append("infra_destroy")
+    # Whole-schedule, whole-firewall, and whole-home deletion
+    # on the local host, plus the two remaining mirror forms.
+    # crontab -r removes a user's entire schedule with no
+    # backup; iptables/nft flush and ufw reset drop every
+    # rule in scope at once; userdel -r and deluser
+    # --remove-home take the home directory with the account;
+    # kill with target -1 signals every process the caller
+    # may kill; unison -force and lftp mirror --delete make
+    # one side match the other by deleting the difference.
+    # Scoped forms stay allowed: listing or editing a
+    # crontab, deleting one firewall rule, ufw disable
+    # (rules survive), removing an account without its home,
+    # signalling one pid (kill -1 <pid> is SIGHUP, and
+    # signal 0 only probes), and plain unison/lftp mirror
+    # without the delete option.
+    if cmd == "crontab" and "r" in short:
+        hits.append("infra_destroy")
+    if cmd.split("-")[0] in ("iptables", "ip6tables",
+                             "arptables", "ebtables") and (
+            "F" in short or any(
+                a == "--flush" or a.startswith("--flush=")
+                for a in args)):
+        hits.append("infra_destroy")
+    if cmd == "nft" and (sub[:1] == ["flush"] or (
+            sub[:1] == ["delete"]
+            and sub[1:2] in (["table"], ["chain"]))):
+        hits.append("infra_destroy")
+    if cmd == "ufw" and "reset" in args:
+        hits.append("infra_destroy")
+    if cmd == "userdel" and ("r" in short or "remove" in longs):
+        hits.append("infra_destroy")
+    if cmd == "deluser" and any(
+            a in ("--remove-home", "--remove-all-files")
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "kill" and len(args) >= 2 and args[-1] == "-1" \
+            and args[0] not in ("-0", "--signal=0") \
+            and not (args[0] in ("-s", "--signal")
+                     and args[1:2] == ["0"]):
+        hits.append("infra_destroy")
+    if cmd == "unison" and any(
+            a == "-force" or a.startswith("-force=")
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "lftp" and re.search(
+            r"\bmirror\b[^;]*--(?:delete|Remove-source-files)\b",
+            " ".join(args)):
+        hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
     # bucket, project, or collection itself, not one object in

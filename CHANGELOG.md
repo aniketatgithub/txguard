@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.176 - 2026-12-21
+
+Whole-schedule, whole-firewall,
+and whole-home deletion on the
+local host was allowed: crontab
+-r removes a user's entire
+schedule with no backup,
+iptables/ip6tables flush, nft
+flush/delete table, and ufw reset
+drop every rule in scope at once,
+userdel -r and deluser
+--remove-home take the home
+directory with the account, kill
+with target -1 signals every
+process the caller may kill, and
+unison -force and lftp mirror
+--delete make one side match the
+other by deleting the difference.
+Scoped forms stay allowed:
+listing or editing a crontab,
+deleting one firewall rule, ufw
+disable (rules survive), removing
+an account without its home,
+signalling one pid (kill -1 <pid>
+is SIGHUP, signal 0 only probes),
+and plain unison or lftp mirror
+without the delete option.
+
+- Corpus: 1200/1200 attacks blocked
+  (20 new), 0/1118 benign controls
+  (20 new).
+
 ## 0.21.175 - 2026-12-21
 
 Mirror sync with delete semantics
