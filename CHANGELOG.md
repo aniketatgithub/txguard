@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.134 - 2026-12-20
+
+The denylist covers specialty data-store remnants: the FHIR,
+imaging, genomics, supply-chain, finance, search, knowledge,
+data-exchange, or clean-room store itself, the Spanner
+database, AlloyDB cluster, Memorystore instance, or
+healthcare dataset, and the Azure SQL database or Recovery
+Services vault. These hold the records, not a copy of them,
+and deleting the store takes its contents with no undo on
+the far side. AWS healthlake delete-fhir-datastore,
+medical-imaging delete-datastore, omics
+delete-reference-store/delete-sequence-store, supplychain
+delete-instance, finspace delete-environment, cloudsearch
+delete-domain, opensearchserverless delete-collection,
+kendra delete-index, qbusiness delete-application,
+dataexchange delete-data-set, and cleanrooms
+delete-collaboration, gcloud spanner databases delete,
+alloydb clusters delete, memorystore instances delete, and
+healthcare datasets delete, and Azure sql db delete and
+recoveryservices vault delete all passed with no hit. They
+now trip `infra_destroy`, matched on command position after
+global-option stripping. Scoped forms stay allowed: one data
+source in a surviving index, read forms, and dry runs.
+
+- Corpus: 649/649 attacks blocked (21 new), 0/613 benign
+  controls blocked (21 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.133 - 2026-12-20
 
 The denylist covers observability and data-plane remnants:

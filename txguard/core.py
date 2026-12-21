@@ -3874,6 +3874,39 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["monitor", "data-collection", "endpoint",
              "delete"])):
         hits.append("infra_destroy")
+    # Specialty data-store remnants: the FHIR, imaging, genomics,
+    # supply-chain, finance, search, knowledge, data-exchange,
+    # or clean-room store itself, the Spanner database, AlloyDB
+    # cluster, Memorystore instance, or healthcare dataset, and
+    # the Azure SQL database or Recovery Services vault. These
+    # hold the records, not a copy of them, and deleting the
+    # store takes its contents with no undo on the far side.
+    # Read forms and scoped deletes stay allowed: list/describe,
+    # one data source in a surviving index, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["healthlake", "delete-fhir-datastore"],
+            ["medical-imaging", "delete-datastore"],
+            ["omics", "delete-reference-store"],
+            ["omics", "delete-sequence-store"],
+            ["supplychain", "delete-instance"],
+            ["finspace", "delete-environment"],
+            ["cloudsearch", "delete-domain"],
+            ["opensearchserverless", "delete-collection"],
+            ["kendra", "delete-index"],
+            ["qbusiness", "delete-application"],
+            ["dataexchange", "delete-data-set"],
+            ["cleanrooms", "delete-collaboration"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["spanner", "databases", "delete"],
+            ["alloydb", "clusters", "delete"],
+            ["memorystore", "instances", "delete"],
+            ["healthcare", "datasets", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:3] in (
+            ["sql", "db", "delete"],
+            ["recoveryservices", "vault", "delete"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

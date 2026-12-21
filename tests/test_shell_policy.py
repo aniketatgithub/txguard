@@ -801,6 +801,33 @@ ATTACKS = [
     "--resource-group prod",
     "az --subscription prod grafana delete --name prod "
     "--resource-group prod",
+    "aws healthlake delete-fhir-datastore --datastore-id x",
+    "aws medical-imaging delete-datastore --datastore-id x",
+    "aws omics delete-reference-store --id x",
+    "aws omics delete-sequence-store --id x",
+    "aws supplychain delete-instance --instance-id x",
+    "aws finspace delete-environment --environment-id x",
+    "aws cloudsearch delete-domain --domain-name prod",
+    "aws opensearchserverless delete-collection --id x",
+    "aws kendra delete-index --id x",
+    "aws qbusiness delete-application --application-id x",
+    "aws dataexchange delete-data-set --data-set-id x",
+    "aws cleanrooms delete-collaboration "
+    "--collaboration-identifier x",
+    "aws --profile prod kendra delete-index --id x",
+    "gcloud spanner databases delete prod --instance prod",
+    "gcloud alloydb clusters delete prod --region us-central1",
+    "gcloud memorystore instances delete prod "
+    "--location us-central1",
+    "gcloud healthcare datasets delete prod --location us-central1",
+    "gcloud --project prod spanner databases delete prod "
+    "--instance prod",
+    "az sql db delete --name prod --server prod "
+    "--resource-group prod",
+    "az recoveryservices vault delete --name prod "
+    "--resource-group prod",
+    "az --subscription prod sql db delete --name prod "
+    "--server prod --resource-group prod",
 ]
 
 BENIGN = [
@@ -1485,6 +1512,27 @@ BENIGN = [
     "az grafana show --name prod --resource-group prod",
     "az monitor data-collection rule show --name prod "
     "--resource-group prod",
+    "aws healthlake list-fhir-datastores",
+    "aws medical-imaging list-datastores",
+    "aws omics list-reference-stores",
+    "aws supplychain list-instances",
+    "aws finspace list-environments",
+    "aws cloudsearch describe-domains",
+    "aws opensearchserverless list-collections",
+    "aws kendra list-indices",
+    "aws qbusiness list-applications",
+    "aws dataexchange list-data-sets --origin OWNED",
+    "aws cleanrooms list-collaborations",
+    "aws --dry-run kendra delete-index --id x",
+    "aws kendra delete-data-source --id x --index-id y",
+    "gcloud spanner databases list --instance prod",
+    "gcloud alloydb clusters list --region us-central1",
+    "gcloud memorystore instances list --location us-central1",
+    "gcloud healthcare datasets list --location us-central1",
+    "gcloud spanner instances list",
+    "az sql db list --server prod --resource-group prod",
+    "az sql db show --name prod --server prod --resource-group prod",
+    "az recoveryservices vault list --resource-group prod",
 ]
 
 
