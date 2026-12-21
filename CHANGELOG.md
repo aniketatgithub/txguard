@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.138 - 2026-12-20
+
+The denylist covers media, location, and IoT remnants:
+the MediaTailor playback configuration, channel, or
+source location, Location Service map, tracker,
+geofence collection, route calculator, or place index,
+IVS chat room, IoT Events detector model or input, IoT
+TwinMaker workspace, GameLift Streams stream group, or
+Ground Station mission profile or dataflow endpoint
+group itself. Deleting the container drops the
+configured service other clients depend on, with no
+undo on the far side. AWS mediatailor
+delete-playback-configuration, delete-channel, and
+delete-source-location, location delete-map,
+delete-tracker, delete-geofence-collection,
+delete-route-calculator, and delete-place-index,
+ivschat delete-room, iotevents delete-detector-model
+and delete-input, iottwinmaker delete-workspace,
+gameliftstreams delete-stream-group, and groundstation
+delete-mission-profile and
+delete-dataflow-endpoint-group all passed with no hit.
+They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped forms
+stay allowed: one geofence in a surviving collection,
+one program in a surviving MediaTailor channel, one
+chat message, read forms, and dry runs.
+
+- Corpus: 703/703 attacks blocked (16 new), 0/668 benign
+  controls blocked (14 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.137 - 2026-12-20
 
 The denylist covers language and document AI remnants:

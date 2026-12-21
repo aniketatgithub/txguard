@@ -3984,6 +3984,37 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["comprehend", "delete-flywheel"],
             ["bedrock-agent", "delete-flow"]):
         hits.append("infra_destroy")
+    # Media, location, and IoT remnants: the MediaTailor
+    # playback configuration, channel, or source location,
+    # Location Service map, tracker, geofence collection,
+    # route calculator, or place index, IVS chat room, IoT
+    # Events detector model or input, IoT TwinMaker
+    # workspace, GameLift Streams stream group, or Ground
+    # Station mission profile or dataflow endpoint group
+    # itself. Deleting the container drops the configured
+    # service other clients depend on, with no undo on the
+    # far side. Scoped forms stay allowed: one geofence in
+    # a surviving collection, one program in a surviving
+    # MediaTailor channel, one chat message, read forms,
+    # dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["mediatailor", "delete-playback-configuration"],
+            ["mediatailor", "delete-channel"],
+            ["mediatailor", "delete-source-location"],
+            ["location", "delete-map"],
+            ["location", "delete-tracker"],
+            ["location", "delete-geofence-collection"],
+            ["location", "delete-route-calculator"],
+            ["location", "delete-place-index"],
+            ["ivschat", "delete-room"],
+            ["iotevents", "delete-detector-model"],
+            ["iotevents", "delete-input"],
+            ["iottwinmaker", "delete-workspace"],
+            ["gameliftstreams", "delete-stream-group"],
+            ["groundstation", "delete-mission-profile"],
+            ["groundstation",
+             "delete-dataflow-endpoint-group"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

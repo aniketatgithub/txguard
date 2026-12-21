@@ -885,6 +885,32 @@ ATTACKS = [
     "--flow-identifier x",
     "aws --profile prod transcribe delete-language-model "
     "--model-name prod",
+    "aws mediatailor delete-playback-configuration "
+    "--name prod",
+    "aws mediatailor delete-channel --channel-name prod",
+    "aws mediatailor delete-source-location "
+    "--source-location-name prod",
+    "aws location delete-map --map-name prod",
+    "aws location delete-tracker --tracker-name prod",
+    "aws location delete-geofence-collection "
+    "--collection-name prod",
+    "aws location delete-route-calculator "
+    "--calculator-name prod",
+    "aws location delete-place-index --index-name prod",
+    "aws ivschat delete-room --identifier x",
+    "aws iotevents delete-detector-model "
+    "--detector-model-name prod",
+    "aws iotevents delete-input --input-name prod",
+    "aws iottwinmaker delete-workspace "
+    "--workspace-id prod",
+    "aws gameliftstreams delete-stream-group "
+    "--identifier x",
+    "aws groundstation delete-mission-profile "
+    "--mission-profile-id x",
+    "aws groundstation delete-dataflow-endpoint-group "
+    "--dataflow-endpoint-group-id x",
+    "aws --profile prod location delete-tracker "
+    "--tracker-name prod",
 ]
 
 BENIGN = [
@@ -1640,6 +1666,24 @@ BENIGN = [
     "--transcription-job-name x",
     "aws --dry-run transcribe delete-language-model "
     "--model-name prod",
+    "aws mediatailor list-playback-configurations",
+    "aws mediatailor list-channels",
+    "aws location list-maps",
+    "aws location list-trackers",
+    "aws location list-geofence-collections",
+    "aws ivschat list-rooms",
+    "aws iotevents list-detector-models",
+    "aws iottwinmaker list-workspaces",
+    "aws gameliftstreams list-stream-groups",
+    "aws groundstation list-mission-profiles",
+    "aws location delete-geofence --collection-name prod "
+    "--geofence-id x",
+    "aws mediatailor delete-program --channel-name prod "
+    "--program-name x",
+    "aws ivschat delete-message --id x "
+    "--room-identifier y",
+    "aws --dry-run location delete-tracker "
+    "--tracker-name prod",
 ]
 
 
