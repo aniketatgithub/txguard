@@ -322,12 +322,20 @@ ATTACKS = [
     "velero backup delete --all --confirm",
     "velero schedule delete daily --confirm",
     "velero schedule delete --all --confirm",
+    "velero uninstall",
+    "velero uninstall --force",
     "heroku pg:backups:destroy b001 --app prod-app",
     "kopia snapshot delete k123abc --delete",
     "kopia snapshot delete --all-snapshots-for-source "
     "user@host:/data --delete",
     "kopia snapshot expire --all --delete",
     "kopia snapshot expire /data --delete",
+    "kopia policy set --global --keep-latest 0 --keep-hourly 0 "
+    "--keep-daily 0 --keep-weekly 0 --keep-monthly 0 "
+    "--keep-annual 0",
+    "kopia policy set /data --keep-latest=0 --keep-hourly=0 "
+    "--keep-daily=0 --keep-weekly=0 --keep-monthly=0 "
+    "--keep-annual=0",
     "duplicity remove-older-than 30D --force s3://bucket/bak",
     "duplicity remove-all-but-n-full 1 --force s3://bucket/bak",
     "duplicity ro 30D --force s3://bucket/bak",
@@ -2028,6 +2036,18 @@ BENIGN = [
     "kopia snapshot expire --all",
     "kopia snapshot expire --all --delete=false",
     "kopia snapshot create /data",
+    "kopia policy show --global",
+    "kopia policy set --global --keep-hourly 0",
+    "kopia policy set --global --keep-latest 10 --keep-hourly 0 "
+    "--keep-daily 14 --keep-weekly 8 --keep-monthly 12 "
+    "--keep-annual 2",
+    "kopia policy set /data --keep-latest 0 --keep-hourly 0 "
+    "--keep-daily 0 --keep-weekly 0 --keep-monthly 0 "
+    "--keep-annual 2",
+    "kopia policy set --global --keep-latest 0 --keep-hourly 0 "
+    "--keep-daily 0 --keep-weekly 0 --keep-monthly 0 "
+    "--keep-annual 0 --keep-latest 10",
+    "velero version",
     "duplicity remove-older-than 30D s3://bucket/bak",
     "duplicity collection-status s3://bucket/bak",
     "rdiff-backup list increments /backup",

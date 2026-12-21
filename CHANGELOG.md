@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.187 - 2026-12-21
+
+Velero uninstall and zeroed Kopia
+retention were allowed: velero
+uninstall removes the namespace, CRDs,
+and RBAC, every Backup and Schedule
+record with them, like istioctl
+uninstall; the objects in the bucket
+survive but nothing is left that can
+restore them. Kopia retention is the
+union of the six keep-* counts, so a
+policy set zeroing all six leaves no
+rule that claims any snapshot and the
+next snapshot run expires the whole
+history, like borg prune --keep-daily
+0. Zeroing one count (the common
+--keep-hourly 0 tuning), a sane full
+policy, policy show, and velero
+version stay allowed.
+
+- Corpus: 1374/1374 attacks blocked
+  (4 new), 0/1304 benign controls
+  (6 new).
+
 ## 0.21.186 - 2026-12-21
 
 Confirmed Kopia snapshot deletion and

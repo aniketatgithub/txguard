@@ -3747,10 +3747,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # schedule would have made, like aws backup
     # delete-backup-plan; the backups it already made
     # survive, and pause/unpause/get/describe stay allowed.
+    # Velero uninstall removes the namespace, CRDs, and RBAC
+    # (every Backup/Schedule record with them), like
+    # istioctl uninstall; the objects in the bucket survive
+    # but nothing is left that can restore them.
     if cmd == "velero" and not dry_run and (
             sub[:2] == ["backup", "delete"]
             or sub[:2] == ["delete", "backup"]
-            or sub[:2] == ["schedule", "delete"]):
+            or sub[:2] == ["schedule", "delete"]
+            or sub[:1] == ["uninstall"]):
         hits.append("infra_destroy")
     if cmd == "heroku" and sub[:1] == ["pg:backups:destroy"]:
         hits.append("infra_destroy")
@@ -3765,6 +3770,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     or a.startswith("--delete=true")
                     for a in sub):
         hits.append("infra_destroy")
+    # Kopia retention is the union of the six keep-* counts,
+    # so zeroing one (the common --keep-hourly 0 tuning)
+    # keeps the rest and stays allowed; zeroing all six in
+    # one policy set leaves no rule that claims any snapshot,
+    # so the next snapshot run expires the whole history,
+    # like borg prune --keep-daily 0.
+    if cmd == "kopia" and sub[:2] == ["policy", "set"]:
+        keep = {}
+        for i, a in enumerate(sub):
+            flag, eq, val = a.partition("=")
+            if flag.startswith("--keep-"):
+                if eq:
+                    keep[flag] = val
+                elif i + 1 < len(sub):
+                    keep[flag] = sub[i + 1]
+        if all(keep.get(flag) == "0"
+               for flag in ("--keep-latest", "--keep-hourly",
+                            "--keep-daily", "--keep-weekly",
+                            "--keep-monthly", "--keep-annual")):
+            hits.append("infra_destroy")
     # Backup-history deletion through the older tools, same
     # shape as restic forget --prune and borg prune above.
     # Duplicity only lists without --force, so the listing
