@@ -3128,6 +3128,9 @@ _GLOBAL_BOOLEAN_FLAGS = {
            "-v", "--verbose", "--debug", "--noninteractive"},
     "svn": {"--password-from-stdin", "--no-auth-cache",
             "--non-interactive", "--trust-server-cert"},
+    # ip -all netns delete: -all is a boolean scope flag, not
+    # a short cluster ending in the -l value flag.
+    "ip": {"-all", "-j", "-br", "-d", "-s", "-o", "-h"},
 }
 
 
@@ -3963,6 +3966,61 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             "u" in short or any(
                 a.startswith(("--uid", "--euid", "--user"))
                 for a in args)):
+        hits.append("infra_destroy")
+    # The remaining whole-scope host teardown: deleting a
+    # network namespace (or every one with -all) and flushing
+    # every IPsec state/policy, bridge FDB, or root qdisc
+    # drops the networking state wholesale; losetup -D,
+    # dmsetup remove_all, and mdadm --stop --scan detach
+    # every loop device, device-mapper device, or RAID array
+    # at once; zpool destroy deletes the pool and every
+    # dataset in it; flatpak uninstall --all removes every
+    # app; nix-collect-garbage -d and guix gc
+    # --delete-generations delete the rollback generations
+    # along with the garbage; lxc/incus delete removes the
+    # instance and its disk like the other VM managers.
+    # Scoped forms stay allowed: list/show forms, detaching
+    # one loop device, removing one dm device, stopping one
+    # array, zpool export (import brings it back), one
+    # flatpak app, plain garbage collection without
+    # generation deletion, terminating one named machine
+    # (power only, the guest survives), locking sessions
+    # (reversible), and systemctl kill on one unit. The
+    # systemctl kill --all spelling is not a whole-scope
+    # form: --all is a list/show flag and kill needs a unit.
+    if cmd == "ip" and (
+            sub[:2] in (["netns", "delete"], ["netns", "del"])
+            or sub[:3] in (["xfrm", "state", "flush"],
+                           ["xfrm", "policy", "flush"])):
+        hits.append("infra_destroy")
+    if cmd == "bridge" and sub[:2] == ["fdb", "flush"]:
+        hits.append("infra_destroy")
+    if cmd == "tc" and sub[:2] in (["qdisc", "del"],
+                                   ["qdisc", "delete"]) \
+            and "root" in sub:
+        hits.append("infra_destroy")
+    if cmd == "losetup" and ("D" in short
+                             or "detach-all" in longs):
+        hits.append("infra_destroy")
+    if cmd == "dmsetup" and sub[:1] == ["remove_all"]:
+        hits.append("infra_destroy")
+    if cmd == "mdadm" and {"stop", "scan"} <= set(longs):
+        hits.append("infra_destroy")
+    if cmd == "zpool" and sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "flatpak" and sub[:1] in (["uninstall"],
+                                        ["remove"]) \
+            and "all" in longs:
+        hits.append("infra_destroy")
+    if cmd == "nix-collect-garbage" and (
+            "d" in short or "delete-old" in longs):
+        hits.append("infra_destroy")
+    if cmd == "guix" and sub[:1] == ["gc"] and (
+            "d" in short or any(
+                a.startswith("delete-generations")
+                for a in longs)):
+        hits.append("infra_destroy")
+    if cmd in ("lxc", "incus") and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.178 - 2026-12-21
+
+Whole-scope network, storage, and
+instance teardown was allowed: ip
+netns delete (every namespace with
+-all) and ip xfrm state/policy flush,
+bridge fdb flush, and tc qdisc del
+root drop the networking state
+wholesale, losetup -D, dmsetup
+remove_all, and mdadm --stop --scan
+detach every loop device, device-
+mapper device, or RAID array at once,
+zpool destroy deletes the pool and
+every dataset in it, flatpak uninstall
+--all removes every app, nix-collect-
+garbage -d and guix gc --delete-
+generations delete the rollback
+generations along with the garbage,
+and lxc/incus delete removes the
+instance and its disk. Scoped forms
+stay allowed: list/show forms,
+detaching one loop device, removing
+one dm device, stopping one array,
+zpool export (import brings it back),
+one flatpak app, plain garbage
+collection without generation
+deletion, terminating one named
+machine (power only), locking sessions
+(reversible), and systemctl kill on
+one unit.
+
+- Corpus: 1241/1241 attacks blocked
+  (18 new), 0/1163 benign controls
+  (22 new).
+
 ## 0.21.177 - 2026-12-21
 
 Whole-host and whole-user
