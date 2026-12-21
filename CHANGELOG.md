@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.173 - 2026-12-21
+
+Backup-retention pruning and mass
+snapshot deletion were allowed:
+btrbk prune (and --wipe, all but
+the latest), backintime
+remove/smart-remove, and duplicacy
+prune delete the backup history
+itself, the same shape as borg
+prune. A zfs snapshot range
+(@first%last), comma list, or
+-r/-R recursive destroy is mass
+snapshot deletion, and finch
+system prune cleans unused
+volumes by default. Dry runs,
+btrbk clean, one named zfs
+snapshot, listing, and image-only
+prune stay allowed.
+
+- Corpus: 1140/1140 attacks blocked
+  (14 new), 0/1060 benign controls
+  (11 new).
+
 ## 0.21.172 - 2026-12-21
 
 Snapshot deletion and

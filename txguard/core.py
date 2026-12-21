@@ -3028,6 +3028,10 @@ _GLOBAL_VALUE_FLAGS = {
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
     "snapper": {"-c", "--config", "--root-prefix"},
+    "btrbk": {"-c", "--config", "-l", "--loglevel", "--format",
+              "--exclude", "--lockfile", "--override"},
+    "backintime": {"--config", "--share-path", "--profile",
+                   "--profile-id"},
     "crictl": {"-r", "--runtime-endpoint", "-i",
                "--image-endpoint", "-t", "--timeout", "-c",
                "--config"},
@@ -3710,6 +3714,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                                 and "d" in a[1:])
             for a in args):
         hits.append("infra_destroy")
+    # Retention pruning through the remaining backup tools,
+    # same shape as borg prune above: btrbk prune deletes
+    # snapshots and backups to the configured retention and
+    # --wipe deletes all but the latest; backintime
+    # remove/smart-remove deletes its snapshots; duplicacy
+    # prune deletes revisions and chunks. Dry runs, btrbk
+    # clean (incomplete backups only), routine runs that
+    # preserve, and listing stay allowed.
+    if cmd == "btrbk" and not dry_run and "-n" not in args \
+            and "--preserve" not in args and "-p" not in args \
+            and (sub[:1] == ["prune"] or "--wipe" in args):
+        hits.append("infra_destroy")
+    if cmd == "backintime" and (
+            sub[:1] in (["remove"],
+                        ["remove-and-do-not-ask-again"],
+                        ["smart-remove"])
+            or any(a in ("--remove",
+                         "--remove-and-do-not-ask-again",
+                         "--smart-remove") for a in args)):
+        hits.append("infra_destroy")
+    if cmd == "duplicacy" and sub[:1] == ["prune"] \
+            and not dry_run and "-dry-run" not in args \
+            and "-d" not in args:
+        hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
@@ -4191,10 +4219,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     # Local volume managers are the same shape on the host: a
     # dataset or logical volume destroy takes every file in it.
-    # Destroying one named snapshot (@name) stays allowed.
-    if cmd == "zfs" and sub[:1] == ["destroy"] and any(
-            "@" not in a for a in _targets(sub[1:])):
-        hits.append("infra_destroy")
+    # Destroying one named snapshot (@name) stays allowed, but
+    # a snapshot range (@first%last), a comma list, or -r/-R
+    # (descendants, clones and their children) is mass
+    # snapshot deletion. The -n form only prints.
+    if cmd == "zfs" and sub[:1] == ["destroy"]:
+        zfs_short, _ = _short_flags(sub[1:])
+        if "n" not in zfs_short and (
+                zfs_short & {"r", "R"}
+                or any("@" not in a or "%" in a or "," in a
+                       for a in _targets(sub[1:]))):
+            hits.append("infra_destroy")
     if cmd in ("lvremove", "vgremove") and _targets(args):
         hits.append("infra_destroy")
     # Whole deployed-app / stack / registry destruction: the
@@ -5336,6 +5371,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
                 and "--volumes" in sub)):
+        hits.append("infra_destroy")
+    # Finch system prune cleans unused volumes by default,
+    # no --volumes opt-in needed, so the plain form counts.
+    if cmd == "finch" and sub[:2] == ["system", "prune"]:
         hits.append("infra_destroy")
     # Whole local container store: podman system reset removes
     # every pod, container, image, network, volume, and the
