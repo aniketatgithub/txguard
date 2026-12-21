@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.21.174 - 2026-12-21
+
+Backup wrappers, snapshot pruning,
+and whole-store deletion through
+alternate clients were allowed:
+borgmatic prune/delete drive borg
+from a config file, sanoid
+--prune-snapshots/--force-prune/
+--cron purge expired ZFS snapshots,
+syncoid --delete-target-snapshots
+and --force-delete destroy target
+snapshots or the target dataset,
+attic delete and duplicati
+delete/purge drop backup history,
+restic forget with a --keep-*
+retention policy deletes snapshots
+even without --prune, azcopy
+remove --recursive empties a
+container, garage bucket delete
+removes the bucket, finch vm
+remove deletes the VM disk, finch
+volume rm/prune match docker, and
+zfs rollback -r/-R destroys every
+newer snapshot. Dry runs, sanoid
+--readonly, one named object or
+snapshot, plain rollback/restore
+to one snapshot, listing, and
+creating stay allowed.
+
+- Corpus: 1159/1159 attacks blocked
+  (19 new), 0/1077 benign controls
+  (17 new).
+
 ## 0.21.173 - 2026-12-21
 
 Backup-retention pruning and mass

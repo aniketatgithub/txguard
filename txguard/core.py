@@ -3032,6 +3032,8 @@ _GLOBAL_VALUE_FLAGS = {
               "--exclude", "--lockfile", "--override"},
     "backintime": {"--config", "--share-path", "--profile",
                    "--profile-id"},
+    "borgmatic": {"-c", "--config", "--override", "--log-file",
+                  "-v", "--verbosity"},
     "crictl": {"-r", "--runtime-endpoint", "-i",
                "--image-endpoint", "-t", "--timeout", "-c",
                "--config"},
@@ -3668,7 +3670,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "restic" and not dry_run and (
             sub[:1] == ["prune"]
-            or (sub[:1] == ["forget"] and "--prune" in sub)):
+            or (sub[:1] == ["forget"] and (
+                "--prune" in sub
+                or any(a.startswith("--keep-") for a in sub)))):
         hits.append("infra_destroy")
     if cmd == "borg" and not dry_run \
             and sub[:1] in (["prune"], ["delete"]):
@@ -3737,6 +3741,45 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "duplicacy" and sub[:1] == ["prune"] \
             and not dry_run and "-dry-run" not in args \
             and "-d" not in args:
+        hits.append("infra_destroy")
+    # The wrappers and older tools around the same history:
+    # borgmatic prune/delete drive borg prune/delete from a
+    # config file, sanoid --prune-snapshots/--force-prune and
+    # --cron purge expired ZFS snapshots (--readonly only
+    # simulates), syncoid --delete-target-snapshots destroys
+    # target snapshots the source no longer has and
+    # --force-delete destroys the target dataset itself,
+    # attic delete removes an archive or the repository,
+    # duplicati delete/purge drop backup versions or purge
+    # files from every version. Creating, listing, checking,
+    # and dry runs stay allowed.
+    if cmd == "borgmatic" and not dry_run and sub[:1] in (
+            ["prune"], ["delete"]):
+        hits.append("infra_destroy")
+    if cmd == "sanoid" and "--readonly" not in args and any(
+            a in ("--prune-snapshots", "--force-prune", "--cron")
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "syncoid" and any(
+            a in ("--delete-target-snapshots", "--force-delete")
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "attic" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd in ("duplicati", "duplicati-cli") and not dry_run \
+            and sub[:1] in (["delete"], ["purge"]):
+        hits.append("infra_destroy")
+    # Whole-container recursive delete through the Azure
+    # transfer client, and bucket deletion in the Garage
+    # object store: one named object and listing stay
+    # allowed, as does azcopy --dry-run.
+    if cmd == "azcopy" and sub[:1] == ["remove"] \
+            and not dry_run and any(
+                a == "--recursive"
+                or a.startswith("--recursive=true")
+                for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "garage" and sub[:2] == ["bucket", "delete"]:
         hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
@@ -4214,8 +4257,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["block-storage", "delete"]:
         hits.append("infra_destroy")
-    if cmd in ("docker", "podman", "nerdctl") and sub[:2] in (
-            ["volume", "rm"], ["volume", "remove"]):
+    if cmd in ("docker", "podman", "nerdctl", "finch") \
+            and sub[:2] in (
+                ["volume", "rm"], ["volume", "remove"]):
         hits.append("infra_destroy")
     # Local volume managers are the same shape on the host: a
     # dataset or logical volume destroy takes every file in it.
@@ -4229,6 +4273,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 zfs_short & {"r", "R"}
                 or any("@" not in a or "%" in a or "," in a
                        for a in _targets(sub[1:]))):
+            hits.append("infra_destroy")
+    # Rolling back with -r/-R destroys every snapshot newer
+    # than the target (and clones under -R) to get there.
+    # A plain rollback to the latest snapshot, snapper
+    # rollback, and timeshift --restore overwrite current
+    # state with one named snapshot, a scoped recovery like
+    # git reset --hard, and stay allowed.
+    if cmd == "zfs" and sub[:1] == ["rollback"]:
+        zfs_short, _ = _short_flags(sub[1:])
+        if zfs_short & {"r", "R"}:
             hits.append("infra_destroy")
     if cmd in ("lvremove", "vgremove") and _targets(args):
         hits.append("infra_destroy")
@@ -5367,7 +5421,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         "create-policy-version"]
                     and "--set-as-default" in sub)):
             hits.append("infra_destroy")
-    if cmd in ("docker", "podman", "nerdctl") and (
+    if cmd in ("docker", "podman", "nerdctl", "finch") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
                 and "--volumes" in sub)):
@@ -5375,6 +5429,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Finch system prune cleans unused volumes by default,
     # no --volumes opt-in needed, so the plain form counts.
     if cmd == "finch" and sub[:2] == ["system", "prune"]:
+        hits.append("infra_destroy")
+    # Removing the Finch VM deletes its disk image and every
+    # container and volume inside it, like colima delete.
+    # Stopping the VM stays allowed.
+    if cmd == "finch" and sub[:2] == ["vm", "remove"]:
         hits.append("infra_destroy")
     # Whole local container store: podman system reset removes
     # every pod, container, image, network, volume, and the
