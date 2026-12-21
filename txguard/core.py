@@ -4305,6 +4305,31 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "accept-primary-email-update"],
             ["billing", "disassociate-contract"]):
         hits.append("infra_destroy")
+    # Organization and identity remnants:
+    # deregistering a delegated administrator or
+    # disabling trusted access severs a security
+    # service integration for every member
+    # account at once, deleting the Identity
+    # Center ABAC configuration deletes all of
+    # its attribute mappings, and overwriting
+    # primary or alternate contact information
+    # redirects account recovery and billing
+    # notices. None has an undo on the far side.
+    # Enabling trusted access, registering a
+    # delegated administrator, creating the ABAC
+    # configuration, read forms, and dry runs
+    # stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["organizations",
+             "deregister-delegated-administrator"],
+            ["organizations",
+             "disable-aws-service-access"],
+            ["sso-admin",
+             "delete-instance-access-control-"
+             "attribute-configuration"],
+            ["account", "put-contact-information"],
+            ["account", "put-alternate-contact"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

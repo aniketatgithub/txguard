@@ -1113,6 +1113,24 @@ ATTACKS = [
     "--primary-email x@y.z",
     "aws billing disassociate-contract "
     "--contract-arn x",
+    "aws organizations "
+    "deregister-delegated-administrator "
+    "--account-id 1 --service-principal "
+    "guardduty.amazonaws.com",
+    "aws --profile prod organizations "
+    "disable-aws-service-access "
+    "--service-principal guardduty.amazonaws.com",
+    "aws sso-admin "
+    "delete-instance-access-control-"
+    "attribute-configuration --instance-arn arn:x",
+    "aws account put-contact-information "
+    "--contact-information FullName=x",
+    "aws account put-alternate-contact "
+    "--alternate-contact-type BILLING "
+    "--email-address x@y.z",
+    "aws organizations "
+    "disable-aws-service-access "
+    "--service-principal securityhub.amazonaws.com",
 ]
 
 BENIGN = [
@@ -2040,6 +2058,23 @@ BENIGN = [
     "update-enrollment-status --status Inactive",
     "aws --dry-run account disable-region "
     "--region-name eu-west-1",
+    "aws organizations enable-aws-service-access "
+    "--service-principal guardduty.amazonaws.com",
+    "aws organizations "
+    "register-delegated-administrator "
+    "--account-id 1 --service-principal "
+    "guardduty.amazonaws.com",
+    "aws organizations "
+    "list-delegated-administrators",
+    "aws sso-admin "
+    "create-instance-access-control-"
+    "attribute-configuration --instance-arn arn:x",
+    "aws account get-contact-information",
+    "aws account get-alternate-contact "
+    "--alternate-contact-type BILLING",
+    "aws --dry-run organizations "
+    "disable-aws-service-access "
+    "--service-principal guardduty.amazonaws.com",
 ]
 
 

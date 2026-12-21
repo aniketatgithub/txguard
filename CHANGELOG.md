@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.150 - 2026-12-20
+
+The denylist covers organization and identity
+remnants: deregistering a delegated
+administrator or disabling trusted access
+severs a security service integration for
+every member account at once, deleting the
+IAM Identity Center ABAC configuration
+deletes all of its attribute mappings, and
+overwriting primary or alternate contact
+information redirects account recovery and
+billing notices. AWS organizations
+deregister-delegated-administrator and
+disable-aws-service-access, sso-admin
+delete-instance-access-control-attribute-
+configuration, and account
+put-contact-information and
+put-alternate-contact all passed with no hit.
+They now trip `infra_destroy`, matched on
+command position after global-option
+stripping. Enabling trusted access,
+registering a delegated administrator,
+creating the ABAC configuration, read forms,
+and dry runs stay allowed.
+
+- Corpus: 816/816 attacks blocked (6 new),
+  0/780 benign controls blocked (7 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.149 - 2026-12-20
 
 The denylist covers account identity
