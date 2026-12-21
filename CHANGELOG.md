@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.143 - 2026-12-20
+
+The denylist covers IoT, FleetWise, Greengrass,
+Timestream, Entity Resolution, DataZone, ARC zonal
+shift, and B2B Data Interchange remnants: the IoT
+billing group or job template the fleet runs on, the
+FleetWise fleet or campaign collecting vehicle data,
+the Greengrass component deployed to edge devices,
+the Timestream scheduled query materializing
+reports, the Entity Resolution workflow or schema
+mapping matching records, the DataZone project
+holding governed assets, the zonal autoshift
+configuration protecting a load balancer, and the
+B2BI transformer or profile trading partners depend
+on. Deleting the container drops the configured
+service other clients depend on, with no undo on the
+far side. AWS iot delete-billing-group and
+delete-job-template, iotfleetwise delete-fleet and
+delete-campaign, greengrassv2 delete-component,
+timestream-query delete-scheduled-query,
+entityresolution delete-workflow and
+delete-schema-mapping, datazone delete-project,
+arc-zonal-shift delete-zonal-autoshift-configuration,
+and b2bi delete-transformer and delete-profile all
+passed with no hit. They now trip `infra_destroy`,
+matched on command position after global-option
+stripping. Scoped forms stay allowed: one IoT
+certificate, one FleetWise vehicle, read forms, and
+dry runs.
+
+- Corpus: 765/765 attacks blocked (13 new), 0/728
+  benign controls blocked (12 new). Bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.142 - 2026-12-20
 
 The denylist covers AppSync, IoT Analytics, IoT

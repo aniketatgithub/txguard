@@ -989,6 +989,28 @@ ATTACKS = [
     "--campaign-arn x",
     "aws --profile prod appsync delete-graphql-api "
     "--api-id x",
+    "aws iot delete-billing-group "
+    "--billing-group-name prod",
+    "aws iot delete-job-template --job-template-id x",
+    "aws iotfleetwise delete-fleet --fleet-id x",
+    "aws iotfleetwise delete-campaign "
+    "--campaign-name prod",
+    "aws greengrassv2 delete-component --arn x",
+    "aws timestream-query delete-scheduled-query "
+    "--scheduled-query-arn x",
+    "aws entityresolution delete-workflow "
+    "--workflow-name prod",
+    "aws entityresolution delete-schema-mapping "
+    "--schema-name prod",
+    "aws datazone delete-project "
+    "--domain-identifier x --identifier y",
+    "aws arc-zonal-shift "
+    "delete-zonal-autoshift-configuration "
+    "--zonal-autoshift-arn x",
+    "aws b2bi delete-transformer --transformer-id x",
+    "aws b2bi delete-profile --profile-id x",
+    "aws --profile prod iot delete-billing-group "
+    "--billing-group-name prod",
 ]
 
 BENIGN = [
@@ -1826,6 +1848,20 @@ BENIGN = [
     "aws appsync delete-api-key --api-id x --id y",
     "aws --dry-run appsync delete-graphql-api "
     "--api-id x",
+    "aws iot list-billing-groups",
+    "aws iot describe-job-template --job-template-id x",
+    "aws iotfleetwise list-fleets",
+    "aws greengrassv2 list-components",
+    "aws timestream-query list-scheduled-queries",
+    "aws entityresolution list-workflows",
+    "aws datazone list-projects --domain-identifier x",
+    "aws arc-zonal-shift "
+    "list-zonal-autoshift-configurations",
+    "aws b2bi list-transformers",
+    "aws iot delete-certificate --certificate-id x",
+    "aws iotfleetwise delete-vehicle --vehicle-name v1",
+    "aws --dry-run iot delete-billing-group "
+    "--billing-group-name prod",
 ]
 
 

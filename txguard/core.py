@@ -4126,6 +4126,38 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["iotsitewise", "delete-project"],
             ["personalize", "delete-campaign"]):
         hits.append("infra_destroy")
+    # IoT, FleetWise, Greengrass, Timestream,
+    # Entity Resolution, DataZone, ARC zonal shift,
+    # and B2B Data Interchange remnants: the IoT
+    # billing group or job template the fleet runs
+    # on, the FleetWise fleet or campaign collecting
+    # vehicle data, the Greengrass component deployed
+    # to edge devices, the Timestream scheduled query
+    # materializing reports, the Entity Resolution
+    # workflow or schema mapping matching records,
+    # the DataZone project holding governed assets,
+    # the zonal autoshift configuration protecting a
+    # load balancer, and the B2BI transformer or
+    # profile trading partners depend on. Deleting
+    # the container drops the configured service other
+    # clients depend on, with no undo on the far side.
+    # Scoped forms stay allowed: one IoT certificate,
+    # one FleetWise vehicle, read forms, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iot", "delete-billing-group"],
+            ["iot", "delete-job-template"],
+            ["iotfleetwise", "delete-fleet"],
+            ["iotfleetwise", "delete-campaign"],
+            ["greengrassv2", "delete-component"],
+            ["timestream-query", "delete-scheduled-query"],
+            ["entityresolution", "delete-workflow"],
+            ["entityresolution", "delete-schema-mapping"],
+            ["datazone", "delete-project"],
+            ["arc-zonal-shift",
+             "delete-zonal-autoshift-configuration"],
+            ["b2bi", "delete-transformer"],
+            ["b2bi", "delete-profile"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
