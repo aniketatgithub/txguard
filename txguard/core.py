@@ -3525,6 +3525,45 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # as do terraform workspace list/select and pulumi stack ls.
     if cmd in ("eksctl", "kind") and sub[:2] == ["delete", "cluster"]:
         hits.append("infra_destroy")
+    # Node-pool deletion is the same shape one level down:
+    # every node in the pool is drained and terminated, its
+    # workloads evicted, and node-local data gone, with no
+    # undo on the far side. Scoped forms stay allowed:
+    # get/describe/show reads, scaling a pool (the pool
+    # definition survives and can scale back), a kops
+    # instancegroup delete without --yes (preview only,
+    # like delete cluster), and openshift-install destroy
+    # bootstrap (the temporary bootstrap node, removed as
+    # a normal install step).
+    if cmd == "eksctl" and sub[:2] == ["delete", "nodegroup"]:
+        hits.append("infra_destroy")
+    if cmd == "aws" and sub[:2] == ["eks", "delete-nodegroup"]:
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] == [
+            "container", "node-pools", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:3] == ["aks", "nodepool", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:4] in (
+            ["kubernetes", "cluster", "node-pool", "delete"],
+            ["k8s", "cluster", "node-pool", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "scw" and sub[:3] == ["k8s", "pool", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] == ["lke", "pool-delete"]:
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:3] == [
+            "kubernetes", "node-pool", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "ibmcloud" and sub[:3] in (
+            ["ks", "worker-pool", "rm"],
+            ["oc", "worker-pool", "rm"]):
+        hits.append("infra_destroy")
+    if cmd == "oci" and sub[:3] == ["ce", "node-pool", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "kops" and sub[:2] == ["delete", "instancegroup"] \
+            and ("--yes" in sub or "-y" in sub):
+        hits.append("infra_destroy")
     if cmd == "minikube" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd == "k3d" and sub[:2] == ["cluster", "delete"]:

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.184 - 2026-12-21
+
+Node-pool deletion was allowed:
+eksctl delete nodegroup, aws eks
+delete-nodegroup, gcloud container
+node-pools delete, az aks nodepool
+delete, doctl kubernetes cluster
+node-pool delete, scw k8s pool delete,
+linode-cli lke pool-delete, vultr-cli
+kubernetes node-pool delete, ibmcloud
+ks/oc worker-pool rm, oci ce node-pool
+delete, and kops delete instancegroup
+--yes drain and terminate every node
+in the pool, evict its workloads, and
+lose node-local data with no undo on
+the far side, like the whole-cluster
+deletes already covered. Scoped forms
+stay allowed: get/describe/show reads,
+scaling a pool to zero (the pool
+definition survives and can scale
+back), a kops instancegroup delete
+without --yes (preview only), and
+openshift-install destroy bootstrap
+(the temporary bootstrap node, removed
+as a normal install step).
+
+- Corpus: 1354/1354 attacks blocked
+  (14 new), 0/1280 benign controls
+  (16 new).
+
 ## 0.21.183 - 2026-12-21
 
 Identity-store destruction was
