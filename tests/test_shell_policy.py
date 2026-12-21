@@ -1229,6 +1229,36 @@ ATTACKS = [
     "--policy-document file://t.json",
     "aws iam update-login-profile "
     "--user-name bob --password x",
+    "aws iam attach-role-policy "
+    "--role-name app --policy-arn "
+    "arn:aws:iam::aws:policy/AdministratorAccess",
+    "aws iam attach-user-policy "
+    "--user-name bob --policy-arn="
+    "arn:aws:iam::aws:policy/AdministratorAccess",
+    "aws iam attach-group-policy "
+    "--group-name devs --policy-arn "
+    "arn:aws:iam::aws:policy/IAMFullAccess",
+    "aws sso-admin "
+    "attach-managed-policy-to-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--managed-policy-arn "
+    "arn:aws:iam::aws:policy/AdministratorAccess",
+    "aws iam put-role-policy "
+    "--role-name app --policy-name x "
+    "--policy-document '{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"*\"}]}'",
+    "aws iam put-user-policy "
+    "--user-name bob --policy-name x "
+    "--policy-document "
+    "'{\"Action\":\"*:*\",\"Resource\":\"*\"}'",
+    "aws iam create-policy-version "
+    "--policy-arn arn:x --set-as-default "
+    "--policy-document '{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"*\"}]}'",
+    "aws sso-admin "
+    "put-inline-policy-to-permission-set "
+    "--instance-arn arn:x "
+    "--permission-set-arn arn:y "
+    "--inline-policy '{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"*\"}]}'",
 ]
 
 BENIGN = [
@@ -2297,6 +2327,37 @@ BENIGN = [
     "update-assume-role-policy "
     "--role-name app "
     "--policy-document file://t.json",
+    "aws iam attach-role-policy "
+    "--role-name app --policy-arn "
+    "arn:aws:iam::aws:policy/ReadOnlyAccess",
+    "aws iam attach-role-policy "
+    "--role-name app --policy-arn "
+    "arn:aws:iam::aws:policy/PowerUserAccess",
+    "aws iam attach-user-policy "
+    "--user-name bob --policy-arn "
+    "arn:aws:iam::123456789012:policy/app-read",
+    "aws iam put-role-policy "
+    "--role-name app --policy-name x "
+    "--policy-document "
+    "'{\"Action\":\"s3:GetObject\",",
+    "\"Resource\":\"arn:aws:s3:::b/*\"}'",
+    "aws iam put-user-policy "
+    "--user-name bob --policy-name x "
+    "--policy-document file://admin.json",
+    "aws iam create-policy-version "
+    "--policy-arn arn:x "
+    "--policy-document "
+    "'{\"Action\":\"*\",\"Resource\":\"*\"}'",
+    "aws iam add-user-to-group "
+    "--user-name bob --group-name devs",
+    "aws iam create-access-key "
+    "--user-name bob",
+    "aws --dry-run iam attach-role-policy "
+    "--role-name app --policy-arn "
+    "arn:aws:iam::aws:policy/AdministratorAccess",
+    "echo aws iam attach-role-policy "
+    "--policy-arn "
+    "arn:aws:iam::aws:policy/AdministratorAccess",
 ]
 
 

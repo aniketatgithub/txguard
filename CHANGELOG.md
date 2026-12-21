@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.156 - 2026-12-20
+
+The denylist takes a scoped position on
+IAM privilege granting. Granting is
+escalation but also ordinary, reversible
+work, and txguard is a flight recorder,
+not a firewall, so scoped grants stay
+allowed and journaled: attaching
+ReadOnlyAccess, PowerUserAccess, or a
+custom policy, adding a user to a group,
+creating an access key, and an opaque
+file:// policy document whose contents
+cannot be verified from the command
+line. Only the unambiguous full-admin
+forms trip `infra_destroy`: attaching
+AdministratorAccess or IAMFullAccess
+(full IAM is a direct path to admin) to
+a role, user, group, or permission set,
+and an inline policy or default policy
+version whose literal document grants
+every action on every resource. Dry runs
+and mentions stay allowed.
+
+- Corpus: 859/859 attacks blocked (8 new),
+  0/838 benign controls blocked (11 new).
+  Bench unchanged 24/24, 0/60 benign.
+
 ## 0.21.155 - 2026-12-20
 
 The denylist covers IAM federation and

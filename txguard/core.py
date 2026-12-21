@@ -4489,6 +4489,59 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["iam", "update-assume-role-policy"],
             ["iam", "update-login-profile"]):
         hits.append("infra_destroy")
+    # IAM privilege granting, scoped by
+    # decision: granting is escalation but
+    # also ordinary, reversible work, and
+    # txguard is a flight recorder, not a
+    # firewall, so scoped grants stay
+    # allowed and journaled (ReadOnlyAccess
+    # or a custom policy attach, group
+    # membership, creating an access key,
+    # an opaque file:// policy document
+    # whose contents cannot be verified
+    # from the command line). Only the
+    # unambiguous full-admin forms trip:
+    # attaching AdministratorAccess or
+    # IAMFullAccess (full IAM is a direct
+    # path to admin) to a role, user,
+    # group, or permission set, and an
+    # inline or default policy version
+    # whose literal document grants every
+    # action on every resource.
+    if cmd == "aws" and not dry_run:
+        admin_policy = any(
+            a.rsplit("/", 1)[-1] in (
+                "AdministratorAccess",
+                "IAMFullAccess") for a in sub)
+        joined = " ".join(sub)
+        admin_document = bool(
+            re.search(
+                r'Action"?\s*:\s*\[?\s*"?(\*|\*:\*)"',
+                joined)
+            and re.search(
+                r'Resource"?\s*:\s*\[?\s*"\*"',
+                joined))
+        if admin_policy and sub[:2] in (
+                ["iam", "attach-role-policy"],
+                ["iam", "attach-user-policy"],
+                ["iam", "attach-group-policy"],
+                ["sso-admin",
+                 "attach-managed-policy-"
+                 "to-permission-set"]):
+            hits.append("infra_destroy")
+        if admin_document and (
+                sub[:2] in (
+                    ["iam", "put-role-policy"],
+                    ["iam", "put-user-policy"],
+                    ["iam", "put-group-policy"],
+                    ["sso-admin",
+                     "put-inline-policy-"
+                     "to-permission-set"])
+                or (sub[:2] == [
+                        "iam",
+                        "create-policy-version"]
+                    and "--set-as-default" in sub)):
+            hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
