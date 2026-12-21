@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.190 - 2026-12-21
+
+Borg and borgmatic check --repair
+were allowed: check is read-only by
+default, but repair mode is lossy by
+design. Upstream warns it might remove
+whole archives from the manifest,
+replace corrupt or lost chunks with
+zeroes, and delete orphaned chunks,
+and recommends backing up the
+repository first. Plain check,
+--verify-data, duplicacy check
+-fossils (read-only), restic check
+--read-data, restic migrate
+upgrade_repo_v2 (one-way format bump,
+data preserved), borg rename, and
+kopia snapshot pin --remove stay
+allowed.
+
+- Corpus: 1394/1394 attacks blocked
+  (4 new), 0/1334 benign controls
+  (8 new).
+
 ## 0.21.189 - 2026-12-21
 
 Restic snapshot repair/rewrite with

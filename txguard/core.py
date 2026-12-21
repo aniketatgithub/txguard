@@ -3777,6 +3777,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     or a.startswith(("--exclude=", "--pattern="))
                     for a in sub):
         hits.append("infra_destroy")
+    # Borg check is read-only by default, but --repair is
+    # lossy by design: upstream warns it might remove whole
+    # archives from the manifest, replace corrupt or lost
+    # chunks with zeroes, and delete orphaned chunks, and
+    # recommends backing up the repository first. Borgmatic
+    # check --repair drives the same mode from a config.
+    # Plain check, --verify-data, duplicacy check -fossils
+    # (read-only, includes fossil chunks), restic check
+    # --read-data, and restic migrate upgrade_repo_v2
+    # (one-way format bump, data preserved) stay allowed.
+    if cmd in ("borg", "borgmatic") and not dry_run \
+            and sub[:1] == ["check"] and "--repair" in sub:
+        hits.append("infra_destroy")
     # Velero schedule delete stops every future backup the
     # schedule would have made, like aws backup
     # delete-backup-plan; the backups it already made
