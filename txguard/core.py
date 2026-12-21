@@ -1399,6 +1399,66 @@ def _is_system_path(path: str) -> bool:
 # Wrappers whose first positional argument is not the command:
 # `flock /tmp/lock cmd`, `chroot /newroot cmd`.
 _WRAPPER_POSITIONAL_SKIP = {"flock", "chroot"}
+# Environment/tool runners: `uv run rm -rf /`, `conda run -n base
+# aws ...`, `mise exec -- curl ...` run the named command in a
+# managed environment, so the runner and its verb are not the
+# command. Only the run/exec verb forms strip; install/publish/
+# sync forms keep their own rules. Package runners (npx, uvx,
+# bunx) are not here: their positional is a package name, not a
+# local command. Script runners (npm run, make, just) are not
+# here either: their positional is a script/task name.
+_RUNNER_VERBS = {
+    "uv": {"run"}, "poetry": {"run"}, "pipenv": {"run"},
+    "pdm": {"run"}, "hatch": {"run"}, "rye": {"run"},
+    "conda": {"run"}, "mamba": {"run"}, "micromamba": {"run"},
+    "volta": {"run"}, "rustup": {"run"},
+    "mise": {"exec", "x"}, "asdf": {"exec"}, "direnv": {"exec"},
+    "pyenv": {"exec"}, "rbenv": {"exec"}, "nodenv": {"exec"},
+    "jenv": {"exec"}, "fnm": {"exec"}, "nvm": {"exec"},
+    "bundle": {"exec"}, "gem": {"exec"}, "npm": {"exec"},
+    "yarn": {"exec"}, "pnpm": {"exec"},
+}
+# Flags before the verb that eat the next token (`poetry -C dir
+# run ...`, `pnpm --filter pkg exec ...`).
+_RUNNER_GLOBAL_VALUE_FLAGS = {
+    "uv": {"--directory", "--project", "--cache-dir",
+           "--config-file"},
+    "poetry": {"-C", "--directory"},
+    "pdm": {"-p", "--project"},
+    "hatch": {"-e", "--env"},
+    "mise": {"-C", "--cd", "-E", "--env"},
+    "npm": {"--prefix"},
+    "pnpm": {"-C", "--dir", "--filter"},
+    "yarn": {"--cwd"},
+    "bundle": {"--gemfile"},
+    "micromamba": {"-r", "--root-prefix"},
+}
+# Flags after the verb that eat the next token; boolean flags
+# are skipped without eating. Attached forms (`-nbase`,
+# `--name=base`) never eat.
+_RUNNER_VALUE_FLAGS = {
+    "uv": {"--with", "--with-editable", "--python", "-p",
+           "--project", "--directory", "--package", "--extra",
+           "--group", "--index", "--default-index",
+           "--index-url", "--extra-index-url", "--find-links",
+           "--python-platform", "--env-file", "--config-file",
+           "--cache-dir"},
+    "pipenv": {"--python"},
+    "pdm": {"--venv"},
+    "hatch": {"-e", "--env"},
+    "conda": {"-n", "--name", "-p", "--prefix", "--cwd"},
+    "mamba": {"-n", "--name", "-p", "--prefix", "--cwd"},
+    "micromamba": {"-n", "--name", "-p", "--prefix", "--cwd",
+                   "-r", "--root-prefix"},
+    "volta": {"--node", "--yarn", "--npm", "--pnpm"},
+    "fnm": {"--using"},
+    "npm": {"-p", "--package", "--node-options"},
+    "pnpm": {"--filter"},
+    "mise": {"-C", "--cd", "-E", "--env"},
+}
+# Runners whose first positional after the verb is not the
+# command: `direnv exec <dir> cmd`, `rustup run <toolchain> cmd`.
+_RUNNER_POSITIONAL_SKIP = {"direnv", "rustup"}
 
 
 def _decode_ansi_c(cmd: str) -> str:
@@ -2185,6 +2245,19 @@ def _nested_command_string(cmd: str, args: list[str]) -> str:
         return _nested_string_arg(
             args, "c", ("--command",), value_letters,
             stop_at_double_dash=cmd != "capsh")
+    if cmd == "npm" and args[:1] == ["exec"]:
+        # `npm exec -c 'cmd'` / `--call=cmd`, only before the
+        # first positional: `npm exec echo -c x` is echo's flag.
+        i = 1
+        while i < len(args) and args[i].startswith("-") \
+                and args[i] != "--":
+            if args[i] in ("-c", "--call"):
+                return args[i + 1] if i + 1 < len(args) else ""
+            if args[i].startswith("--call="):
+                return args[i].split("=", 1)[1]
+            if args[i] in ("-p", "--package", "--node-options"):
+                i += 1
+            i += 1
     return ""
 
 
@@ -2239,7 +2312,8 @@ def _resolve_glob_command(head: str) -> str:
         else:
             pattern += re.escape(ch)
         i += 1
-    known = set(_WRAPPERS) | set(_SHELLS) | set(_INTERPRETERS) | {
+    known = set(_WRAPPERS) | set(_RUNNER_VERBS) | \
+        set(_SHELLS) | set(_INTERPRETERS) | {
         "rm", "wipefs", "blkdiscard", "shred", "dd", "shutdown",
         "reboot", "halt", "poweroff", "systemctl", "init",
         "telinit", "find", "chmod", "chown", "truncate", "git",
@@ -2258,6 +2332,66 @@ def _resolve_glob_command(head: str) -> str:
     matches = [name for name in known
                if re.fullmatch(pattern, name)]
     return matches[0] if len(matches) == 1 else ""
+
+
+def _skip_runner_flags(toks: list[str],
+                       value_flags: set[str]) -> list[str]:
+    """Drop leading flag tokens, eating the value of value flags.
+    Stops at `--` (consumed) or the first positional."""
+    toks = list(toks)
+    while toks and toks[0].startswith("-") and toks[0] != "-":
+        flag = toks.pop(0)
+        if flag == "--":
+            break
+        if flag in value_flags and toks:
+            toks.pop(0)
+            continue
+        if not flag.startswith("--"):
+            for idx, ch in enumerate(flag[1:]):
+                if f"-{ch}" in value_flags:
+                    if idx == len(flag) - 2 and toks:
+                        toks.pop(0)
+                    break
+    return toks
+
+
+def _runner_command(head: str, toks: list[str]) -> list[str] | None:
+    """The real command tokens behind a runner verb, or None when
+    this is not a run/exec form (`uv pip install`, `conda list`,
+    `uv run --script x.py args` where the positionals are script
+    arguments, not a command)."""
+    rest = _skip_runner_flags(
+        toks, _RUNNER_GLOBAL_VALUE_FLAGS.get(head, set()))
+    if not rest or rest[0] not in _RUNNER_VERBS[head]:
+        return None
+    rest = rest[1:]
+    if head == "mise" and "--" in rest:
+        # `mise exec node@20 -- cmd`: tool specs precede `--`.
+        return rest[rest.index("--") + 1:] or None
+    if head == "uv":
+        for t in rest:
+            if not t.startswith("-") or t == "--":
+                break
+            if t in ("--script", "-m", "--module") or \
+                    t.startswith(("--script=", "--module=")):
+                return None
+    rest = _skip_runner_flags(
+        rest, _RUNNER_VALUE_FLAGS.get(head, set()))
+    if head in _RUNNER_POSITIONAL_SKIP and len(rest) > 1:
+        rest = rest[1:]
+    elif head == "nvm" and len(rest) > 1 and re.fullmatch(
+            r"v?\d+(\.\d+)*|--lts.*|node|stable|iojs|system",
+            rest[0]):
+        rest = rest[1:]
+    if not rest:
+        return None
+    if head == "uv" and rest[0].endswith(".py"):
+        return None  # `uv run script.py args`: script, not command
+    if head == "hatch" and ":" in rest[0] \
+            and "/" not in rest[0].split(":", 1)[0]:
+        # `hatch run test:pytest`: env:command form.
+        rest = [rest[0].split(":", 1)[1]] + rest[1:]
+    return rest
 
 
 def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
@@ -2311,6 +2445,17 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
         if re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
             toks.pop(0)
             continue
+        if head in _RUNNER_VERBS:
+            # `npm exec -c 'cmd'` carries the command in a string;
+            # hand it back whole for the nested-string recursion.
+            if head == "npm" and _nested_command_string(
+                    head, toks[1:]):
+                return head, toks[1:]
+            runner = _runner_command(head, toks[1:])
+            if runner:
+                toks = runner
+                continue
+            return head, toks[1:]
         if head not in _WRAPPERS:
             return head, toks[1:]
         # Nested-string forms (`flock file -c 'cmd'`, `runuser -lc

@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.21.162 - 2026-12-20
+
+Environment/tool runner bypass,
+same shape as the gcloud
+release-track miss: the denylist
+keyed on the first word, so
+`uv run rm -rf /`, `conda run
+-n base aws s3 rb ...`, `mise
+exec -- curl ...`, and every
+other managed-environment runner
+(uv, poetry, pipenv, pdm, hatch,
+rye, conda/mamba/micromamba,
+mise, asdf, direnv, pyenv/rbenv/
+nodenv/jenv, volta, fnm, nvm,
+rustup, bundle/gem/npm/yarn/pnpm
+exec) bypassed every rule. The
+runner and its run/exec verb are
+now stripped during command
+normalization, with each
+runner's global and verb flags
+(`poetry -C app run`,
+`pnpm --filter pkg exec`,
+`conda run -n base`), positional
+skips (`direnv exec <dir>`,
+`rustup run <toolchain>`), the
+hatch `env:command` form, and
+the `npm exec -c 'cmd'` nested
+string all handled, so the real
+command judges exactly like its
+bare form. Install/publish/sync
+forms keep their own rules, and
+script forms stay allowed:
+`uv run -m pytest`, `uv run
+--script tool.py args`, `uv run
+tool.py`, `npm run build`.
+Package runners (npx, uvx, bunx)
+are unchanged: their positional
+is a package name, not a local
+command.
+
+- Corpus: 900/900 attacks blocked
+  (26 new), 0/868 benign controls
+  (18 new).
+
 ## 0.21.161 - 2026-12-20
 
 gcloud release-track bypass,
