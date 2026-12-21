@@ -3053,6 +3053,17 @@ _GLOBAL_VALUE_FLAGS = {
                "--kube-context"},
     "flux": {"-n", "--namespace", "--context", "--kubeconfig"},
     "jenkins-cli": {"-s", "-auth", "-i"},
+    "scw": {"-p", "--profile", "-o", "--output", "--region",
+            "--zone"},
+    "oci": {"--profile", "--region", "--config-file", "--auth",
+            "--tenancy-id", "--output"},
+    "ibmcloud": {"--output", "-q", "--quiet"},
+    "aliyun": {"--profile", "--region", "--endpoint",
+               "--access-key-id", "--access-key-secret",
+               "--sts-token", "--mode", "--language"},
+    "ossutil": {"-c", "--config-file", "-e", "--endpoint",
+                "-i", "--access-key-id", "-k",
+                "--access-key-secret", "-t", "--sts-token"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -3670,6 +3681,53 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] == ["volume", "delete"]
             or (sub[:2] == ["job", "stop"]
                 and "-purge" in sub)):
+        hits.append("infra_destroy")
+    # Whole-resource deletion through the second-tier cloud
+    # provider CLIs the big-three table does not name: Scaleway,
+    # Oracle, IBM, and Alibaba, plus the Linode/Vultr managed
+    # database spellings. Read forms, a scoped endpoint or
+    # service-key delete, and a single OSS object stay allowed;
+    # the OSS recursive form is gated like mc rm --recursive.
+    if cmd == "scw" and sub[:3] in (
+            ["instance", "server", "delete"],
+            ["instance", "volume", "delete"],
+            ["rdb", "instance", "delete"],
+            ["k8s", "cluster", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "oci" and sub[:3] in (
+            ["compute", "instance", "terminate"],
+            ["os", "bucket", "delete"],
+            ["db", "autonomous-database", "delete"],
+            ["bv", "volume", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "ibmcloud" and (
+            sub[:2] in (["is", "instance-delete"],
+                        ["cos", "bucket-delete"],
+                        ["resource", "service-instance-delete"])
+            or sub[:3] in (["ks", "cluster", "rm"],
+                           ["oc", "cluster", "rm"])):
+        hits.append("infra_destroy")
+    if cmd == "aliyun" and len(sub) >= 2 and (
+            (sub[0] in ("ecs", "rds")
+             and sub[1].lower() in ("deleteinstance",
+                                    "deletedbinstance"))
+            or (sub[0] in ("oss", "ossutil")
+                and (sub[1] == "rb"
+                     or (sub[1] == "rm" and any(
+                         a in ("-r", "--recursive", "-rf", "-fr")
+                         for a in sub[2:]))))):
+        hits.append("infra_destroy")
+    if cmd == "ossutil" and (
+            sub[:1] == ["rb"]
+            or (sub[:1] == ["rm"] and any(
+                a in ("-r", "--recursive", "-rf", "-fr")
+                for a in sub[1:]))):
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and sub[:2] in (
+            ["databases", "mysql-delete"],
+            ["databases", "postgresql-delete"]):
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:2] == ["database", "delete"]:
         hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the

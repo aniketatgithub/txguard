@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.167 - 2026-12-21
+
+Whole-resource deletion through the
+second-tier cloud provider CLIs the
+big-three table does not name was
+allowed: Scaleway scw instance
+server/volume, rdb instance, and k8s
+cluster delete; Oracle oci compute
+instance terminate, os bucket, db
+autonomous-database, and bv volume
+delete; IBM ibmcloud is instance-
+delete, ks/oc cluster rm, cos bucket-
+delete, and resource service-instance-
+delete; Alibaba aliyun ecs
+DeleteInstance, rds DeleteDBInstance,
+and oss/ossutil rb plus recursive rm
+(standalone ossutil too); and the
+Linode/Vultr managed database
+spellings (linode-cli databases
+mysql/postgresql-delete, vultr-cli
+database delete). Global
+profile/region flags no longer hide
+the subcommand for these clients.
+Scoped forms stay allowed:
+list/get/describe reads, one rdb
+endpoint, one IBM service key, and a
+single OSS object.
+
+- Corpus: 1018/1018 attacks blocked
+  (25 new), 0/947 benign controls
+  (21 new).
+
 ## 0.21.166 - 2026-12-21
 
 Whole-resource deletion through
