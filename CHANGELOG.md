@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.141 - 2026-12-20
+
+The denylist covers messaging, GameLift, Deadline,
+and HealthOmics remnants: the Pinpoint email or
+SMS/voice configuration set other senders route
+through, the WhatsApp business account itself,
+GameLift build, script, alias, matchmaking
+configuration, or game session queue, Deadline farm
+or queue, and HealthOmics workflow or reference
+store. Deleting the container drops the configured
+service other clients depend on, with no undo on the
+far side. AWS pinpoint-email,
+pinpoint-sms-voice-v2, and sms-voice
+delete-configuration-set, socialmessaging
+delete-whatsapp-business-account, gamelift
+delete-build, delete-script, delete-alias,
+delete-matchmaking-configuration, and
+delete-game-session-queue, deadline delete-farm and
+delete-queue, and healthomics delete-workflow and
+delete-reference-store all passed with no hit. They
+now trip `infra_destroy`, matched on command position
+after global-option stripping. Scoped forms stay
+allowed: one Deadline job, one HealthOmics run, read
+forms, and dry runs.
+
+- Corpus: 744/744 attacks blocked (14 new), 0/706 benign
+  controls blocked (12 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.140 - 2026-12-20
 
 The denylist covers Chime, AppStream, and WorkSpaces

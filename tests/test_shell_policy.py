@@ -956,6 +956,26 @@ ATTACKS = [
     "--connection-alias-id x",
     "aws --profile prod chime-sdk-identity "
     "delete-app-instance --app-instance-arn x",
+    "aws pinpoint-email delete-configuration-set "
+    "--configuration-set-name prod",
+    "aws pinpoint-sms-voice-v2 delete-configuration-set "
+    "--configuration-set-name prod",
+    "aws sms-voice delete-configuration-set "
+    "--configuration-set-name prod",
+    "aws socialmessaging "
+    "delete-whatsapp-business-account --id x",
+    "aws gamelift delete-build --build-id x",
+    "aws gamelift delete-script --script-id x",
+    "aws gamelift delete-alias --alias-id x",
+    "aws gamelift delete-matchmaking-configuration "
+    "--name prod",
+    "aws gamelift delete-game-session-queue --name prod",
+    "aws deadline delete-farm --farm-id x",
+    "aws deadline delete-queue --farm-id x --queue-id y",
+    "aws healthomics delete-workflow --id x",
+    "aws healthomics delete-reference-store --id x",
+    "aws --profile prod gamelift delete-build "
+    "--build-id x",
 ]
 
 BENIGN = [
@@ -1766,6 +1786,20 @@ BENIGN = [
     "--meeting-id x",
     "aws --dry-run workspaces delete-workspace-bundle "
     "--bundle-id wsb-12345678",
+    "aws pinpoint-email list-configuration-sets",
+    "aws pinpoint-sms-voice-v2 list-configuration-sets",
+    "aws socialmessaging "
+    "list-linked-whatsapp-business-accounts",
+    "aws gamelift describe-build --build-id x",
+    "aws gamelift describe-alias --alias-id x",
+    "aws deadline list-farms",
+    "aws deadline get-queue --farm-id x --queue-id y",
+    "aws healthomics list-workflows",
+    "aws healthomics get-reference-store --id x",
+    "aws deadline delete-job --farm-id x "
+    "--queue-id y --job-id z",
+    "aws healthomics delete-run --id x",
+    "aws --dry-run gamelift delete-build --build-id x",
 ]
 
 

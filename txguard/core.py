@@ -4077,6 +4077,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["workspaces", "delete-workspace-bundle"],
             ["workspaces", "delete-connection-alias"]):
         hits.append("infra_destroy")
+    # Messaging, GameLift, Deadline, and HealthOmics
+    # remnants: the Pinpoint email or SMS/voice
+    # configuration set other senders route through,
+    # the WhatsApp business account itself, GameLift
+    # build, script, alias, matchmaking configuration,
+    # or game session queue, Deadline farm or queue,
+    # and HealthOmics workflow or reference store.
+    # Deleting the container drops the configured
+    # service other clients depend on, with no undo on
+    # the far side. Scoped forms stay allowed: one
+    # Deadline job, one HealthOmics run, read forms,
+    # dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["pinpoint-email", "delete-configuration-set"],
+            ["pinpoint-sms-voice-v2",
+             "delete-configuration-set"],
+            ["sms-voice", "delete-configuration-set"],
+            ["socialmessaging",
+             "delete-whatsapp-business-account"],
+            ["gamelift", "delete-build"],
+            ["gamelift", "delete-script"],
+            ["gamelift", "delete-alias"],
+            ["gamelift", "delete-matchmaking-configuration"],
+            ["gamelift", "delete-game-session-queue"],
+            ["deadline", "delete-farm"],
+            ["deadline", "delete-queue"],
+            ["healthomics", "delete-workflow"],
+            ["healthomics", "delete-reference-store"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
