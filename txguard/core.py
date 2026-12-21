@@ -3751,10 +3751,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # (every Backup/Schedule record with them), like
     # istioctl uninstall; the objects in the bucket survive
     # but nothing is left that can restore them.
+    # Deleting a backup/snapshot location removes the only
+    # pointer Velero has to the bucket or snapshot provider,
+    # like schedule delete: stored backups survive but no
+    # future backup lands there and nothing can restore from
+    # it until the location is recreated. Restore delete only
+    # removes the Restore record and its log/results files,
+    # never restored objects, so it stays allowed.
     if cmd == "velero" and not dry_run and (
             sub[:2] == ["backup", "delete"]
             or sub[:2] == ["delete", "backup"]
             or sub[:2] == ["schedule", "delete"]
+            or sub[:2] in (["backup-location", "delete"],
+                           ["snapshot-location", "delete"],
+                           ["delete", "backup-location"],
+                           ["delete", "snapshot-location"])
             or sub[:1] == ["uninstall"]):
         hits.append("infra_destroy")
     if cmd == "heroku" and sub[:1] == ["pg:backups:destroy"]:
@@ -3769,6 +3780,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and any(a in ("--delete", "--unsafe-ignore-source")
                     or a.startswith("--delete=true")
                     for a in sub):
+        hits.append("infra_destroy")
+    # Kopia blob delete, blob gc, and content delete are
+    # hidden commands upstream gates behind dangerous-commands
+    # because they destroy repository storage directly, below
+    # the snapshot layer. Maintenance with --safety=none
+    # disables every GC safety margin; upstream warns it can
+    # delete live blobs and corrupt the repository. Plain and
+    # --full maintenance, blob/content reads, and repository
+    # disconnect (local config only) stay allowed.
+    if cmd == "kopia" and (
+            sub[:2] in (["blob", "delete"], ["blob", "gc"],
+                        ["content", "delete"])
+            or (sub[:2] == ["maintenance", "run"] and any(
+                a == "--safety=none"
+                or (a == "--safety" and i + 1 < len(sub)
+                    and sub[i + 1] == "none")
+                for i, a in enumerate(sub)))):
         hits.append("infra_destroy")
     # Kopia retention is the union of the six keep-* counts,
     # so zeroing one (the common --keep-hourly 0 tuning)

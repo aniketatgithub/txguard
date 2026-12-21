@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.188 - 2026-12-21
+
+Velero location deletion and Kopia
+repository-storage destruction were
+allowed: deleting a backup or snapshot
+location removes the only pointer
+Velero has to the bucket or snapshot
+provider, so no future backup lands
+there and nothing restores from it
+until the location is recreated, like
+schedule delete. Kopia blob delete,
+blob gc, and content delete are hidden
+commands upstream gates behind
+dangerous-commands because they
+destroy repository storage below the
+snapshot layer, and maintenance with
+--safety=none disables every GC safety
+margin, which upstream warns can
+delete live blobs and corrupt the
+repository. Restore delete (record and
+log files only), plain and --full
+maintenance, blob/content reads,
+repository disconnect, and lock
+removal stay allowed.
+
+- Corpus: 1382/1382 attacks blocked
+  (8 new), 0/1315 benign controls
+  (11 new).
+
 ## 0.21.187 - 2026-12-21
 
 Velero uninstall and zeroed Kopia
