@@ -2635,10 +2635,85 @@ def _container_command(head: str, toks: list[str]) -> list[str] | None:
     return inner or None
 
 
+def _borg_with_lock_command(
+        args: list[str], repo_env: bool = False) -> list[str] | None:
+    """Inner command of `borg with-lock`, or None if not that form.
+
+    Borg 1 spells it `with-lock REPOSITORY COMMAND [ARGS...]`;
+    borg2 drops the repository positional (it comes from
+    -r/--repo or BORG_REPO) and the command follows directly.
+    A repository given by flag or environment therefore settles
+    which spelling this is. Without one, a path-like first
+    positional is the repository and a bare known command name
+    is the command, so both spellings judge the command that
+    actually runs under the lock instead of neither."""
+    sub = _subcommand_args("borg", args)
+    if sub[:1] != ["with-lock"]:
+        return None
+    repo_given = repo_env
+    for tok in args:
+        if tok == "with-lock":
+            break
+        if tok == "-r" or tok.startswith(("--repo=", "-r/")) \
+                or (tok.startswith("-") and not tok.startswith("--")
+                    and tok.endswith("r") and len(tok) > 2):
+            repo_given = True
+    rest = sub[1:]
+    # Common options may sit between with-lock and the
+    # repository/command (`with-lock --lock-wait 5 /repo cmd`).
+    while rest and rest[0].startswith("-") and rest[0] != "-":
+        flag = rest.pop(0)
+        if flag == "--":
+            break
+        if flag in ("-r", "--repo"):
+            repo_given = True
+            if rest:
+                rest.pop(0)
+        elif flag.startswith(("--repo=", "-r/")):
+            repo_given = True
+        elif flag in _GLOBAL_VALUE_FLAGS["borg"] and rest:
+            rest.pop(0)
+    if not rest:
+        return None
+    if repo_given:
+        return rest
+    if len(rest) >= 3 and rest[1] == "--":
+        return rest[2:]  # REPOSITORY -- COMMAND
+    if len(rest) == 1:
+        return rest
+    known = (_WRAPPERS | _SHELLS | _INTERPRETERS | _SQL_CLIENTS
+             | _EGRESS_COMMANDS
+             | {"rm", "rmdir", "dd", "shred", "wipefs", "chmod",
+                "chown", "kill", "shutdown", "reboot", "halt",
+                "poweroff", "find", "cp", "mv", "ln", "sed", "tar",
+                "zip", "git", "gh", "aws", "gcloud", "az",
+                "kubectl", "docker", "terraform", "borg", "borg2",
+                "restic", "kopia", "velero", "echo", "ls", "cat"})
+    first = rest[0]
+    if first.rsplit("/", 1)[-1] in known and "::" not in first:
+        return rest  # borg2 form: the command itself
+    if "/" in first or "::" in first or "://" in first \
+            or first.startswith(("~", ".")) \
+            or re.match(r"^[\w.+-]+@[\w.-]+:", first):
+        return rest[1:]  # borg 1 form: repository, then command
+    # A bare word is a repository name when a command follows
+    # it, and the command itself when flags or plain arguments
+    # follow (`with-lock backup rsync ...` vs `with-lock ls -la`).
+    nxt = rest[1]
+    if nxt == "--":
+        return rest[2:] if len(rest) > 2 else rest
+    if nxt.startswith("-"):
+        return rest
+    if nxt.rsplit("/", 1)[-1] in known or "/" in nxt:
+        return rest[1:]
+    return rest
+
+
 def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
     """Strip env assignments and wrapper commands (sudo, env, xargs,
     timeout 5, busybox...) so rules see the real command."""
     toks = list(tokens)
+    borg_repo_env = False
     while toks:
         # Command position also follows shell grouping and control
         # keywords: `{ rm ...; }`, `(rm ...)`, `if rm ...; then`,
@@ -2684,6 +2759,8 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
             # spell several known commands (`c*`) stays literal.
             head = _resolve_glob_command(head) or head
         if re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
+            if toks[0].startswith("BORG_REPO="):
+                borg_repo_env = True
             toks.pop(0)
             continue
         if head in _RUNNER_VERBS:
@@ -2701,6 +2778,15 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
         if container:
             toks = container
             continue
+        # `borg with-lock REPO cmd` runs cmd with the repository
+        # lock held; judging borg alone let every wrapped command
+        # through, denylist and egress alike.
+        if head in ("borg", "borg2"):
+            inner = _borg_with_lock_command(toks[1:], borg_repo_env)
+            if inner:
+                toks = inner
+                continue
+            return head, toks[1:]
         if head not in _WRAPPERS:
             return head, toks[1:]
         # Nested-string forms (`flock file -c 'cmd'`, `runuser -lc
@@ -2794,6 +2880,8 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
             toks.pop(0)
         if head == "env":
             while toks and re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.DOTALL):
+                if toks[0].startswith("BORG_REPO="):
+                    borg_repo_env = True
                 toks.pop(0)
     return "", []
 

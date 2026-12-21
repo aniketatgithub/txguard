@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.193 - 2026-12-21
+
+Borg with-lock was allowed: it runs
+an arbitrary command with the
+repository lock held, and judging
+borg alone let every wrapped command
+through, denylist and egress alike.
+Both spellings now judge the inner
+command: borg 1 `with-lock REPO cmd`
+and borg2 `with-lock cmd` with the
+repository from -r/--repo or
+BORG_REPO. The documented rsync copy
+under the lock and borg list stay
+allowed.
+
+- Corpus: 1412/1412 attacks blocked
+  (8 new), 0/1357 benign controls
+  (5 new).
+
 ## 0.21.192 - 2026-12-21
 
 Borg upgrade --inplace was allowed:
