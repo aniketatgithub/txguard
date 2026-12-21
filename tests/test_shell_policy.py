@@ -729,6 +729,19 @@ ATTACKS = [
     "railway environment delete prod --yes",
     "render services delete srv-1",
     "render service delete srv-1",
+    "firebase firestore:databases:delete prod --force",
+    "firebase hosting:sites:delete prod",
+    "firebase database:remove /",
+    "firebase -P prod database:remove /",
+    "upstash redis delete --db-id abc",
+    "upstash vector delete --index-id abc",
+    "upstash search delete --index-id abc",
+    "upstash team delete --team-id abc",
+    "avn service terminate prod --force",
+    "render pg delete dpg-1 --confirm",
+    "render kv delete red-1 --confirm",
+    "neonctl databases delete prod --project-id abc "
+    "--branch main",
     "supabase projects delete abc123",
     "flyctl volumes destroy vol_1 -y",
     "fly volumes destroy vol_1 -y",
@@ -3658,6 +3671,18 @@ BENIGN = [
     "echo aws iam attach-role-policy "
     "--policy-arn "
     "arn:aws:iam::aws:policy/AdministratorAccess",
+    "firebase firestore:databases:list",
+    "firebase hosting:sites:list",
+    "firebase database:remove /users/alice",
+    "upstash redis list",
+    "upstash redis delete --db-id abc --dry-run",
+    "upstash redis backup delete --db-id abc --backup-id b1",
+    "avn service list",
+    "avn service update prod --power-off",
+    "render pg delete dpg-1",
+    "render kv list",
+    "neonctl branches delete preview-1 --project-id abc",
+    "pscale branch delete mydb preview-1 --force",
 ]
 
 

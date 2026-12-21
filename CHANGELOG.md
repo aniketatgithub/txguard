@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.201 - 2026-12-21
+
+Managed-datastore deletion through the
+alternate clients was allowed while the
+provider-CLI counterparts were gated:
+firebase firestore:databases:delete,
+hosting:sites:delete, and
+database:remove at the root path,
+upstash redis/vector/search/team
+delete, avn service terminate, render
+pg/kv delete with --confirm, and
+neonctl databases delete. Preview and
+scoped forms stay allowed: Render
+pg/kv delete without --confirm only
+previews, Upstash delete --dry-run,
+avn power-off, one Realtime Database
+path, one Upstash backup, and
+preview-branch cleanup on Neon and
+PlanetScale.
+
+- Corpus: 1509/1509 attacks blocked
+  (12 new), 0/1449 benign controls
+  blocked (12 new).
+
 ## 0.21.200 - 2026-12-21
 
 Windows whole-volume erase and recovery

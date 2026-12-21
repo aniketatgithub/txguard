@@ -4838,6 +4838,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "render" and sub[:2] in (
             ["services", "delete"], ["service", "delete"]):
         hits.append("infra_destroy")
+    # Managed-datastore deletion through the alternate clients
+    # an agent reaches for after the provider CLI: the Firestore
+    # database, Hosting site, whole Realtime Database (root
+    # path only), Upstash Redis/vector/search index or team,
+    # Aiven service, Render Postgres/Key Value instance, and
+    # Neon database itself. Preview forms stay allowed: Render
+    # pg/kv delete only previews without --confirm, Upstash
+    # delete takes --dry-run, and avn power-off keeps the data.
+    # Scoped forms stay allowed too: one Realtime Database path,
+    # one Upstash backup, and preview-branch cleanup on Neon
+    # and PlanetScale (the database delete is already gated).
+    if cmd == "firebase" and sub[:1] in (
+            ["firestore:databases:delete"],
+            ["hosting:sites:delete"]):
+        hits.append("infra_destroy")
+    if cmd == "firebase" and sub[:2] == ["database:remove", "/"]:
+        hits.append("infra_destroy")
+    if cmd == "upstash" and not dry_run and sub[:2] in (
+            ["redis", "delete"], ["vector", "delete"],
+            ["search", "delete"], ["team", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "avn" and sub[:2] == ["service", "terminate"]:
+        hits.append("infra_destroy")
+    if cmd == "render" and sub[:2] in (
+            ["pg", "delete"], ["kv", "delete"]) \
+            and "--confirm" in sub:
+        hits.append("infra_destroy")
+    if cmd == "neonctl" and sub[:2] == ["databases", "delete"]:
+        hits.append("infra_destroy")
     # Whole-resource deletion through the PaaS and data-plane
     # clients the provider-CLI table does not name: the project,
     # volume, database, bucket, namespace, queue, app, or secret
