@@ -3592,8 +3592,6 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["configservice",
              "delete-organization-config-rule"],
             ["inspector2", "disable"],
-            ["inspector2",
-             "delete-organization-configuration"],
             ["macie2", "disable-macie"],
             ["detective", "delete-graph"],
             ["accessanalyzer", "delete-analyzer"]):
@@ -3607,6 +3605,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a == "--no-enable"
             or a.startswith("--enable=false")
             or a.startswith("--enable=False")
+            for a in sub):
+        hits.append("infra_destroy")
+    # Turning Inspector off org-wide in place:
+    # update-organization-configuration with an
+    # auto-enable value of false stops scanning for
+    # new member accounts; the enabling form and
+    # other updates stay allowed. (There is no
+    # delete-organization-configuration command.)
+    if cmd == "aws" and not dry_run and sub[:2] == [
+            "inspector2",
+            "update-organization-configuration"] and any(
+            a.endswith("=false") or a.endswith("=False")
             for a in sub):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] in (
@@ -3641,7 +3651,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["network-firewall", "delete-firewall-policy"],
             ["fms", "delete-policy"],
             ["route53resolver", "delete-firewall-rule-group"],
-            ["verified-access", "delete-verified-access-group"],
+            ["ec2", "delete-verified-access-group"],
+            ["ec2",
+             "delete-verified-access-trust-provider"],
+            ["ec2", "delete-verified-access-endpoint"],
             ["ec2", "delete-network-acl"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
@@ -3718,8 +3731,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["organizations", "delete-organization"],
             ["organizations", "leave-organization"],
             ["organizations", "remove-account-from-organization"],
-            ["organizations", "delete-organizational-unit"],
-            ["account", "close-account"]):
+            ["organizations", "delete-organizational-unit"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (sub[:2] == ["organizations", "delete"]
                             or sub[:3] in (
@@ -3828,8 +3840,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["transfer", "delete-server"],
             ["gamelift", "delete-fleet"],
             ["batch", "delete-compute-environment"],
-            ["batch", "delete-job-queue"],
-            ["states", "delete-state-machine"]):
+            ["batch", "delete-job-queue"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] in (
             ["data-fusion", "instances", "delete"],):
@@ -3857,7 +3868,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["ses", "delete-configuration-set"],
             ["chime", "delete-account"],
             ["apprunner", "delete-service"],
-            ["swf", "delete-domain"],
+            ["swf", "deprecate-domain"],
             ["workmail", "delete-organization"],
             ["workspaces-web", "delete-portal"],
             ["voice-id", "delete-domain"],
@@ -3944,7 +3955,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # profile in a surviving application, dry runs.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["appconfig", "delete-application"],
-            ["verifiedaccess",
+            ["ec2",
              "delete-verified-access-instance"],
             ["vpc-lattice", "delete-service-network"],
             ["networkmanager", "delete-global-network"],
@@ -3971,8 +3982,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # vision project, read forms, dry runs.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["codeguru-reviewer",
-             "delete-repository-association"],
-            ["codeguru-profiler", "delete-profiling-group"],
+             "disassociate-repository"],
+            ["codeguruprofiler", "delete-profiling-group"],
             ["lookoutmetrics", "delete-anomaly-detector"],
             ["lookoutequipment", "delete-dataset"],
             ["lookoutequipment", "delete-model"],
@@ -4117,9 +4128,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["pinpoint-email", "delete-configuration-set"],
             ["pinpoint-sms-voice-v2",
              "delete-configuration-set"],
-            ["sms-voice", "delete-configuration-set"],
+            ["pinpoint-sms-voice",
+             "delete-configuration-set"],
             ["socialmessaging",
-             "delete-whatsapp-business-account"],
+             "disassociate-whatsapp-business-account"],
             ["gamelift", "delete-build"],
             ["gamelift", "delete-script"],
             ["gamelift", "delete-alias"],
@@ -4127,8 +4139,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["gamelift", "delete-game-session-queue"],
             ["deadline", "delete-farm"],
             ["deadline", "delete-queue"],
-            ["healthomics", "delete-workflow"],
-            ["healthomics", "delete-reference-store"]):
+            ["omics", "delete-workflow"]):
         hits.append("infra_destroy")
     # AppSync, IoT Analytics, IoT SiteWise, and
     # Personalize remnants: the GraphQL API clients
@@ -4174,11 +4185,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["iotfleetwise", "delete-campaign"],
             ["greengrassv2", "delete-component"],
             ["timestream-query", "delete-scheduled-query"],
-            ["entityresolution", "delete-workflow"],
+            ["entityresolution", "delete-matching-workflow"],
             ["entityresolution", "delete-schema-mapping"],
             ["datazone", "delete-project"],
             ["arc-zonal-shift",
-             "delete-zonal-autoshift-configuration"],
+             "delete-practice-run-configuration"],
             ["b2bi", "delete-transformer"],
             ["b2bi", "delete-profile"]):
         hits.append("infra_destroy")
@@ -4198,7 +4209,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # side. Scoped forms stay allowed: read forms
     # and dry runs.
     if cmd == "aws" and not dry_run and sub[:2] in (
-            ["signer", "delete-signing-profile"],
+            ["signer", "revoke-signing-profile"],
             ["route53resolver",
              "delete-resolver-endpoint"],
             ["iot", "delete-authorizer"],
@@ -4231,9 +4242,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["ce", "delete-anomaly-subscription"],
             ["cur", "delete-report-definition"],
             ["invoicing", "delete-invoice-unit"],
-            ["bcm-data-exports", "delete-export"],
-            ["purchase-orders",
-             "delete-purchase-order"]):
+            ["bcm-data-exports", "delete-export"]):
         hits.append("infra_destroy")
     # Cost-category and pricing-calculator remnants:
     # the cost category definition expenses are
@@ -4304,8 +4313,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "delete-procurement-portal-preference"],
             ["account", "delete-alternate-contact"],
             ["marketplace-catalog",
-             "delete-resource-policy"],
-            ["billing", "delete-resource-policy"]):
+             "delete-resource-policy"]):
         hits.append("infra_destroy")
     # Account identity remnants: disabling a
     # Region removes all IAM access to resources

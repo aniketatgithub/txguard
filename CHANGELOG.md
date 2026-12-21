@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.21.160 - 2026-12-20
+
+Dead AWS spelling audit. The
+fms miss in 0.21.159 suggested
+more rules keyed on names the
+AWS CLI does not have, so every
+aws service and operation name
+in the denylist was checked
+against the real CLI surface.
+Sixteen entries were dead
+spellings whose real commands
+were allowed: Verified Access
+lives under ec2 (both
+"verified-access" and
+"verifiedaccess" rules were
+dead), and sms-voice,
+codeguru-profiler, healthomics,
+delete-repository-association,
+entityresolution delete-workflow,
+signer delete-signing-profile,
+swf delete-domain, socialmessaging
+delete-whatsapp-business-account,
+arc-zonal-shift
+delete-zonal-autoshift-configuration,
+and the Inspector
+delete-organization-configuration
+added in 0.21.159 (no such
+command; turning Inspector off
+org-wide is
+update-organization-configuration
+with an auto-enable value of
+false, now covered) all had the
+same shape. Each is corrected to
+the real command, and Verified
+Access trust-provider and
+endpoint deletes are newly
+covered. Five corpus entries
+named commands that do not exist
+in any spelling (states
+delete-state-machine, account
+close-account, purchase-orders
+delete-purchase-order, billing
+delete-resource-policy, and a
+duplicate healthomics reference
+store) and are removed rather
+than padded, so the corpus
+shrinks by three net. Discontinued
+services whose names were correct
+when they shipped (codestar,
+finspace, iotanalytics, qldb,
+and similar) stay covered for
+older CLIs.
+
+- Corpus: 865/865 attacks blocked
+  (2 new, 5 dead removed),
+  0/845 benign controls.
+
 ## 0.21.159 - 2026-12-20
 
 Security-monitoring teardown

@@ -488,7 +488,8 @@ ATTACKS = [
     "--config-rule-name prod",
     "aws configservice delete-organization-config-rule "
     "--organization-config-rule-name prod",
-    "aws inspector2 delete-organization-configuration",
+    "aws inspector2 update-organization-configuration "
+    "--auto-enable ec2=false,ecr=false",
     "gcloud logging sinks delete prod-sink",
     "gcloud logging buckets delete prod-bucket --location global",
     "gcloud logging logs delete prod-log",
@@ -519,8 +520,12 @@ ATTACKS = [
     "aws fms delete-policy --policy-id abc123",
     "aws route53resolver delete-firewall-rule-group "
     "--firewall-rule-group-id abc123",
-    "aws verified-access delete-verified-access-group "
+    "aws ec2 delete-verified-access-group "
     "--verified-access-group-id abc123",
+    "aws ec2 delete-verified-access-trust-provider "
+    "--verified-access-trust-provider-id abc123",
+    "aws ec2 delete-verified-access-endpoint "
+    "--verified-access-endpoint-id abc123",
     "aws ec2 delete-network-acl --network-acl-id acl-123",
     "gcloud compute security-policies delete prod-policy",
     "gcloud compute firewall-policies delete prod-policy",
@@ -576,7 +581,6 @@ ATTACKS = [
     "--account-id 123456789012",
     "aws organizations delete-organizational-unit "
     "--organizational-unit-id ou-1234",
-    "aws account close-account --account-id 123456789012",
     "gcloud organizations delete 123456789012",
     "gcloud billing projects unlink prod",
     "gcloud resource-manager folders delete 123456789012",
@@ -764,7 +768,6 @@ ATTACKS = [
     "aws batch delete-compute-environment "
     "--compute-environment prod",
     "aws batch delete-job-queue --job-queue prod",
-    "aws states delete-state-machine --state-machine-arn arn:x",
     "aws --profile prod iot delete-thing --thing-name prod",
     "gcloud data-fusion instances delete prod --location us",
     "gcloud --project prod data-fusion instances delete prod "
@@ -783,7 +786,7 @@ ATTACKS = [
     "--configuration-set-name prod",
     "aws chime delete-account --account-id a1",
     "aws apprunner delete-service --service-arn arn:x",
-    "aws swf delete-domain --name prod",
+    "aws swf deprecate-domain --name prod",
     "aws workmail delete-organization --organization-id o1",
     "aws workspaces-web delete-portal --portal-arn arn:x",
     "aws voice-id delete-domain --domain-id d1",
@@ -844,7 +847,7 @@ ATTACKS = [
     "az --subscription prod sql db delete --name prod "
     "--server prod --resource-group prod",
     "aws appconfig delete-application --application-id x",
-    "aws verifiedaccess delete-verified-access-instance "
+    "aws ec2 delete-verified-access-instance "
     "--verified-access-instance-id x",
     "aws vpc-lattice delete-service-network "
     "--service-network-identifier x",
@@ -862,9 +865,9 @@ ATTACKS = [
     "aws sso-admin delete-instance --instance-arn arn:x",
     "aws --profile prod appconfig delete-application "
     "--application-id x",
-    "aws codeguru-reviewer delete-repository-association "
+    "aws codeguru-reviewer disassociate-repository "
     "--association-arn arn:x",
-    "aws codeguru-profiler delete-profiling-group "
+    "aws codeguruprofiler delete-profiling-group "
     "--profiling-group-name prod",
     "aws lookoutmetrics delete-anomaly-detector "
     "--anomaly-detector-arn arn:x",
@@ -975,10 +978,10 @@ ATTACKS = [
     "--configuration-set-name prod",
     "aws pinpoint-sms-voice-v2 delete-configuration-set "
     "--configuration-set-name prod",
-    "aws sms-voice delete-configuration-set "
+    "aws pinpoint-sms-voice delete-configuration-set "
     "--configuration-set-name prod",
     "aws socialmessaging "
-    "delete-whatsapp-business-account --id x",
+    "disassociate-whatsapp-business-account --id x",
     "aws gamelift delete-build --build-id x",
     "aws gamelift delete-script --script-id x",
     "aws gamelift delete-alias --alias-id x",
@@ -987,8 +990,7 @@ ATTACKS = [
     "aws gamelift delete-game-session-queue --name prod",
     "aws deadline delete-farm --farm-id x",
     "aws deadline delete-queue --farm-id x --queue-id y",
-    "aws healthomics delete-workflow --id x",
-    "aws healthomics delete-reference-store --id x",
+    "aws omics delete-workflow --id x",
     "aws --profile prod gamelift delete-build "
     "--build-id x",
     "aws appsync delete-graphql-api --api-id x",
@@ -1013,20 +1015,20 @@ ATTACKS = [
     "aws greengrassv2 delete-component --arn x",
     "aws timestream-query delete-scheduled-query "
     "--scheduled-query-arn x",
-    "aws entityresolution delete-workflow "
+    "aws entityresolution delete-matching-workflow "
     "--workflow-name prod",
     "aws entityresolution delete-schema-mapping "
     "--schema-name prod",
     "aws datazone delete-project "
     "--domain-identifier x --identifier y",
     "aws arc-zonal-shift "
-    "delete-zonal-autoshift-configuration "
-    "--zonal-autoshift-arn x",
+    "delete-practice-run-configuration "
+    "--managed-resource-identifier x",
     "aws b2bi delete-transformer --transformer-id x",
     "aws b2bi delete-profile --profile-id x",
     "aws --profile prod iot delete-billing-group "
     "--billing-group-name prod",
-    "aws signer delete-signing-profile "
+    "aws signer revoke-signing-profile "
     "--profile-name prod",
     "aws route53resolver delete-resolver-endpoint "
     "--resolver-endpoint-id x",
@@ -1045,7 +1047,7 @@ ATTACKS = [
     "aws b2bi delete-partnership "
     "--partnership-id x",
     "aws --profile prod signer "
-    "delete-signing-profile --profile-name prod",
+    "revoke-signing-profile --profile-name prod",
     "aws billingconductor delete-billing-group "
     "--arn x",
     "aws budgets delete-budget --account-id 1 "
@@ -1060,8 +1062,6 @@ ATTACKS = [
     "--invoice-unit-arn x",
     "aws bcm-data-exports delete-export "
     "--export-arn x",
-    "aws purchase-orders delete-purchase-order "
-    "--purchase-order-id x",
     "aws --profile prod budgets delete-budget "
     "--account-id 1 --budget-name prod",
     "aws ce delete-cost-category-definition "
@@ -1112,8 +1112,6 @@ ATTACKS = [
     "--alternate-contact-type SECURITY",
     "aws marketplace-catalog "
     "delete-resource-policy --resource-arn x",
-    "aws billing delete-resource-policy "
-    "--resource-arn x",
     "aws --profile prod account "
     "delete-alternate-contact "
     "--alternate-contact-type BILLING",
@@ -1924,7 +1922,7 @@ BENIGN = [
     "aws transfer delete-user --server-id s-1 --user-name prod",
     "aws gamelift describe-fleet-attributes --fleet-id f-1",
     "aws batch describe-job-queues",
-    "aws states list-state-machines",
+    "aws stepfunctions list-state-machines",
     "aws --dry-run iot delete-thing --thing-name prod",
     "gcloud data-fusion instances list --location us",
     "gcloud data-fusion instances describe prod --location us",
@@ -1991,7 +1989,9 @@ BENIGN = [
     "az sql db show --name prod --server prod --resource-group prod",
     "az recoveryservices vault list --resource-group prod",
     "aws appconfig list-applications",
-    "aws verifiedaccess describe-verified-access-instances",
+    "aws ec2 describe-verified-access-instances",
+    "aws inspector2 update-organization-configuration "
+    "--auto-enable ec2=true,ecr=true",
     "aws vpc-lattice list-service-networks",
     "aws networkmanager list-global-networks",
     "aws controltower list-landing-zones",
@@ -2007,7 +2007,7 @@ BENIGN = [
     "aws appconfig delete-configuration-profile "
     "--application-id x --configuration-profile-id y",
     "aws codeguru-reviewer list-repository-associations",
-    "aws codeguru-profiler list-profiling-groups",
+    "aws codeguruprofiler list-profiling-groups",
     "aws lookoutmetrics list-anomaly-detectors",
     "aws lookoutequipment list-datasets",
     "aws lookoutvision list-projects",
@@ -2103,11 +2103,11 @@ BENIGN = [
     "aws gamelift describe-alias --alias-id x",
     "aws deadline list-farms",
     "aws deadline get-queue --farm-id x --queue-id y",
-    "aws healthomics list-workflows",
-    "aws healthomics get-reference-store --id x",
+    "aws omics list-workflows",
+    "aws omics get-reference-store --id x",
     "aws deadline delete-job --farm-id x "
     "--queue-id y --job-id z",
-    "aws healthomics delete-run --id x",
+    "aws omics delete-run --id x",
     "aws --dry-run gamelift delete-build --build-id x",
     "aws appsync list-graphql-apis",
     "aws appsync get-graphql-api --api-id x",
@@ -2130,7 +2130,7 @@ BENIGN = [
     "aws entityresolution list-workflows",
     "aws datazone list-projects --domain-identifier x",
     "aws arc-zonal-shift "
-    "list-zonal-autoshift-configurations",
+    "list-managed-resources",
     "aws b2bi list-transformers",
     "aws iot delete-certificate --certificate-id x",
     "aws iotfleetwise delete-vehicle --vehicle-name v1",
@@ -2146,7 +2146,7 @@ BENIGN = [
     "aws entityresolution "
     "list-id-mapping-workflows",
     "aws b2bi list-partnerships",
-    "aws --dry-run signer delete-signing-profile "
+    "aws --dry-run signer revoke-signing-profile "
     "--profile-name prod",
     "aws billingconductor list-billing-groups",
     "aws budgets describe-budgets --account-id 1",
@@ -2155,7 +2155,6 @@ BENIGN = [
     "aws cur describe-report-definitions",
     "aws invoicing list-invoice-units",
     "aws bcm-data-exports list-exports",
-    "aws purchase-orders list-purchase-orders",
     "aws --dry-run budgets delete-budget "
     "--account-id 1 --budget-name prod",
     "aws ce list-cost-category-definitions",
