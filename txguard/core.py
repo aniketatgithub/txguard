@@ -3934,6 +3934,33 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "delete-license-configuration"],
             ["sso-admin", "delete-instance"]):
         hits.append("infra_destroy")
+    # Dev-tools, Lookout, and ML remnants: the CodeGuru
+    # repository association or profiling group, Lookout
+    # anomaly detector, equipment dataset or model, vision
+    # project, Fraud Detector detector or model, Inspector
+    # assessment target, Personalize solution, Forecast
+    # predictor, Rekognition project, or Comprehend endpoint
+    # itself. Deleting the container drops the trained model,
+    # detector history, or review coverage with no undo on
+    # the far side. Scoped forms stay allowed: one alert in
+    # a surviving detector, one model version in a surviving
+    # vision project, read forms, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["codeguru-reviewer",
+             "delete-repository-association"],
+            ["codeguru-profiler", "delete-profiling-group"],
+            ["lookoutmetrics", "delete-anomaly-detector"],
+            ["lookoutequipment", "delete-dataset"],
+            ["lookoutequipment", "delete-model"],
+            ["lookoutvision", "delete-project"],
+            ["frauddetector", "delete-detector"],
+            ["frauddetector", "delete-model"],
+            ["inspector", "delete-assessment-target"],
+            ["personalize", "delete-solution"],
+            ["forecast", "delete-predictor"],
+            ["rekognition", "delete-project"],
+            ["comprehend", "delete-endpoint"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.136 - 2026-12-20
+
+The denylist covers dev-tools, Lookout, and ML remnants:
+the CodeGuru repository association or profiling group,
+Lookout anomaly detector, equipment dataset or model,
+vision project, Fraud Detector detector or model, Inspector
+assessment target, Personalize solution, Forecast
+predictor, Rekognition project, or Comprehend endpoint
+itself. Deleting the container drops the trained model,
+detector history, or review coverage with no undo on the
+far side. AWS codeguru-reviewer
+delete-repository-association, codeguru-profiler
+delete-profiling-group, lookoutmetrics
+delete-anomaly-detector, lookoutequipment delete-dataset
+and delete-model, lookoutvision delete-project,
+frauddetector delete-detector and delete-model, inspector
+delete-assessment-target, personalize delete-solution,
+forecast delete-predictor, rekognition delete-project, and
+comprehend delete-endpoint all passed with no hit. They now
+trip `infra_destroy`, matched on command position after
+global-option stripping. Scoped forms stay allowed: one
+alert in a surviving detector, one model version in a
+surviving vision project, read forms, and dry runs.
+
+- Corpus: 676/676 attacks blocked (14 new), 0/641 benign
+  controls blocked (14 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.135 - 2026-12-20
 
 The denylist covers governance and control-plane remnants:

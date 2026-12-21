@@ -847,6 +847,26 @@ ATTACKS = [
     "aws sso-admin delete-instance --instance-arn arn:x",
     "aws --profile prod appconfig delete-application "
     "--application-id x",
+    "aws codeguru-reviewer delete-repository-association "
+    "--association-arn arn:x",
+    "aws codeguru-profiler delete-profiling-group "
+    "--profiling-group-name prod",
+    "aws lookoutmetrics delete-anomaly-detector "
+    "--anomaly-detector-arn arn:x",
+    "aws lookoutequipment delete-dataset --dataset-name prod",
+    "aws lookoutequipment delete-model --model-name prod",
+    "aws lookoutvision delete-project --project-name prod",
+    "aws frauddetector delete-detector --name prod",
+    "aws frauddetector delete-model --model-id prod "
+    "--model-type ONLINE_FRAUD_INSIGHTS",
+    "aws inspector delete-assessment-target "
+    "--assessment-target-arn arn:x",
+    "aws personalize delete-solution --solution-arn arn:x",
+    "aws forecast delete-predictor --predictor-arn arn:x",
+    "aws rekognition delete-project --project-arn arn:x",
+    "aws comprehend delete-endpoint --endpoint-arn arn:x",
+    "aws --profile prod lookoutvision delete-project "
+    "--project-name prod",
 ]
 
 BENIGN = [
@@ -1568,6 +1588,23 @@ BENIGN = [
     "--application-id x",
     "aws appconfig delete-configuration-profile "
     "--application-id x --configuration-profile-id y",
+    "aws codeguru-reviewer list-repository-associations",
+    "aws codeguru-profiler list-profiling-groups",
+    "aws lookoutmetrics list-anomaly-detectors",
+    "aws lookoutequipment list-datasets",
+    "aws lookoutvision list-projects",
+    "aws frauddetector get-detectors",
+    "aws inspector list-assessment-targets",
+    "aws personalize list-solutions",
+    "aws forecast list-predictors",
+    "aws rekognition describe-projects",
+    "aws comprehend list-endpoints",
+    "aws lookoutmetrics delete-alert --alert-name prod "
+    "--anomaly-detector-arn arn:x",
+    "aws lookoutvision delete-model --project-name prod "
+    "--model-version 1",
+    "aws --dry-run lookoutvision delete-project "
+    "--project-name prod",
 ]
 
 
