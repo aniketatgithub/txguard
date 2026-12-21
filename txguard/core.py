@@ -3029,6 +3029,9 @@ _GLOBAL_VALUE_FLAGS = {
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
     "snapper": {"-c", "--config", "--root-prefix"},
+    "nmcli": {"-f", "--fields", "-e", "--escape", "-m", "--mode",
+              "-c", "--colors", "-w", "--wait"},
+    "xe": {"-s", "-u", "-pw"},
     "btrbk": {"-c", "--config", "-l", "--loglevel", "--format",
               "--exclude", "--lockfile", "--override"},
     "backintime": {"--config", "--share-path", "--profile",
@@ -4022,6 +4025,70 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("lxc", "incus") and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
+    # The firewall and host-state remnants of the same class:
+    # nft delete ruleset drops every table at once, ipset
+    # destroy/flush empties every set (or the named set whole),
+    # conntrack -F flushes the whole connection table, and
+    # iptables -X deletes user chains; iw dev del removes the
+    # wireless interface like ip link delete, nmcli connection
+    # delete removes the saved profile with its credentials and
+    # device delete the virtual device, xe vm-destroy and
+    # vm-uninstall delete the XenServer VM and its disks, snap
+    # remove --purge deletes the data snapshot a plain remove
+    # keeps for restore, and tmpwatch/tmpreaper at zero age is
+    # a whole-directory delete wearing a janitor's uniform.
+    # Scoped forms stay allowed: list/show reads, deleting one
+    # ipset entry or one firewall rule, a scoped conntrack
+    # delete, snap remove without --purge, tmpwatch at a real
+    # age or in test mode, and cache purges (pip cache purge,
+    # conda clean --all, docker builder prune, crictl rmi
+    # --prune), which only remove rebuildable objects like
+    # docker image prune without volumes.
+    if cmd == "nft" and sub[:2] in (["delete", "ruleset"],
+                                    ["destroy", "ruleset"]):
+        hits.append("infra_destroy")
+    if cmd == "ipset" and (
+            sub[:1] in (["destroy"], ["flush"])
+            or short & {"X", "F"}
+            or {"destroy", "flush"} & set(longs)):
+        hits.append("infra_destroy")
+    if cmd == "conntrack" and (
+            "F" in short or "flush" in longs):
+        hits.append("infra_destroy")
+    if cmd in ("iptables", "ip6tables", "iptables-legacy",
+               "ip6tables-legacy") and (
+            "X" in short or "delete-chain" in longs):
+        hits.append("infra_destroy")
+    if cmd == "iw" and len(sub) >= 2 and sub[-1] == "del":
+        hits.append("infra_destroy")
+    if cmd == "nmcli" and sub[:2] in (
+            ["connection", "delete"], ["con", "delete"],
+            ["device", "delete"], ["dev", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "xe" and sub[:1] in (["vm-destroy"],
+                                   ["vm-uninstall"]):
+        hits.append("infra_destroy")
+    if cmd == "snap" and sub[:1] == ["remove"] \
+            and "purge" in longs:
+        hits.append("infra_destroy")
+    if cmd in ("tmpwatch", "tmpreaper") \
+            and "t" not in short and "test" not in longs:
+        # The age is the first positional once the value flags
+        # are skipped; zero age deletes regardless of mtime.
+        pos = []
+        skip_next = False
+        for a in args:
+            if skip_next:
+                skip_next = False
+                continue
+            if a in ("-c", "--conf", "-x", "--exclude",
+                     "-X", "--exclude-pattern", "-e",
+                     "--exclude-path", "--config"):
+                skip_next = True
+            elif not a.startswith("-"):
+                pos.append(a)
+        if pos and re.fullmatch(r"0+[mhd]?", pos[0]):
+            hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
     # bucket, project, or collection itself, not one object in

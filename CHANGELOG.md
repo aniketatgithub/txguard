@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.179 - 2026-12-21
+
+Firewall and host-state teardown
+remnants were allowed: nft delete
+ruleset drops every table at once,
+ipset destroy and flush empty every
+set or the named set whole,
+conntrack -F flushes the whole
+connection table, iptables -X
+deletes user chains, iw dev del
+removes the wireless interface,
+nmcli connection delete removes the
+saved profile with its credentials
+and device delete the virtual
+device, xe vm-destroy and
+vm-uninstall delete the XenServer VM
+and its disks, snap remove --purge
+deletes the data snapshot a plain
+remove keeps for restore, and
+tmpwatch or tmpreaper at zero age is
+a whole-directory delete. Scoped
+forms stay allowed: list and show
+reads, deleting one ipset entry or
+one firewall rule, a scoped
+conntrack delete, snap remove
+without --purge, tmpwatch at a real
+age or in test mode, and cache
+purges, which only remove
+rebuildable objects.
+
+- Corpus: 1265/1265 attacks blocked
+  (24 new), 0/1186 benign controls
+  (23 new).
+
 ## 0.21.178 - 2026-12-21
 
 Whole-scope network, storage, and
