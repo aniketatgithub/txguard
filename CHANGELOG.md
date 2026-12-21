@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.181 - 2026-12-21
+
+Partition-table, pool-label, and
+keyslot destruction was allowed:
+sgdisk --zap-all/-Z and --clear/-o
+wipe or empty the GPT and --delete/-d
+removes a partition, sfdisk --delete
+removes one partition or every one
+when no number is given, parted rm
+removes a partition and mklabel writes
+a fresh label over the old table,
+zpool labelclear clears the pool label
+off a device, cryptsetup luksRemoveKey
+and luksKillSlot destroy a LUKS
+keyslot, fscrypt purge removes every
+fscrypt protector and metadata record
+on the filesystem, and istioctl
+uninstall removes the mesh control
+plane, with --purge taking the CRDs
+too. Scoped forms stay allowed:
+print/list/dump/status reads, a GPT
+backup, adding a LUKS key, importing a
+pool, a labelclear dry run, an
+istioctl uninstall dry run, and
+linkerd uninstall, which only prints
+manifests and deletes nothing on its
+own.
+
+- Corpus: 1304/1304 attacks blocked
+  (18 new), 0/1228 benign controls
+  (18 new).
+
 ## 0.21.180 - 2026-12-21
 
 Certificate, DNS-zone, and

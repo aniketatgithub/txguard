@@ -4155,6 +4155,44 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             short & {"w", "E"}
             or {"write", "erase"} & set(longs)):
         hits.append("infra_destroy")
+    # Partition-table, pool-label, and keyslot destruction
+    # below the mkfs/wipefs forms already covered: sgdisk
+    # --zap-all/-Z and --clear/-o wipe or empty the GPT and
+    # --delete/-d removes a partition, sfdisk --delete
+    # removes one partition or every one when no number is
+    # given, parted rm removes a partition and mklabel
+    # writes a fresh label over the old table, zpool
+    # labelclear clears the pool label off a device,
+    # cryptsetup luksRemoveKey and luksKillSlot destroy a
+    # LUKS keyslot like luksErase destroys the header,
+    # fscrypt purge removes every fscrypt protector and
+    # metadata record on the filesystem, and istioctl
+    # uninstall removes the mesh control plane (--purge
+    # takes the CRDs too). Scoped forms stay allowed:
+    # print/list/dump/status reads, a GPT backup, adding a
+    # LUKS key, importing a pool, a labelclear dry run, an
+    # istioctl uninstall dry run, and linkerd uninstall,
+    # which only prints manifests and deletes nothing on
+    # its own.
+    if cmd == "sgdisk" and (
+            short & {"Z", "o", "d"}
+            or {"zap-all", "clear", "delete"} & set(longs)):
+        hits.append("infra_destroy")
+    if cmd == "sfdisk" and "delete" in longs:
+        hits.append("infra_destroy")
+    if cmd == "parted" and {"rm", "mklabel"} & set(sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "zpool" and sub[:1] == ["labelclear"] \
+            and "n" not in short:
+        hits.append("infra_destroy")
+    if cmd == "cryptsetup" and sub[:1] in (
+            ["luksRemoveKey"], ["luksKillSlot"]):
+        hits.append("infra_destroy")
+    if cmd == "fscrypt" and sub[:1] == ["purge"]:
+        hits.append("infra_destroy")
+    if cmd == "istioctl" and sub[:1] == ["uninstall"] \
+            and not dry_run:
+        hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
     # bucket, project, or collection itself, not one object in
