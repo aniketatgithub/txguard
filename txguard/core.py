@@ -4051,6 +4051,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["workspaces", "terminate-workspaces-pool"],
             ["workspaces", "delete-ip-group"]):
         hits.append("infra_destroy")
+    # Chime, AppStream, and WorkSpaces remnants: the
+    # Chime SDK messaging channel (with its message
+    # history) or channel flow, Chime SDK identity app
+    # instance (every user and endpoint under it), SIP
+    # rule routing calls into a voice connector,
+    # AppStream directory config, app block or its
+    # builder, or fleet image, WorkSpaces bundle other
+    # desktops launch from, or connection alias clients
+    # resolve. Deleting the container drops the
+    # configured service other clients depend on, with
+    # no undo on the far side. Scoped forms stay allowed:
+    # one app instance user, one entitlement in a
+    # surviving stack, one email identity or template,
+    # one meeting, read forms, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["chime-sdk-messaging", "delete-channel"],
+            ["chime-sdk-messaging", "delete-channel-flow"],
+            ["chime-sdk-identity", "delete-app-instance"],
+            ["chime-sdk-voice", "delete-sip-rule"],
+            ["appstream", "delete-directory-config"],
+            ["appstream", "delete-app-block-builder"],
+            ["appstream", "delete-app-block"],
+            ["appstream", "delete-image"],
+            ["workspaces", "delete-workspace-bundle"],
+            ["workspaces", "delete-connection-alias"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

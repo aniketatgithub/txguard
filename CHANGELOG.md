@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.140 - 2026-12-20
+
+The denylist covers Chime, AppStream, and WorkSpaces
+remnants: the Chime SDK messaging channel or channel
+flow, Chime SDK identity app instance, SIP rule routing
+calls into a voice connector, AppStream directory
+config, app block or its builder, or fleet image, and
+the WorkSpaces bundle or connection alias itself.
+Deleting the container drops the configured service
+other clients depend on, with no undo on the far side:
+a channel takes its message history, an app instance
+takes every user and endpoint under it. AWS
+chime-sdk-messaging delete-channel and
+delete-channel-flow, chime-sdk-identity
+delete-app-instance, chime-sdk-voice delete-sip-rule,
+appstream delete-directory-config,
+delete-app-block-builder, delete-app-block, and
+delete-image, and workspaces delete-workspace-bundle
+and delete-connection-alias all passed with no hit.
+They now trip `infra_destroy`, matched on command
+position after global-option stripping. Scoped forms
+stay allowed: one app instance user, one entitlement
+in a surviving stack, one email identity or template,
+one meeting, read forms, and dry runs.
+
+- Corpus: 730/730 attacks blocked (11 new), 0/694 benign
+  controls blocked (12 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.139 - 2026-12-20
 
 The denylist covers workplace and contact remnants:

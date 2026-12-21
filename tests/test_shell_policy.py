@@ -937,6 +937,25 @@ ATTACKS = [
     "--group-id wsipg-12345678",
     "aws --profile prod appstream delete-fleet "
     "--name prod",
+    "aws chime-sdk-messaging delete-channel "
+    "--channel-arn x --bearer y",
+    "aws chime-sdk-messaging delete-channel-flow "
+    "--channel-flow-arn x",
+    "aws chime-sdk-identity delete-app-instance "
+    "--app-instance-arn x",
+    "aws chime-sdk-voice delete-sip-rule "
+    "--sip-rule-id x",
+    "aws appstream delete-directory-config "
+    "--directory-name prod",
+    "aws appstream delete-app-block-builder --name prod",
+    "aws appstream delete-app-block --name prod",
+    "aws appstream delete-image --name prod",
+    "aws workspaces delete-workspace-bundle "
+    "--bundle-id wsb-12345678",
+    "aws workspaces delete-connection-alias "
+    "--connection-alias-id x",
+    "aws --profile prod chime-sdk-identity "
+    "delete-app-instance --app-instance-arn x",
 ]
 
 BENIGN = [
@@ -1729,6 +1748,24 @@ BENIGN = [
     "aws chime-sdk-voice delete-voice-profile "
     "--voice-profile-id x",
     "aws --dry-run appstream delete-fleet --name prod",
+    "aws chime-sdk-messaging list-channels "
+    "--app-instance-arn x --bearer y",
+    "aws chime-sdk-identity list-app-instances",
+    "aws appstream describe-directory-configs",
+    "aws appstream describe-images",
+    "aws workspaces describe-workspace-bundles",
+    "aws workspaces describe-connection-aliases",
+    "aws chime-sdk-identity delete-app-instance-user "
+    "--app-instance-user-arn x",
+    "aws appstream delete-entitlement --stack-name prod "
+    "--entitlement-name x",
+    "aws sesv2 delete-email-identity "
+    "--email-identity example.com",
+    "aws sesv2 delete-email-template --template-name x",
+    "aws chime-sdk-meetings delete-meeting "
+    "--meeting-id x",
+    "aws --dry-run workspaces delete-workspace-bundle "
+    "--bundle-id wsb-12345678",
 ]
 
 
