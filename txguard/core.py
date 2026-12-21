@@ -4283,6 +4283,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "delete-resource-policy"],
             ["billing", "delete-resource-policy"]):
         hits.append("infra_destroy")
+    # Account identity remnants: disabling a
+    # Region removes all IAM access to resources
+    # in it and destroys IAM resources there,
+    # starting or accepting a primary email
+    # update changes the root user email the
+    # account is recovered through, and
+    # disassociating a private pricing contract
+    # drops the negotiated rates the account is
+    # billed under. None has an undo on the far
+    # side. Scoped and reversible forms stay
+    # allowed: enabling a Region, associating a
+    # contract, opting out of Cost Optimization
+    # Hub recommendations, read forms, and dry
+    # runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["account", "disable-region"],
+            ["account",
+             "start-primary-email-update"],
+            ["account",
+             "accept-primary-email-update"],
+            ["billing", "disassociate-contract"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

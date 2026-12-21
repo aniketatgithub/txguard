@@ -1102,6 +1102,17 @@ ATTACKS = [
     "aws --profile prod account "
     "delete-alternate-contact "
     "--alternate-contact-type BILLING",
+    "aws account disable-region "
+    "--region-name eu-west-1",
+    "aws --profile prod account "
+    "disable-region --region-name ap-south-1",
+    "aws account start-primary-email-update "
+    "--account-id 1 --primary-email x@y.z",
+    "aws account accept-primary-email-update "
+    "--account-id 1 --otp 123456 "
+    "--primary-email x@y.z",
+    "aws billing disassociate-contract "
+    "--contract-arn x",
 ]
 
 BENIGN = [
@@ -2017,6 +2028,18 @@ BENIGN = [
     "aws --dry-run account "
     "delete-alternate-contact "
     "--alternate-contact-type SECURITY",
+    "aws account enable-region "
+    "--region-name eu-west-1",
+    "aws account get-region-opt-status "
+    "--region-name eu-west-1",
+    "aws account get-primary-email "
+    "--account-id 1",
+    "aws billing associate-contract "
+    "--contract-arn x",
+    "aws cost-optimization-hub "
+    "update-enrollment-status --status Inactive",
+    "aws --dry-run account disable-region "
+    "--region-name eu-west-1",
 ]
 
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.149 - 2026-12-20
+
+The denylist covers account identity
+remnants: disabling a Region removes all IAM
+access to resources in it and destroys IAM
+resources there, starting or accepting a
+primary email update changes the root user
+email the account is recovered through, and
+disassociating a private pricing contract
+drops the negotiated rates the account is
+billed under. AWS account disable-region,
+start-primary-email-update, and
+accept-primary-email-update, and billing
+disassociate-contract all passed with no hit.
+They now trip `infra_destroy`, matched on
+command position after global-option
+stripping. Scoped and reversible forms stay
+allowed: enabling a Region, associating a
+contract, opting out of Cost Optimization Hub
+recommendations, read forms, and dry runs. A
+queued form that does not exist in the CLI,
+account delete-primary-email-update, was
+dropped rather than padded in.
+
+- Corpus: 810/810 attacks blocked (5 new),
+  0/773 benign controls blocked (6 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.148 - 2026-12-20
 
 The denylist covers billing guardrail
