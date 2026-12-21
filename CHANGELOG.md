@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.137 - 2026-12-20
+
+The denylist covers language and document AI remnants:
+the Translate terminology or parallel-data corpus,
+Transcribe vocabulary, vocabulary filter, or custom
+language model, Polly lexicon, Textract adapter,
+Comprehend entity recognizer or flywheel, or Bedrock
+flow itself. Deleting the container drops the trained
+model or curated language asset other jobs depend on,
+with no undo on the far side. AWS translate
+delete-terminology and delete-parallel-data, transcribe
+delete-vocabulary, delete-vocabulary-filter, and
+delete-language-model, polly delete-lexicon, textract
+delete-adapter, comprehend delete-entity-recognizer and
+delete-flywheel, and bedrock-agent delete-flow all passed
+with no hit. They now trip `infra_destroy`, matched on
+command position after global-option stripping. Scoped
+forms stay allowed: one FAQ in a surviving Kendra index,
+one Lex bot alias, one adapter version, one transcription
+job, read forms, and dry runs.
+
+- Corpus: 687/687 attacks blocked (11 new), 0/654 benign
+  controls blocked (13 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.136 - 2026-12-20
 
 The denylist covers dev-tools, Lookout, and ML remnants:

@@ -867,6 +867,24 @@ ATTACKS = [
     "aws comprehend delete-endpoint --endpoint-arn arn:x",
     "aws --profile prod lookoutvision delete-project "
     "--project-name prod",
+    "aws translate delete-terminology --name prod",
+    "aws translate delete-parallel-data --name prod",
+    "aws transcribe delete-vocabulary "
+    "--vocabulary-name prod",
+    "aws transcribe delete-vocabulary-filter "
+    "--vocabulary-filter-name prod",
+    "aws transcribe delete-language-model "
+    "--model-name prod",
+    "aws polly delete-lexicon --name prod",
+    "aws textract delete-adapter --adapter-id x",
+    "aws comprehend delete-entity-recognizer "
+    "--entity-recognizer-arn arn:x",
+    "aws comprehend delete-flywheel "
+    "--flywheel-arn arn:x",
+    "aws bedrock-agent delete-flow "
+    "--flow-identifier x",
+    "aws --profile prod transcribe delete-language-model "
+    "--model-name prod",
 ]
 
 BENIGN = [
@@ -1605,6 +1623,23 @@ BENIGN = [
     "--model-version 1",
     "aws --dry-run lookoutvision delete-project "
     "--project-name prod",
+    "aws translate list-terminologies",
+    "aws transcribe list-vocabularies",
+    "aws transcribe list-language-models",
+    "aws polly list-lexicons",
+    "aws textract list-adapters",
+    "aws comprehend list-entity-recognizers",
+    "aws comprehend list-flywheels",
+    "aws bedrock-agent list-flows",
+    "aws kendra delete-faq --id x --index-id y",
+    "aws lexv2-models delete-bot-alias --bot-id x "
+    "--bot-alias-id y",
+    "aws textract delete-adapter-version "
+    "--adapter-id x --adapter-version y",
+    "aws transcribe delete-transcription-job "
+    "--transcription-job-name x",
+    "aws --dry-run transcribe delete-language-model "
+    "--model-name prod",
 ]
 
 

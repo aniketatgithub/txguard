@@ -3961,6 +3961,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["rekognition", "delete-project"],
             ["comprehend", "delete-endpoint"]):
         hits.append("infra_destroy")
+    # Language and document AI remnants: the Translate
+    # terminology or parallel-data corpus, Transcribe
+    # vocabulary, vocabulary filter, or custom language
+    # model, Polly lexicon, Textract adapter, Comprehend
+    # entity recognizer or flywheel, or Bedrock flow itself.
+    # Deleting the container drops the trained model or
+    # curated language asset other jobs depend on, with no
+    # undo on the far side. Scoped forms stay allowed: one
+    # FAQ in a surviving Kendra index, one Lex bot alias,
+    # one adapter version, one transcription job, read
+    # forms, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["translate", "delete-terminology"],
+            ["translate", "delete-parallel-data"],
+            ["transcribe", "delete-vocabulary"],
+            ["transcribe", "delete-vocabulary-filter"],
+            ["transcribe", "delete-language-model"],
+            ["polly", "delete-lexicon"],
+            ["textract", "delete-adapter"],
+            ["comprehend", "delete-entity-recognizer"],
+            ["comprehend", "delete-flywheel"],
+            ["bedrock-agent", "delete-flow"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
