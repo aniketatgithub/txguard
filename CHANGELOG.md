@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.168 - 2026-12-21
+
+Remaining whole-resource deletion
+spellings on clients already partly
+covered were allowed: Fly postgres,
+redis, mpg, storage, and machines
+destroy; DigitalOcean doctl
+kubernetes/k8s cluster delete;
+Cloudflare wrangler delete (the
+worker itself), pages project,
+hyperdrive, vectorize, and workflows
+delete; and JetStream nats stream
+rm/purge, kv rm, and object/obj rm
+of a whole bucket. Local storage
+teardown below the volume-manager
+forms was allowed too: btrfs
+subvolume delete, pvremove,
+cryptsetup luksErase/erase/
+luksFormat, mdadm --zero-superblock,
+rbd rm and snap purge, gluster
+volume delete, and ceph osd pool
+delete, fs rm, and osd purge.
+Scoped forms stay allowed: list
+reads, one wrangler secret or Pages
+deployment, one NATS key, object,
+or consumer, and one named RBD
+snapshot.
+
+- Corpus: 1047/1047 attacks blocked
+  (29 new), 0/971 benign controls
+  (24 new).
+
 ## 0.21.167 - 2026-12-21
 
 Whole-resource deletion through the

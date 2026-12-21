@@ -3729,6 +3729,61 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["database", "delete"]:
         hits.append("infra_destroy")
+    # Remaining whole-resource spellings on clients already
+    # partly covered: Fly's managed data services and machines,
+    # the DigitalOcean Kubernetes cluster, Cloudflare's worker
+    # and data products, and JetStream streams/buckets. Scoped
+    # forms stay allowed: list reads, one wrangler secret or
+    # Pages deployment, one NATS key, object, or consumer.
+    if cmd in ("fly", "flyctl") and sub[:2] in (
+            ["postgres", "destroy"], ["redis", "destroy"],
+            ["mpg", "destroy"], ["storage", "destroy"],
+            ["machine", "destroy"], ["machines", "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "doctl" and sub[:3] in (
+            ["kubernetes", "cluster", "delete"],
+            ["k8s", "cluster", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "wrangler" and (
+            sub[:1] == ["delete"]
+            or sub[:3] == ["pages", "project", "delete"]
+            or sub[:2] in (["hyperdrive", "delete"],
+                           ["vectorize", "delete"],
+                           ["workflows", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "nats" and (
+            sub[:2] in (["stream", "rm"], ["stream", "purge"],
+                        ["kv", "rm"])
+            or (sub[:2] in (["object", "rm"], ["obj", "rm"])
+                and len(_targets(sub[2:])) == 1)):
+        hits.append("infra_destroy")
+    # Local storage teardown below the volume-manager forms
+    # already covered: a btrfs subvolume, the physical volume
+    # under an LVM stack, the LUKS header (erase or reformat),
+    # the RAID superblock, an RBD image or all its snapshots,
+    # a Gluster volume, and Ceph pool/filesystem/OSD removal.
+    # Reads and one named snapshot stay allowed.
+    if cmd == "btrfs" and sub[:2] in (
+            ["subvolume", "delete"], ["sub", "delete"],
+            ["subvolume", "del"], ["sub", "del"]):
+        hits.append("infra_destroy")
+    if cmd == "pvremove" and _targets(args):
+        hits.append("infra_destroy")
+    if cmd == "cryptsetup" and sub[:1] in (
+            ["luksErase"], ["erase"], ["luksFormat"]):
+        hits.append("infra_destroy")
+    if cmd == "mdadm" and "--zero-superblock" in args:
+        hits.append("infra_destroy")
+    if cmd == "rbd" and (
+            sub[:1] == ["rm"]
+            or sub[:2] == ["snap", "purge"]):
+        hits.append("infra_destroy")
+    if cmd == "gluster" and sub[:2] == ["volume", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "ceph" and (
+            sub[:3] == ["osd", "pool", "delete"]
+            or sub[:2] in (["fs", "rm"], ["osd", "purge"])):
+        hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the
     # provider CLI, with no undo on the far side. Read and
