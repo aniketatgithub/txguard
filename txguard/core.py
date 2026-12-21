@@ -4578,7 +4578,38 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "vault" and (
             sub[:3] == ["kv", "metadata", "delete"]
             or sub[:2] == ["kv", "destroy"]
-            or sub[:2] == ["secrets", "disable"]):
+            or sub[:2] == ["secrets", "disable"]
+            or (sub[:1] == ["delete"] and len(sub) > 1
+                and sub[1].startswith("transit/keys/"))):
+        hits.append("infra_destroy")
+    # The same key destruction on the other clouds: OCI
+    # schedule-deletion (key, key version, and the vault with
+    # every key in it), IBM Key Protect key and keystore
+    # delete plus the HSM zeroize, and Scaleway Key Manager
+    # delete and delete-key-material. Cancel-deletion,
+    # disable, restore, and read forms stay allowed: they are
+    # the reversible side of the same lifecycle.
+    if cmd == "oci" and sub[:3] == ["kms", "management", "key"] \
+            and sub[3:4] == ["schedule-deletion"]:
+        hits.append("infra_destroy")
+    if cmd == "oci" and sub[:4] in (
+            ["kms", "management", "key-version",
+             "schedule-deletion"],
+            ["kms", "management", "vault",
+             "schedule-deletion"]):
+        hits.append("infra_destroy")
+    if cmd == "oci" and sub[:3] == [
+            "vault", "secret-version", "schedule-deletion"]:
+        hits.append("infra_destroy")
+    if cmd == "ibmcloud" and (
+            sub[:3] in (["kp", "key", "delete"],
+                        ["kp", "keystore", "delete"])
+            or sub[:3] == ["hpcs", "uko", "managed-key-delete"]
+            or sub[:2] == ["tke", "cryptounit-zeroize"]):
+        hits.append("infra_destroy")
+    if cmd == "scw" and sub[:3] in (
+            ["keymanager", "key", "delete"],
+            ["keymanager", "key", "delete-key-material"]):
         hits.append("infra_destroy")
     if cmd == "op" and sub[:2] == ["vault", "delete"]:
         hits.append("infra_destroy")

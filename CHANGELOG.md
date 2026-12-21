@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.185 - 2026-12-21
+
+Key destruction on the other clouds
+was allowed: oci kms management key,
+key-version, and vault schedule-deletion
+(the vault form takes every key in it),
+oci vault secret-version
+schedule-deletion, ibmcloud kp key and
+keystore delete, hpcs uko
+managed-key-delete, tke
+cryptounit-zeroize, scw keymanager key
+delete and delete-key-material, and
+vault delete transit/keys/<name> make
+everything encrypted under the key
+unrecoverable, like the AWS, GCP, and
+Azure key forms already covered.
+Reversible lifecycle forms stay allowed:
+cancel-deletion, disable, restore,
+rotation, and reads.
+
+- Corpus: 1365/1365 attacks blocked
+  (11 new), 0/1291 benign controls
+  (11 new).
+
 ## 0.21.184 - 2026-12-21
 
 Node-pool deletion was allowed:

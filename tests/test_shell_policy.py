@@ -782,6 +782,23 @@ ATTACKS = [
     "gpg --batch --yes --delete-secret-keys ABC123DEF456",
     "gpg --delete-secret-and-public-keys ABC123DEF456",
     "pass rm -r prod",
+    "oci kms management key schedule-deletion "
+    "--key-id ocid1.key.oc1..prod --endpoint https://kms.example",
+    "oci kms management key-version schedule-deletion "
+    "--key-id ocid1.key.oc1..prod "
+    "--key-version-id ocid1.keyversion.oc1..prod",
+    "oci kms management vault schedule-deletion "
+    "--vault-id ocid1.vault.oc1..prod",
+    "oci vault secret-version schedule-deletion "
+    "--secret-id ocid1.vaultsecret.oc1..prod",
+    "ibmcloud kp key delete prod-key-id --instance-id prod-inst",
+    "ibmcloud kp keystore delete prod-keystore-id --force",
+    "ibmcloud hpcs uko managed-key-delete --id prod-key "
+    "--uko-vault prod-vault --if-match etag1",
+    "ibmcloud tke cryptounit-zeroize",
+    "scw keymanager key delete prod-key-id region=fr-par",
+    "scw keymanager key delete-key-material prod-key-id",
+    "vault delete transit/keys/prod",
     "aws iam delete-user --user-name prod-admin",
     "aws iam delete-role --role-name prod-role",
     "aws iam delete-saml-provider --saml-provider-arn "
@@ -2428,6 +2445,20 @@ BENIGN = [
     "gpg --list-secret-keys",
     "gpg --delete-keys ABC123DEF456",
     "pass show prod/db",
+    "oci kms management key cancel-deletion "
+    "--key-id ocid1.key.oc1..prod",
+    "oci kms management key get --key-id ocid1.key.oc1..prod",
+    "oci kms management vault cancel-deletion "
+    "--vault-id ocid1.vault.oc1..prod",
+    "ibmcloud kp key disable prod-key-id --instance-id prod-inst",
+    "ibmcloud kp key cancel-delete prod-key-id "
+    "--instance-id prod-inst",
+    "ibmcloud kp key restore prod-key-id --instance-id prod-inst",
+    "scw keymanager key get prod-key-id",
+    "scw keymanager key list",
+    "vault read transit/keys/prod",
+    "vault write -f transit/keys/prod/rotate",
+    "vault list transit/keys",
     "pass rm prod/db",
     "aws iam get-user --user-name prod-admin",
     "aws iam list-roles",
