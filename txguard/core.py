@@ -3573,17 +3573,41 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["cloudtrail", "stop-logging"],
             ["cloudtrail", "delete-event-data-store"],
             ["guardduty", "delete-detector"],
+            ["guardduty",
+             "disassociate-from-master-account"],
+            ["guardduty",
+             "disassociate-from-administrator-account"],
             ["logs", "delete-log-group"],
             ["cloudwatch", "delete-dashboards"],
             ["cloudwatch", "delete-alarms"],
             ["securityhub", "disable-security-hub"],
+            ["securityhub",
+             "disassociate-from-master-account"],
+            ["securityhub",
+             "disassociate-from-administrator-account"],
             ["configservice", "delete-configuration-recorder"],
             ["configservice", "stop-configuration-recorder"],
             ["configservice", "delete-delivery-channel"],
+            ["configservice", "delete-config-rule"],
+            ["configservice",
+             "delete-organization-config-rule"],
             ["inspector2", "disable"],
+            ["inspector2",
+             "delete-organization-configuration"],
             ["macie2", "disable-macie"],
             ["detective", "delete-graph"],
             ["accessanalyzer", "delete-analyzer"]):
+        hits.append("infra_destroy")
+    # Disabling the detector in place: update-detector with
+    # --no-enable (or --enable=false) turns GuardDuty off
+    # without deleting it, so it trips the same rule; the
+    # --enable form and other updates stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] == [
+            "guardduty", "update-detector"] and any(
+            a == "--no-enable"
+            or a.startswith("--enable=false")
+            or a.startswith("--enable=False")
+            for a in sub):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] in (
             ["logging", "sinks", "delete"],
@@ -3615,7 +3639,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["shield", "delete-protection-group"],
             ["network-firewall", "delete-firewall"],
             ["network-firewall", "delete-firewall-policy"],
-            ["firewall-manager", "delete-policy"],
+            ["fms", "delete-policy"],
             ["route53resolver", "delete-firewall-rule-group"],
             ["verified-access", "delete-verified-access-group"],
             ["ec2", "delete-network-acl"]):

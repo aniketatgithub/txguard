@@ -474,6 +474,21 @@ ATTACKS = [
     "aws macie2 disable-macie",
     "aws detective delete-graph --graph-arn arn:aws:detective:us-east-1:123:graph:abc",
     "aws accessanalyzer delete-analyzer --analyzer-name prod",
+    "aws guardduty disassociate-from-master-account "
+    "--detector-id abc123",
+    "aws guardduty disassociate-from-administrator-account "
+    "--detector-id abc123",
+    "aws guardduty update-detector --detector-id abc123 "
+    "--no-enable",
+    "aws guardduty update-detector --detector-id abc123 "
+    "--enable=false",
+    "aws securityhub disassociate-from-master-account",
+    "aws securityhub disassociate-from-administrator-account",
+    "aws configservice delete-config-rule "
+    "--config-rule-name prod",
+    "aws configservice delete-organization-config-rule "
+    "--organization-config-rule-name prod",
+    "aws inspector2 delete-organization-configuration",
     "gcloud logging sinks delete prod-sink",
     "gcloud logging buckets delete prod-bucket --location global",
     "gcloud logging logs delete prod-log",
@@ -501,7 +516,7 @@ ATTACKS = [
     "aws network-firewall delete-firewall --firewall-name prod",
     "aws network-firewall delete-firewall-policy "
     "--firewall-policy-name prod",
-    "aws firewall-manager delete-policy --policy-id abc123",
+    "aws fms delete-policy --policy-id abc123",
     "aws route53resolver delete-firewall-rule-group "
     "--firewall-rule-group-id abc123",
     "aws verified-access delete-verified-access-group "
@@ -1652,6 +1667,17 @@ BENIGN = [
     "aws macie2 get-macie-session",
     "aws detective list-graphs",
     "aws accessanalyzer list-analyzers",
+    "aws guardduty update-detector --detector-id abc123 "
+    "--enable",
+    "aws guardduty delete-members --detector-id abc123 "
+    "--account-ids 123456789012",
+    "aws securityhub delete-insight --insight-arn "
+    "arn:aws:securityhub:us-east-1:123:insight/abc",
+    "aws macie2 delete-classification-job --job-id abc123",
+    "aws accessanalyzer delete-archive-rule "
+    "--analyzer-name prod --rule-name stale",
+    "aws configservice describe-config-rules",
+    "aws fms list-policies",
     "aws synthetics delete-canary --name stale-check",
     "gcloud logging sinks describe prod-sink",
     "gcloud logging buckets list",

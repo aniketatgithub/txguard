@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.21.159 - 2026-12-20
+
+Security-monitoring teardown
+remnants. GuardDuty and Security
+Hub disassociation from the
+administrator account, disabling
+the GuardDuty detector in place
+with --no-enable, deleting AWS
+Config rules (including the
+organization rule), and deleting
+the Inspector organization
+configuration now trip
+infra_destroy, alongside the
+detector/trail/recorder deletes
+already covered. Scoped forms
+stay allowed: deleting one
+GuardDuty member, one Security
+Hub insight, one Macie
+classification job, one Access
+Analyzer archive rule, and
+re-enabling the detector.
+
+Also fixed a dead rule: the
+Firewall Manager policy delete
+was keyed on "firewall-manager",
+which is not an AWS CLI service
+name, so the real command
+(aws fms delete-policy) was
+allowed. The corpus carried the
+same wrong spelling, so it never
+caught it; both are corrected.
+
+- Corpus: 868/868 attacks blocked
+  (9 new), 0/845 benign controls
+  (7 new).
+
 ## 0.21.158 - 2026-12-20
 
 CITATION.cff joins the version
