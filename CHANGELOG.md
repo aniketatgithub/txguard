@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.191 - 2026-12-21
+
+Backup repair forms were allowed:
+attic check --repair and attic prune
+(borg prune under its older name),
+duplicati repair (aligns database and
+remote storage, deleting remote files
+the database does not know) and
+purge-broken-files (removes every
+unrestorable file, including parts
+that could still restore), and kopia
+snapshot fix invalid-files/remove-files
+with --commit, which rewrites snapshot
+manifests. Previews without --commit,
+list-broken-files, dry runs, passphrase
+changes (credential rotation), and
+kopia maintenance set --owner stay
+allowed.
+
+- Corpus: 1401/1401 attacks blocked
+  (7 new), 0/1344 benign controls
+  (10 new).
+
 ## 0.21.190 - 2026-12-21
 
 Borg and borgmatic check --repair

@@ -3787,8 +3787,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # (read-only, includes fossil chunks), restic check
     # --read-data, and restic migrate upgrade_repo_v2
     # (one-way format bump, data preserved) stay allowed.
-    if cmd in ("borg", "borgmatic") and not dry_run \
+    if cmd in ("borg", "borgmatic", "attic") and not dry_run \
             and sub[:1] == ["check"] and "--repair" in sub:
+        hits.append("infra_destroy")
+    # Kopia snapshot fix only previews by default; --commit
+    # rewrites the snapshot manifests, removing references
+    # to invalid files or to the named files from every
+    # matching snapshot. Without --commit (or
+    # --commit=false) the manifests are untouched and it
+    # stays allowed, like kopia maintenance set --owner,
+    # which only moves maintenance ownership.
+    if cmd == "kopia" and sub[:2] == ["snapshot", "fix"] \
+            and sub[2:3] in (["invalid-files"], ["remove-files"]) \
+            and any(a == "--commit"
+                    or a.startswith("--commit=true")
+                    for a in sub):
         hits.append("infra_destroy")
     # Velero schedule delete stops every future backup the
     # schedule would have made, like aws backup
@@ -3943,10 +3956,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a in ("--delete-target-snapshots", "--force-delete")
             for a in args):
         hits.append("infra_destroy")
-    if cmd == "attic" and sub[:1] == ["delete"]:
+    # Attic prune is borg prune under its older name and
+    # deletes every archive the retention rules do not
+    # keep; it was missed when attic delete was added.
+    # Duplicati repair aligns the local database and the
+    # remote storage, deleting remote files the database
+    # does not know, and purge-broken-files removes every
+    # unrestorable file from the database and remote
+    # storage, including parts that could still restore.
+    # list-broken-files only reports, and dry runs of
+    # either stay allowed. Passphrase changes (borg key
+    # change-passphrase, restic key passwd, kopia
+    # repository change-password, attic change-passphrase)
+    # are credential rotation and stay allowed.
+    if cmd == "attic" and (sub[:1] == ["delete"]
+                           or (sub[:1] == ["prune"]
+                               and not dry_run)):
         hits.append("infra_destroy")
     if cmd in ("duplicati", "duplicati-cli") and not dry_run \
-            and sub[:1] in (["delete"], ["purge"]):
+            and sub[:1] in (["delete"], ["purge"], ["repair"],
+                            ["purge-broken-files"]):
         hits.append("infra_destroy")
     # Whole-container recursive delete through the Azure
     # transfer client, and bucket deletion in the Garage
