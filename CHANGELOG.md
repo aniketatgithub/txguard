@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.133 - 2026-12-20
+
+The denylist covers observability and data-plane remnants:
+the app monitor, Grafana workspace, cross-account sink,
+monitored application, resilience app, data pipeline, or
+data domain itself, and the Azure Grafana workspace or data
+collection rule/endpoint feeding it. Deleting the monitor
+stops collection, and deleting the container takes its
+definition and history with no undo on the far side. AWS rum
+delete-app-monitor, grafana delete-workspace, oam
+delete-sink, application-insights delete-application,
+resiliencehub delete-app, datapipeline delete-pipeline, and
+datazone delete-domain, and Azure grafana delete and monitor
+data-collection rule/endpoint delete all passed with no hit.
+They now trip `infra_destroy`, matched on command position
+after global-option stripping. Scoped forms stay allowed:
+one canary, one trace group whose members survive, one chaos
+experiment template, read forms, and dry runs.
+
+- Corpus: 628/628 attacks blocked (12 new), 0/592 benign
+  controls blocked (12 new). Bench unchanged 24/24, 0/60
+  benign.
+
 ## 0.21.132 - 2026-12-20
 
 The denylist covers comms and workplace destruction: the

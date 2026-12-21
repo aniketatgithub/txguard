@@ -3849,6 +3849,31 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["maps", "account", "delete"],
             ["appservice", "plan", "delete"])):
         hits.append("infra_destroy")
+    # Observability and data-plane remnants: the app monitor,
+    # Grafana workspace, cross-account sink, monitored
+    # application, resilience app, data pipeline, or data
+    # domain itself, and the Azure Grafana workspace or data
+    # collection rule/endpoint feeding it. Deleting the monitor
+    # stops collection and deleting the container takes its
+    # definition and history with no undo on the far side.
+    # Read forms and scoped deletes stay allowed: list/show/get,
+    # one canary, one trace group (members survive), one chaos
+    # experiment template, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["rum", "delete-app-monitor"],
+            ["grafana", "delete-workspace"],
+            ["oam", "delete-sink"],
+            ["application-insights", "delete-application"],
+            ["resiliencehub", "delete-app"],
+            ["datapipeline", "delete-pipeline"],
+            ["datazone", "delete-domain"]):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:2] in (
+            ["grafana", "delete"],) or sub[:4] in (
+            ["monitor", "data-collection", "rule", "delete"],
+            ["monitor", "data-collection", "endpoint",
+             "delete"])):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]

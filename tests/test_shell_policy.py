@@ -784,6 +784,23 @@ ATTACKS = [
     "az spring delete --name prod --resource-group prod",
     "az --subscription prod communication delete --name prod "
     "--resource-group prod",
+    "aws rum delete-app-monitor --name prod",
+    "aws grafana delete-workspace --workspace-id g-123",
+    "aws oam delete-sink --identifier arn:x",
+    "aws application-insights delete-application "
+    "--resource-group-name prod",
+    "aws resiliencehub delete-app --app-arn arn:x",
+    "aws datapipeline delete-pipeline --pipeline-id p1",
+    "aws datazone delete-domain --identifier d1",
+    "aws --profile prod grafana delete-workspace "
+    "--workspace-id g-123",
+    "az grafana delete --name prod --resource-group prod",
+    "az monitor data-collection rule delete --name prod "
+    "--resource-group prod",
+    "az monitor data-collection endpoint delete --name prod "
+    "--resource-group prod",
+    "az --subscription prod grafana delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1455,6 +1472,19 @@ BENIGN = [
     "az appservice plan list --resource-group prod",
     "az staticwebapp list --resource-group prod",
     "az spring show --name prod --resource-group prod",
+    "aws rum get-app-monitor --name prod",
+    "aws grafana list-workspaces",
+    "aws oam list-sinks",
+    "aws application-insights list-applications",
+    "aws resiliencehub list-apps",
+    "aws datapipeline list-pipelines",
+    "aws datazone list-domains",
+    "aws --dry-run grafana delete-workspace --workspace-id g-123",
+    "aws fis delete-experiment-template --id t1",
+    "aws xray delete-group --group-name prod",
+    "az grafana show --name prod --resource-group prod",
+    "az monitor data-collection rule show --name prod "
+    "--resource-group prod",
 ]
 
 
