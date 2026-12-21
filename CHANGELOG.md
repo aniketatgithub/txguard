@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.153 - 2026-12-20
+
+The denylist covers IAM policy stripping:
+detaching a managed policy or deleting an
+inline policy from a role or group rewrites
+access for every principal or workload
+behind it at once, and detaching a deny
+policy or deleting a permissions boundary
+expands access instead of removing it.
+Deleting the account password policy drops
+the password rules for every IAM user in the
+account. AWS iam detach-role-policy,
+delete-role-policy, detach-group-policy,
+delete-group-policy,
+delete-role-permissions-boundary,
+delete-user-permissions-boundary, and
+delete-account-password-policy all passed
+with no hit. They now trip `infra_destroy`,
+matched on command position after
+global-option stripping. Attaching or
+putting a policy or boundary, deleting one
+scoped policy version, account alias, group
+membership, or one user's policy (single
+identity, like deleting one access key),
+read forms, and dry runs stay allowed.
+
+- Corpus: 838/838 attacks blocked (7 new),
+  0/804 benign controls blocked (9 new). Bench
+  unchanged 24/24, 0/60 benign.
+
 ## 0.21.152 - 2026-12-20
 
 The denylist covers Identity Center

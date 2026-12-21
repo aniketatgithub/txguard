@@ -1179,6 +1179,19 @@ ATTACKS = [
     "aws sso-admin delete-application-grant "
     "--application-arn arn:x "
     "--grant-type authorization_code",
+    "aws iam detach-role-policy "
+    "--role-name app --policy-arn arn:x",
+    "aws iam delete-role-policy "
+    "--role-name app --policy-name p",
+    "aws iam detach-group-policy "
+    "--group-name devs --policy-arn arn:x",
+    "aws --profile prod iam delete-group-policy "
+    "--group-name devs --policy-name p",
+    "aws iam delete-role-permissions-boundary "
+    "--role-name app",
+    "aws iam delete-user-permissions-boundary "
+    "--user-name bob",
+    "aws iam delete-account-password-policy",
 ]
 
 BENIGN = [
@@ -2174,6 +2187,24 @@ BENIGN = [
     "--instance-arn arn:x "
     "--permission-set-arn arn:y "
     "--managed-policy-arn arn:z",
+    "aws iam attach-role-policy "
+    "--role-name app --policy-arn arn:x",
+    "aws iam put-role-policy "
+    "--role-name app --policy-name p "
+    "--policy-document file://p.json",
+    "aws iam put-role-permissions-boundary "
+    "--role-name app --permissions-boundary arn:x",
+    "aws iam get-account-password-policy",
+    "aws iam delete-policy-version "
+    "--policy-arn arn:x --version-id v1",
+    "aws iam delete-account-alias "
+    "--account-alias old-name",
+    "aws iam remove-user-from-group "
+    "--group-name devs --user-name bob",
+    "aws iam detach-user-policy "
+    "--user-name bob --policy-arn arn:x",
+    "aws --dry-run iam detach-role-policy "
+    "--role-name app --policy-arn arn:x",
 ]
 
 

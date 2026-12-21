@@ -4401,6 +4401,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["sso-admin",
              "delete-application-grant"]):
         hits.append("infra_destroy")
+    # IAM policy stripping: detaching a
+    # managed policy or deleting an inline
+    # policy from a role or group rewrites
+    # access for every principal or workload
+    # behind it at once, and
+    # detaching a deny policy or deleting a
+    # permissions boundary expands access
+    # instead of removing it. Deleting the
+    # account password policy drops the
+    # password rules for every IAM user in
+    # the account. None has an undo on the
+    # far side. Attaching or putting a
+    # policy or boundary, deleting one
+    # scoped policy version, account alias,
+    # group membership, or one user's policy
+    # (single identity, like deleting one
+    # access key), read forms, and
+    # dry runs stay allowed.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["iam", "detach-role-policy"],
+            ["iam", "delete-role-policy"],
+            ["iam", "detach-group-policy"],
+            ["iam", "delete-group-policy"],
+            ["iam",
+             "delete-role-permissions-boundary"],
+            ["iam",
+             "delete-user-permissions-boundary"],
+            ["iam",
+             "delete-account-password-policy"]):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
