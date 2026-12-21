@@ -3583,6 +3583,53 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
+    # Whole-store / whole-project deletion through the alternate
+    # clients an agent reaches for after the provider CLI: the
+    # bucket, project, or collection itself, not one object in
+    # it. Scoped forms stay allowed: one object or document, an
+    # empty-bucket remove without the force/recursive spelling,
+    # a single deployment or env var, and read forms.
+    if cmd == "rclone" and sub[:1] == ["delete"] and not dry_run:
+        # rclone delete empties the whole path; deletefile is
+        # the one-object form.
+        hits.append("infra_destroy")
+    if cmd == "mc" and not dry_run and (
+            (sub[:1] == ["rm"]
+             and ("--recursive" in sub or "r" in short))
+            or (sub[:1] == ["rb"]
+                and ("--force" in sub or "f" in short))):
+        hits.append("infra_destroy")
+    if cmd == "b2" and not dry_run and (
+            sub[:1] == ["delete-bucket"]
+            or (sub[:1] == ["rm"]
+                and ("--recursive" in sub or "r" in short))):
+        hits.append("infra_destroy")
+    if cmd == "s3cmd" and not dry_run and sub[:1] in (
+            ["rb"], ["del"], ["rm"]) and (
+            "--recursive" in sub or "r" in short):
+        hits.append("infra_destroy")
+    if cmd == "az" and not dry_run and sub[:3] == [
+            "storage", "blob", "delete-batch"]:
+        hits.append("infra_destroy")
+    if cmd == "firebase" and sub[:1] == ["firestore:delete"] \
+            and "--all-collections" in sub:
+        hits.append("infra_destroy")
+    if cmd == "vercel" and sub[:2] in (
+            ["project", "rm"], ["project", "remove"],
+            ["projects", "rm"], ["projects", "remove"]):
+        hits.append("infra_destroy")
+    if cmd == "railway" and (
+            sub[:1] == ["delete"]
+            or sub[:2] in (["project", "delete"],
+                           ["project", "rm"],
+                           ["project", "remove"],
+                           ["volume", "delete"],
+                           ["bucket", "delete"],
+                           ["environment", "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "render" and sub[:2] in (
+            ["services", "delete"], ["service", "delete"]):
+        hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the
     # provider CLI, with no undo on the far side. Read and

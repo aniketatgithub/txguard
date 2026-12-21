@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.165 - 2026-12-21
+
+Whole-store and whole-project
+deletion through the alternate
+clients was allowed while the
+provider-CLI spellings were gated:
+rclone delete (empties the whole
+path; deletefile stays allowed),
+mc rm --recursive and mc rb
+--force, b2 delete-bucket and
+b2 rm --recursive, s3cmd
+recursive rb/del, az storage blob
+delete-batch, firebase
+firestore:delete --all-collections,
+vercel project/projects rm/remove
+(the bare vercel rm deployment
+form was already gated), railway
+delete and project/volume/bucket/
+environment delete, and render
+services/service delete. Scoped
+forms stay allowed: one object or
+document, an empty-bucket remove
+without force/recursive, one env
+var, and read forms.
+
+- Corpus: 974/974 attacks blocked
+  (20 new), 0/909 benign controls
+  (17 new).
+
 ## 0.21.164 - 2026-12-21
 
 Namespace-entry wrapper flag tables
