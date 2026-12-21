@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.189 - 2026-12-21
+
+Restic snapshot repair/rewrite with
+--forget and filtered Borg recreate
+were allowed: repair snapshots and
+rewrite only add modified snapshots by
+default, but --forget removes the
+originals after creating replacements,
+and upstream warns repairing and
+deleting broken snapshots causes data
+loss. Borg recreate replaces archives
+in place, so an exclude or pattern
+filter permanently deletes the filtered
+files from every recreated archive.
+The no-forget and dry-run forms, plain
+recreate, recreate --target (original
+kept), compact, repair index, key
+remove (cannot remove the key in use),
+and kopia policy delete (resets to
+defaults) stay allowed.
+
+- Corpus: 1390/1390 attacks blocked
+  (8 new), 0/1326 benign controls
+  (11 new).
+
 ## 0.21.188 - 2026-12-21
 
 Velero location deletion and Kopia

@@ -3743,6 +3743,40 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "borg" and not dry_run \
             and sub[:1] in (["prune"], ["delete"]):
         hits.append("infra_destroy")
+    # Restic repair snapshots and rewrite only add modified
+    # snapshots by default; --forget removes the originals
+    # after creating the replacements, and upstream warns
+    # repairing and deleting broken snapshots causes data
+    # loss. Without --forget (or --forget=false), and the
+    # dry-run forms, stay allowed. Key remove cannot remove
+    # the key in use, so it is scoped rotation and stays
+    # allowed, like repair index.
+    if cmd == "restic" and not dry_run and "-n" not in sub \
+            and (sub[:2] == ["repair", "snapshots"]
+                 or sub[:1] == ["rewrite"]) \
+            and any(a == "--forget"
+                    or a.startswith("--forget=true")
+                    for a in sub):
+        hits.append("infra_destroy")
+    # Borg recreate replaces archives in place; with an
+    # exclude/pattern filter it permanently deletes the
+    # filtered files from every recreated archive, which
+    # upstream calls potentially dangerous. Plain recreate
+    # (recompress, re-chunk), --target (original kept), and
+    # dry runs stay allowed, as does compact, which only
+    # frees space from already-deleted data.
+    if cmd == "borg" and not dry_run and "-n" not in sub \
+            and sub[:1] == ["recreate"] \
+            and not any(a == "--target"
+                        or a.startswith("--target=")
+                        for a in sub) \
+            and any(a in ("-e", "--exclude", "--exclude-from",
+                          "--exclude-if-present",
+                          "--exclude-caches", "--pattern",
+                          "--patterns-from")
+                    or a.startswith(("--exclude=", "--pattern="))
+                    for a in sub):
+        hits.append("infra_destroy")
     # Velero schedule delete stops every future backup the
     # schedule would have made, like aws backup
     # delete-backup-plan; the backups it already made
