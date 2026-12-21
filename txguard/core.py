@@ -3891,6 +3891,22 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and not dry_run \
             and sub[:1] == ["check"] and "--repair" in sub:
         hits.append("infra_destroy")
+    # Borg debug put-obj/delete-obj write raw repository
+    # storage: upstream calls them potentially very
+    # dangerous, they do not check whether the object is
+    # in use and update neither the chunk index nor any
+    # metadata pointing at it, like kopia blob delete.
+    # Read-only debug forms (get-obj, convert-profile)
+    # stay allowed, as do borg2 key remove (the admin key
+    # and the last remaining key cannot be removed, so it
+    # is scoped rotation like restic key remove), transfer
+    # (only adds archives, never deletes), repo-compress
+    # (rewrites packs preserving objects), and compact
+    # --threshold 0 (only disables the space gate on the
+    # routine unused-chunk reclaim plain compact does).
+    if cmd in ("borg", "borg2") and sub[:2] in (
+            ["debug", "delete-obj"], ["debug", "put-obj"]):
+        hits.append("infra_destroy")
     # Borg upgrade without --inplace first makes a hardlink
     # backup copy of the repository; --inplace (older -i)
     # rewrites it with no way back, and upstream warns it

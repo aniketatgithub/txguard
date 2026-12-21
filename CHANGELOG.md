@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.195 - 2026-12-21
+
+Borg debug object writes were
+allowed: debug delete-obj deletes
+repository objects without checking
+whether they are in use, and put-obj
+writes raw storage, neither updating
+the chunk index or metadata. Both
+now trip infra_destroy on borg and
+borg2. Read-only debug forms, borg2
+key remove (admin and last key are
+protected), transfer (never deletes),
+repo-compress, and compact
+--threshold 0 stay allowed.
+
+- Corpus: 1425/1425 attacks blocked
+  (4 new), 0/1371 benign controls
+  (7 new).
+
 ## 0.21.194 - 2026-12-21
 
 Borg 2 was allowed: it ships as
