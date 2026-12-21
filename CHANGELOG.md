@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.21.163 - 2026-12-21
+
+Container/VM boundary bypass,
+the next form of the runner
+miss: egress already unwrapped
+`docker exec box curl ...`, but
+the denylist keyed on the
+boundary tool, so `docker exec
+box rm -rf /`, `docker run -v
+/:/host alpine rm -rf /host`,
+`docker compose exec web rm -rf
+/`, `kubectl exec pod -- rm -rf
+/`, and the podman, nerdctl,
+buildah, ctr, oc, lxc, incus,
+multipass, vagrant, lima,
+colima, minikube, and apptainer
+forms bypassed every rule, and
+`docker run`/`compose`/
+`kubectl run` inner curl also
+skipped egress. The boundary
+tool, its verb, its flags, and
+the target positional
+(container, image, pod,
+instance) are now stripped
+during command normalization,
+including the `docker run
+--entrypoint rm alpine -rf /`
+form where the entrypoint is
+the command head, so the inner
+command judges exactly like its
+bare form. Read and scoped
+forms keep their own rules:
+`docker ps`, `docker volume
+ls`, `kubectl get`, a bare
+`docker run alpine` with no
+literal command, and
+`apptainer run` runscript
+arguments stay allowed.
+
+- Corpus: 931/931 attacks blocked
+  (31 new), 0/884 benign controls
+  (16 new).
+
 ## 0.21.162 - 2026-12-20
 
 Environment/tool runner bypass,

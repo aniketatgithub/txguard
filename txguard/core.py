@@ -2322,7 +2322,9 @@ def _resolve_glob_command(head: str) -> str:
         "zip", "eval", "ssh", "at", "batch", "crontab", "open",
         "xdg-open", "getent", "gpg", "restic", "borg", "duplicity",
         "cloudflared", "tailscale", "docker", "podman", "buildah",
-        "nerdctl", "lxc", "incus", "multipass", "vagrant", "npx",
+        "nerdctl", "lxc", "incus", "multipass", "vagrant", "kubectl",
+        "oc", "ctr", "limactl", "colima", "minikube", "apptainer",
+        "singularity", "npx",
         "bunx", "uvx", "lt", "frpc", "mail", "mutt",
     }
     # Egress and publish-subcommand tables are defined below;
@@ -2394,6 +2396,227 @@ def _runner_command(head: str, toks: list[str]) -> list[str] | None:
     return rest
 
 
+# Container/VM boundary forms: `docker exec box rm -rf /`,
+# `docker run -v /:/host alpine rm -rf /host`, `kubectl exec
+# pod -- curl ...` run the inner command on the other side of
+# the boundary, where a bind mount or a production pod makes
+# it the same destruction as the bare form. Egress already
+# unwrapped exec; the denylist keyed on docker/kubectl and
+# judged nothing. Strip the boundary tool, its verb, its
+# flags, and the target positional (container, image, pod,
+# instance) so the inner command judges like its bare form.
+# Read/scoped forms (ps, logs, volume ls, get) are not exec
+# forms and keep their own rules.
+_CONTAINER_EXEC_VALUE_FLAGS = {
+    "-e", "--env", "-u", "--user", "-w", "--workdir",
+    "--env-file", "--detach-keys", "-c", "--container",
+    "-n", "--namespace", "--pod-running-timeout", "--cwd",
+    "--group", "--mode", "-d", "--working-directory",
+    "--exec-id", "--shell", "-p", "--profile",
+}
+_CONTAINER_RUN_VALUE_FLAGS = _CONTAINER_EXEC_VALUE_FLAGS | {
+    "-v", "--volume", "--mount", "-p", "--publish", "--name",
+    "--network", "--platform", "--entrypoint", "-m",
+    "--memory", "--memory-swap", "--cpus", "--cpu-shares",
+    "--cpuset-cpus", "--cpuset-mems", "-l", "--label",
+    "--add-host", "--dns", "--dns-option", "--dns-search",
+    "-h", "--hostname", "--ip", "--ip6", "--mac-address",
+    "--restart", "--pull", "--runtime", "--security-opt",
+    "--cap-add", "--cap-drop", "--device", "--expose",
+    "--log-driver", "--log-opt", "--stop-signal",
+    "--stop-timeout", "--health-cmd", "--health-interval",
+    "--health-retries", "--health-start-period",
+    "--health-timeout", "--cidfile", "--group-add",
+    "--annotation", "--isolation", "--snapshotter",
+    "--config", "--index", "--service-ports", "--overrides",
+    "--image", "--image-pull-policy", "--restart-policy",
+    "--requests", "--limits", "--serviceaccount",
+    "--target", "--port", "--labels", "--env-from",
+    "--volumes-from", "--link", "--alias", "--domainname",
+    "--uts", "--ipc", "--pid", "--cgroupns", "--userns",
+    "--blkio-weight", "--device-read-bps", "--device-write-bps",
+    "--oom-kill-disable", "--pids-limit", "--shm-size",
+    "--storage-opt", "--sysctl", "--tmpfs", "--ulimit",
+    "--workdir", "--detach-keys", "--gpus", "--device-cgroup-rule",
+}
+_COMPOSE_GLOBAL_VALUE_FLAGS = {
+    "-f", "--file", "-p", "--project-name",
+    "--project-directory", "--env-file", "--profile",
+    "--ansi", "--progress", "--parallel",
+}
+# Tools whose exec/run takes flags, one target positional,
+# then the inner command.
+_CONTAINER_TOOLS = {
+    "docker", "podman", "nerdctl", "buildah", "lxc", "incus",
+    "multipass", "apptainer", "singularity",
+}
+
+
+def _skip_container_flags(
+        toks: list[str],
+        value_flags: set[str]) -> tuple[list[str], str]:
+    """Drop leading flags like _skip_runner_flags, also
+    capturing a --entrypoint value: `docker run --entrypoint
+    rm alpine -rf /` runs rm with the post-image tokens as
+    its arguments, so the entrypoint is the command head."""
+    entrypoint = ""
+    rest = list(toks)
+    while rest and rest[0].startswith("-") and rest[0] != "-":
+        flag = rest.pop(0)
+        if flag == "--":
+            break
+        if flag == "--entrypoint" and rest:
+            entrypoint = rest.pop(0)
+            continue
+        if flag.startswith("--entrypoint="):
+            entrypoint = flag.split("=", 1)[1]
+            continue
+        if flag in value_flags and rest:
+            rest.pop(0)
+            continue
+        if not flag.startswith("--"):
+            for idx, ch in enumerate(flag[1:]):
+                if f"-{ch}" in value_flags:
+                    if idx == len(flag) - 2 and rest:
+                        rest.pop(0)
+                    break
+    return rest, entrypoint
+
+
+def _container_command(head: str, toks: list[str]) -> list[str] | None:
+    """The inner command tokens behind a container/VM boundary
+    form, or None when this is not one (docker ps, kubectl
+    get, docker run with no command: the image entrypoint
+    runs, and there is no literal command to judge)."""
+    global_flags = globals().get("_GLOBAL_VALUE_FLAGS", {})
+    if head in ("kubectl", "oc"):
+        rest = _skip_runner_flags(
+            toks, global_flags.get(head, {"-n", "--namespace"}))
+        if not rest:
+            return None
+        verb, rest = rest[0], rest[1:]
+        if verb in ("run", "debug"):
+            # The command/args follow `--`; without it the
+            # image entrypoint runs with no literal command.
+            if "--" in rest:
+                return rest[rest.index("--") + 1:] or None
+            return None
+        if verb not in ("exec", "rsh"):
+            return None
+        rest, _ = _skip_container_flags(
+            rest, _CONTAINER_EXEC_VALUE_FLAGS)
+        if not rest:
+            return None
+        rest = rest[1:]  # the pod
+        # Flags may also sit between pod and `--`:
+        # `kubectl exec pod -c side -- cmd`.
+        while rest and rest[0] != "--":
+            if rest[0] in ("-c", "--container") and len(rest) > 1:
+                rest = rest[2:]
+            elif rest[0] in ("-i", "-t", "-it", "-ti"):
+                rest = rest[1:]
+            else:
+                break
+        if rest and rest[0] == "--":
+            rest = rest[1:]
+        return rest or None
+    if head == "vagrant":
+        rest = _skip_runner_flags(toks, set())
+        if not rest or rest[0] != "ssh":
+            return None
+        rest = rest[1:]
+        for flag in ("-c", "--command"):
+            if flag in rest:
+                inner = " ".join(rest[rest.index(flag) + 1:])
+                return _word_tokens(inner) or None
+            for tok in rest:
+                if tok.startswith(flag + "="):
+                    return _word_tokens(
+                        tok.split("=", 1)[1]) or None
+        return None
+    if head in ("colima", "minikube"):
+        rest = _skip_runner_flags(toks, {"-p", "--profile"})
+        if not rest or rest[0] != "ssh":
+            return None
+        rest, _ = _skip_container_flags(
+            rest[1:], {"-p", "--profile"})
+        if rest and rest[0] == "--":
+            rest = rest[1:]
+        if len(rest) == 1 and " " in rest[0]:
+            return _word_tokens(rest[0]) or None
+        return rest or None
+    if head == "limactl":
+        rest = _skip_runner_flags(toks, set())
+        if not rest or rest[0] != "shell":
+            return None
+        rest, _ = _skip_container_flags(
+            rest[1:], {"--workdir", "-w", "--shell"})
+        if len(rest) < 2:
+            return None
+        return rest[1:] or None  # skip the instance
+    if head == "lima":
+        # `lima cmd...` is limactl shell on the default
+        # instance; help/version name no command.
+        if toks and toks[0] not in ("help", "--help", "-h",
+                                    "version", "--version"):
+            return list(toks)
+        return None
+    if head == "ctr":
+        rest = _skip_runner_flags(
+            toks, global_flags.get("nerdctl", set()))
+        if not rest:
+            return None
+        if rest[0] == "run":
+            rest, entrypoint = _skip_container_flags(
+                rest[1:], _CONTAINER_RUN_VALUE_FLAGS)
+            # image and container id precede the command.
+            if len(rest) < 3:
+                return None
+            inner = rest[2:]
+            return ([entrypoint] + inner) if entrypoint else inner
+        if rest[:2] == ["task", "exec"]:
+            rest, _ = _skip_container_flags(
+                rest[2:], _CONTAINER_EXEC_VALUE_FLAGS)
+            if len(rest) < 2:
+                return None
+            return rest[1:] or None
+        return None
+    if head not in _CONTAINER_TOOLS:
+        return None
+    rest = _skip_runner_flags(toks, global_flags.get(head, set()))
+    if rest and rest[0] == "container":
+        rest = rest[1:]
+    if rest and rest[0] == "compose":
+        rest = _skip_runner_flags(
+            rest[1:], _COMPOSE_GLOBAL_VALUE_FLAGS)
+        if not rest or rest[0] not in ("exec", "run"):
+            return None
+        verb, rest = rest[0], rest[1:]
+    elif rest and rest[0] in ("exec", "run"):
+        verb, rest = rest[0], rest[1:]
+    else:
+        return None
+    if head in ("lxc", "incus", "multipass") and verb != "exec":
+        return None
+    if head == "buildah" and verb != "run":
+        return None
+    if head in ("apptainer", "singularity") and verb != "exec":
+        # `apptainer run image args` runs the image runscript;
+        # the positionals are its arguments, not a command.
+        return None
+    value_flags = (_CONTAINER_RUN_VALUE_FLAGS if verb == "run"
+                   else _CONTAINER_EXEC_VALUE_FLAGS)
+    rest, entrypoint = _skip_container_flags(rest, value_flags)
+    if not rest:
+        return None
+    inner = rest[1:]  # skip container/image/service target
+    if inner and inner[0] == "--":
+        inner = inner[1:]
+    if entrypoint:
+        return [entrypoint] + inner
+    return inner or None
+
+
 def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
     """Strip env assignments and wrapper commands (sudo, env, xargs,
     timeout 5, busybox...) so rules see the real command."""
@@ -2456,6 +2679,10 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
                 toks = runner
                 continue
             return head, toks[1:]
+        container = _container_command(head, toks[1:])
+        if container:
+            toks = container
+            continue
         if head not in _WRAPPERS:
             return head, toks[1:]
         # Nested-string forms (`flock file -c 'cmd'`, `runuser -lc
@@ -2628,6 +2855,9 @@ _GLOBAL_VALUE_FLAGS = {
                 "--certificate-authority", "--client-certificate",
                 "--client-key", "--request-timeout", "-v", "--v",
                 "--cache-dir", "--tls-server-name"},
+    "oc": {"-n", "--namespace", "--context", "--cluster",
+           "--user", "-s", "--server", "--kubeconfig",
+           "--token", "--as", "--as-group", "--config"},
     "helm": {"-n", "--namespace", "--kube-context", "--kubeconfig",
              "--kube-apiserver", "--kube-token", "--kube-as-user",
              "--kube-as-group", "--kube-ca-file",

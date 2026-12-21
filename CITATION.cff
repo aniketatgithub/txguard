@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/aniketatgithub/txguard"
 url: "https://github.com/aniketatgithub/txguard"
 license: MIT
-version: "0.21.162"
-date-released: "2026-12-20"
+version: "0.21.163"
+date-released: "2026-12-21"
 keywords:
   - ai-agents
   - agent-security
