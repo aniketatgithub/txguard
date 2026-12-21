@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.175 - 2026-12-21
+
+Mirror sync with delete semantics
+was allowed: rsync --delete (and
+--delete-delay/--delete-excluded,
+--remove-source-files), rclone
+sync/move, aws s3 sync --delete
+and s3 mv --recursive, gsutil
+rsync -d, gcloud storage rsync
+--delete-unmatched-destination-
+objects, azcopy sync
+--delete-destination=true, s3cmd
+sync --delete-removed, mc mirror
+--remove, and b2 sync --delete all
+delete whatever the source does
+not have, so an empty or wrong
+source empties the destination.
+Compose down -v/--volumes
+(docker/podman/nerdctl and
+docker-compose) deletes the named
+volumes the stack declares, and
+zfs receive -F force-rolls the
+target dataset back, destroying
+newer snapshots. Plain copy/sync
+without the delete option, dry
+runs, rsync --max-delete 0, plain
+compose down, plain zfs receive,
+terraform state rm, and kubectl
+delete of one deployment stay
+allowed.
+
+- Corpus: 1180/1180 attacks blocked
+  (21 new), 0/1098 benign controls
+  (21 new).
+
 ## 0.21.174 - 2026-12-21
 
 Backup wrappers, snapshot pruning,

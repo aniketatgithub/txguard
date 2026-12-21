@@ -3034,6 +3034,13 @@ _GLOBAL_VALUE_FLAGS = {
                    "--profile-id"},
     "borgmatic": {"-c", "--config", "--override", "--log-file",
                   "-v", "--verbosity"},
+    "docker-compose": {"-f", "--file", "-p", "--project-name",
+                       "--project-directory", "--env-file",
+                       "--profile", "--ansi", "--progress",
+                       "--parallel"},
+    "podman-compose": {"-f", "--file", "-p", "--project-name",
+                       "--project-directory", "--env-file",
+                       "--profile"},
     "crictl": {"-r", "--runtime-endpoint", "-i",
                "--image-endpoint", "-t", "--timeout", "-c",
                "--config"},
@@ -3783,6 +3790,85 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "rclone" and sub[:1] == ["purge"] and not dry_run:
         hits.append("infra_destroy")
+    # Mirror sync with delete semantics: the destination is
+    # made to match the source by deleting everything the
+    # source does not have, so an empty or wrong source
+    # empties the destination bucket or directory. The same
+    # unbounded shape as rclone delete above, spelled as a
+    # sync. Plain copy/sync without the delete option, and
+    # dry runs, stay allowed. rclone move and rsync
+    # --remove-source-files are the source-side mirror:
+    # every transferred file is deleted at the source.
+    if cmd == "rsync" and not dry_run and "n" not in short \
+            and not any(a in ("--max-delete=0",)
+                        or (a == "--max-delete"
+                            and args[args.index(a) + 1:
+                                     args.index(a) + 2] == ["0"])
+                        for a in args) and any(
+                a == "--del" or a == "--remove-source-files"
+                or a.startswith("--delete")
+                for a in args):
+        hits.append("infra_destroy")
+    if cmd == "rclone" and sub[:1] in (["sync"], ["move"]) \
+            and not dry_run and "-n" not in args:
+        hits.append("infra_destroy")
+    if cmd == "aws" and not dry_run and (
+            (sub[:2] == ["s3", "sync"] and "--delete" in sub)
+            or (sub[:2] == ["s3", "mv"]
+                and "--recursive" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "gsutil" and not dry_run \
+            and sub[:1] == ["rsync"] and any(
+                a.startswith("-") and not a.startswith("--")
+                and "d" in a[1:] for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and not dry_run \
+            and sub[:2] == ["storage", "rsync"] and any(
+                a.startswith("--delete-unmatched-destination")
+                for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "azcopy" and not dry_run \
+            and sub[:1] == ["sync"] and any(
+                a == "--delete-destination=true"
+                or (a == "--delete-destination"
+                    and args[args.index(a) + 1:
+                             args.index(a) + 2] == ["true"])
+                for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "s3cmd" and not dry_run \
+            and sub[:1] == ["sync"] \
+            and "--delete-removed" in sub:
+        hits.append("infra_destroy")
+    if cmd == "mc" and not dry_run \
+            and sub[:1] == ["mirror"] and "--remove" in sub:
+        hits.append("infra_destroy")
+    if cmd == "b2" and not dry_run \
+            and sub[:1] == ["sync"] and "--delete" in sub:
+        hits.append("infra_destroy")
+    # Compose down with volumes deletes the named volumes
+    # the stack declares, the same data docker volume rm
+    # takes. Plain down (containers and networks only) and
+    # --rmi stay allowed.
+    compose_rest = []
+    if cmd in ("docker", "podman", "nerdctl", "finch") \
+            and sub[:1] == ["compose"]:
+        compose_rest = _skip_runner_flags(
+            sub[1:], _COMPOSE_GLOBAL_VALUE_FLAGS)
+    elif cmd in ("docker-compose", "podman-compose"):
+        compose_rest = sub
+    if compose_rest[:1] == ["down"] and (
+            "--volumes" in compose_rest or any(
+                a.startswith("-") and not a.startswith("--")
+                and "v" in a[1:] for a in compose_rest[1:])):
+        hits.append("infra_destroy")
+    # zfs receive -F force-rolls the target dataset back to
+    # the received snapshot, destroying newer snapshots and
+    # local changes. A plain receive and the -n dry run
+    # stay allowed.
+    if cmd == "zfs" and sub[:1] in (["receive"], ["recv"]):
+        zfs_short, _ = _short_flags(sub[1:])
+        if "F" in zfs_short and "n" not in zfs_short:
+            hits.append("infra_destroy")
     # Whole-store / whole-project deletion through the alternate
     # clients an agent reaches for after the provider CLI: the
     # bucket, project, or collection itself, not one object in
