@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.164 - 2026-12-21
+
+Namespace-entry wrapper flag tables
+had holes verified against each tool's
+own --help: unshare --setgroups/--
+boottime/--monotonic/-R/-w/-S, nsenter
+-W/--wdns, bwrap --args/--bind-
+fd/--ro-bind-fd/--chmod/--userns-
+block-fd, proot -i/--change-id, and
+systemd-run -u/-H/--on-boot
+family/--expand-environment all left
+their value as a fake command head, so
+the real command behind them was never
+judged. Worse, optional-value options
+were listed as value-taking, so
+unshare --mount-proc rm -rf / and
+nsenter -S rm -rf / ate the command
+itself; those options only take a
+value via =, and a separate token
+after them is the program. Flag tables
+corrected both ways; read forms
+(unshare --mount-proc ls, nsenter -S
+ls) stay allowed.
+
+- Corpus: 954/954 attacks blocked
+  (23 new), 0/892 benign controls
+  (8 new).
+
 ## 0.21.163 - 2026-12-21
 
 Container/VM boundary bypass,
