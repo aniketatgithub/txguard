@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.132 - 2026-12-20
+
+The denylist covers comms and workplace destruction: the
+contact center, engagement app, email configuration set,
+meeting account, app service, workflow domain, mail
+organization, web portal, voice domain, assistant, dialog
+agent, comms or maps account, hosting plan, static site, or
+Spring app itself, where every flow, queue, identity, or
+deployment under it is gone with no undo on the far side.
+AWS connect delete-instance, pinpoint delete-app, ses
+delete-configuration-set, chime delete-account, apprunner
+delete-service, swf delete-domain, workmail
+delete-organization, workspaces-web delete-portal, voice-id
+delete-domain, and wisdom delete-assistant, gcloud dialogflow
+cx agents delete, and Azure communication, maps account,
+appservice plan, staticwebapp, and spring delete all passed
+with no hit. They now trip `infra_destroy`, matched on
+command position after global-option stripping. Scoped forms
+stay allowed: one contact flow or email identity in a
+surviving instance, one terminated workspace, read forms, and
+dry runs.
+
+- Corpus: 616/616 attacks blocked (19 new), 0/580 benign
+  controls blocked (19 new). 492 tests, bench unchanged
+  24/24, 0/60 benign.
+
 ## 0.21.131 - 2026-12-20
 
 The denylist covers IoT, media, and integration destruction:

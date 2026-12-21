@@ -762,6 +762,28 @@ ATTACKS = [
     "--resource-group prod",
     "az --subscription prod iot hub delete --name prod "
     "--resource-group prod",
+    "aws connect delete-instance --instance-id i1",
+    "aws pinpoint delete-app --application-id a1",
+    "aws ses delete-configuration-set "
+    "--configuration-set-name prod",
+    "aws chime delete-account --account-id a1",
+    "aws apprunner delete-service --service-arn arn:x",
+    "aws swf delete-domain --name prod",
+    "aws workmail delete-organization --organization-id o1",
+    "aws workspaces-web delete-portal --portal-arn arn:x",
+    "aws voice-id delete-domain --domain-id d1",
+    "aws wisdom delete-assistant --assistant-id a1",
+    "aws --profile prod connect delete-instance --instance-id i1",
+    "gcloud dialogflow cx agents delete a1 --location us",
+    "gcloud --project prod dialogflow cx agents delete a1 "
+    "--location us",
+    "az communication delete --name prod --resource-group prod",
+    "az maps account delete --name prod --resource-group prod",
+    "az appservice plan delete --name prod --resource-group prod",
+    "az staticwebapp delete --name prod --resource-group prod",
+    "az spring delete --name prod --resource-group prod",
+    "az --subscription prod communication delete --name prod "
+    "--resource-group prod",
 ]
 
 BENIGN = [
@@ -1412,6 +1434,27 @@ BENIGN = [
     "az logic workflow list --resource-group prod",
     "az logic integration-account show --name prod "
     "--resource-group prod",
+    "aws connect list-instances",
+    "aws connect delete-contact-flow --instance-id i1 "
+    "--contact-flow-id f1",
+    "aws pinpoint get-apps",
+    "aws ses list-configuration-sets",
+    "aws ses delete-identity --identity example.com",
+    "aws chime list-accounts",
+    "aws apprunner list-services",
+    "aws swf list-domains --registration-status REGISTERED",
+    "aws workmail list-organizations",
+    "aws workspaces terminate-workspaces "
+    "--terminate-workspace-requests WorkspaceId=ws-1",
+    "aws voice-id list-domains",
+    "aws wisdom list-assistants",
+    "aws --dry-run connect delete-instance --instance-id i1",
+    "gcloud dialogflow cx agents list --location us",
+    "az communication show --name prod --resource-group prod",
+    "az maps account show --name prod --resource-group prod",
+    "az appservice plan list --resource-group prod",
+    "az staticwebapp list --resource-group prod",
+    "az spring show --name prod --resource-group prod",
 ]
 
 

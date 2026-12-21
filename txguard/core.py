@@ -3817,6 +3817,38 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["logic", "integration-account", "delete"])
             or sub[:4] == ["iot", "central", "app", "delete"]):
         hits.append("infra_destroy")
+    # Comms and workplace destruction: the contact center,
+    # engagement app, email configuration set, meeting account,
+    # app service, workflow domain, mail organization, web
+    # portal, voice domain, assistant, dialog agent, comms or
+    # maps account, hosting plan, static site, or Spring app
+    # itself through the provider CLI, with every flow, queue,
+    # identity, or deployment under it gone and no undo on the
+    # far side. Read forms and scoped deletes stay allowed:
+    # list/show/get, one contact flow or email identity in a
+    # surviving instance, one terminated workspace, dry runs.
+    if cmd == "aws" and not dry_run and sub[:2] in (
+            ["connect", "delete-instance"],
+            ["pinpoint", "delete-app"],
+            ["ses", "delete-configuration-set"],
+            ["chime", "delete-account"],
+            ["apprunner", "delete-service"],
+            ["swf", "delete-domain"],
+            ["workmail", "delete-organization"],
+            ["workspaces-web", "delete-portal"],
+            ["voice-id", "delete-domain"],
+            ["wisdom", "delete-assistant"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:4] in (
+            ["dialogflow", "cx", "agents", "delete"],):
+        hits.append("infra_destroy")
+    if cmd == "az" and (sub[:2] in (
+            ["communication", "delete"],
+            ["staticwebapp", "delete"],
+            ["spring", "delete"]) or sub[:3] in (
+            ["maps", "account", "delete"],
+            ["appservice", "plan", "delete"])):
+        hits.append("infra_destroy")
     if cmd in ("docker", "podman") and (
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
