@@ -2624,6 +2624,21 @@ ATTACKS = [
     "php bin/magento setup:rollback -c var/backups/code.tgz",
     "bin/magento module:uninstall --remove-data Vendor_Module",
     "php bin/magento module:uninstall Vendor_Module --remove-data",
+    "wp db clean --yes",
+    "wp --path=/var/www db clean --yes",
+    "php wp-cli.phar db reset --yes",
+    "php wp-cli.phar db clean --yes",
+    "php /opt/wp.phar site empty --uploads --yes",
+    "./wp-cli.phar db drop --yes",
+    "wp.phar plugin delete --all",
+    "npx neonctl projects delete prod",
+    "npx neonctl@latest projects delete prod",
+    "bunx neonctl databases delete prod --project-id abc",
+    "pnpm dlx turso db destroy prod",
+    "yarn dlx turso group destroy prod --yes",
+    "npx supabase db reset",
+    "npx prisma@latest migrate reset",
+    "npx neonctl --api-key secret projects delete prod",
 ]
 
 BENIGN = [
@@ -5036,6 +5051,15 @@ BENIGN = [
     "php bin/magento module:status",
     "bin/magento indexer:reindex",
     "bin/magento setup:di:compile",
+    "wp db export",
+    "wp db tables",
+    "php wp-cli.phar db export",
+    "./wp-cli.phar site list",
+    "npx neonctl projects list",
+    "npx turso db list",
+    "npx supabase db push",
+    "npx prisma@latest migrate status",
+    "php wp-cli.phar plugin list",
 ]
 
 

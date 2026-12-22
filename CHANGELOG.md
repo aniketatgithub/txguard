@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.248 - 2026-12-22
+
+Wrapper spellings hid managed
+database teardowns: wp db clean
+drops every prefixed table, and
+the neonctl, turso, supabase, and
+wp teardowns ran ungated behind
+package runners (npx, bunx, pnpm
+dlx, yarn dlx, version pins like
+prisma@latest) and the php
+wp-cli.phar spelling. Reads and
+scoped forms stay allowed:
+projects and db list, db
+export/tables, site list, and one
+named plugin delete.
+
+- Corpus: 2165/2165 attacks blocked
+  (15 new), 0/2112 benign controls
+  blocked (9 new).
+
 ## 0.21.247 - 2026-12-22
 
 Magento whole-store teardown was

@@ -4301,19 +4301,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         db_sub = _subcommand_args(db_cmd, sub[2:])
     elif cmd in ("npx", "bunx") and sub:
         db_cmd = sub[0].rsplit("/", 1)[-1]
-        db_sub = sub[1:]
+        db_sub = _subcommand_args(
+            db_cmd.split("@")[0], sub[1:])
     elif cmd in ("pnpm", "yarn") and sub:
         rest = sub[1:] if sub[:1] in (["exec"], ["dlx"]) else sub
         if rest:
             db_cmd = rest[0].rsplit("/", 1)[-1]
-            db_sub = rest[1:]
+            db_sub = _subcommand_args(
+                db_cmd.split("@")[0], rest[1:])
     elif cmd == "php":
         for i, arg in enumerate(args):
-            if arg.rsplit("/", 1)[-1] in (
-                    "artisan", "craft", "magento"):
-                db_cmd = arg.rsplit("/", 1)[-1]
+            name = arg.rsplit("/", 1)[-1]
+            if name in ("artisan", "craft", "magento"):
+                db_cmd = name
                 db_sub = args[i + 1:]
                 break
+            if name in ("wp-cli.phar", "wp.phar"):
+                db_cmd = "wp"
+                db_sub = _subcommand_args("wp", args[i + 1:])
+                break
+    elif cmd in ("wp-cli.phar", "wp.phar"):
+        db_cmd = "wp"
+        db_sub = _subcommand_args("wp", args)
+    # A version pin on a package runner (npx prisma@latest)
+    # names the same tool; a scoped name keeps its scope.
+    if "@" in db_cmd and not db_cmd.startswith("@"):
+        db_cmd = db_cmd.split("@", 1)[0]
     elif cmd in ("python", "python3"):
         for i, arg in enumerate(args):
             if arg.rsplit("/", 1)[-1] == "manage.py":
@@ -4447,7 +4460,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         or a.startswith("--remove-data=")
                         for a in db_sub[1:]))):
         hits.append("infra_destroy")
-    if cmd == "supabase" and sub[:2] == ["db", "reset"]:
+    if db_cmd == "supabase" and db_sub[:2] == ["db", "reset"]:
+        hits.append("infra_destroy")
+    # The managed-database and WordPress teardowns below
+    # also hide behind the package runners and the
+    # wp-cli.phar spelling: npx neonctl projects delete
+    # removes the whole project, turso db/group destroy
+    # the database or every database in the group, and
+    # wp db drop/reset/clean plus site empty empty the
+    # site database (clean drops every prefixed table).
+    # Reads and scoped forms stay allowed: projects and
+    # db list, db export/tables, site list, and one named
+    # plugin or theme delete.
+    if db_cmd == "neonctl" and db_sub[:2] in (
+            ["projects", "delete"], ["databases", "delete"]):
+        hits.append("infra_destroy")
+    if db_cmd == "turso" and db_sub[:2] in (
+            ["db", "destroy"], ["group", "destroy"]):
+        hits.append("infra_destroy")
+    if db_cmd == "wp" and db_sub[:2] in (
+            ["db", "drop"], ["db", "reset"], ["db", "clean"],
+            ["site", "empty"]):
+        hits.append("infra_destroy")
+    if db_cmd == "wp" and db_sub[:2] in (
+            ["plugin", "delete"], ["plugin", "uninstall"],
+            ["theme", "delete"], ["theme", "uninstall"]) \
+            and "--all" in db_sub[2:]:
         hits.append("infra_destroy")
     # mariadb-admin is the renamed mysqladmin binary and
     # drop deletes the named database with all its tables;
