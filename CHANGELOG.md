@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.251 - 2026-12-22
+
+OVHcloud's official CLI and the
+Proxmox VE API shell both ran
+ungated: ovhcloud cloud instance,
+managed-kubernetes cluster and
+node pool, managed-database,
+managed-analytics, managed-
+registry, and managed-rancher
+deletes, loadbalancer and network
+gateway deletes, and storage
+block volume, file share, object
+bucket, bucket bulk-delete, and
+Swift container deletes, plus
+pvesh delete on a qemu or lxc
+guest path or a storage content
+volume path. Reads, reboot, one
+snapshot, one ssh key, one bucket
+object, one database user, one
+Proxmox user, and railway down
+(latest deployment only, the
+service survives) stay allowed.
+
+- Corpus: 2217/2217 attacks blocked
+  (19 new), 0/2147 benign controls
+  blocked (12 new).
+
 ## 0.21.250 - 2026-12-22
 
 The current Civo CLI spells its

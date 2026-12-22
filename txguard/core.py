@@ -3480,6 +3480,8 @@ _GLOBAL_VALUE_FLAGS = {
     "pscale": {"--org", "--service-token", "--service-token-id",
                "--api-url", "--format"},
     "avn": {"--project", "--auth-token"},
+    "ovhcloud": {"--profile", "--cloud-project", "-o",
+                 "--output", "-f", "--format", "--filter"},
     "tilt": {"--context", "--namespace"},
     "devspace": {"-n", "--namespace", "--kube-context",
                  "--kubeconfig", "--profile", "--var"},
@@ -6134,6 +6136,57 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "scw" and sub[:3] == ["object", "bucket",
                                     "delete"]:
         hits.append("infra_destroy")
+    # OVHcloud's official CLI names whole-resource teardowns
+    # cloud <service> delete: the instance, Kubernetes
+    # cluster or node pool, managed database, analytics,
+    # registry, or Rancher service, load balancer, network
+    # gateway, block volume, file share, object bucket
+    # (bulk-delete empties it), or Swift container with all
+    # its objects. Reads, reboot, one snapshot, one ssh
+    # key, one bucket object, and one database user stay
+    # allowed.
+    if cmd == "ovhcloud" and (
+            sub[:3] in (["cloud", "instance", "delete"],
+                        ["cloud", "managed-kubernetes",
+                         "delete"],
+                        ["cloud", "managed-database",
+                         "delete"],
+                        ["cloud", "managed-analytics",
+                         "delete"],
+                        ["cloud", "managed-registry",
+                         "delete"],
+                        ["cloud", "managed-rancher",
+                         "delete"],
+                        ["cloud", "loadbalancer", "delete"])
+            or sub[:4] in (
+                ["cloud", "managed-kubernetes",
+                 "nodepool", "delete"],
+                ["cloud", "network", "gateway", "delete"])
+            or sub[:5] in (
+                ["cloud", "storage", "block", "volume",
+                 "delete"],
+                ["cloud", "storage", "file", "share",
+                 "delete"],
+                ["cloud", "storage", "swift", "container",
+                 "delete"],
+                ["cloud", "storage", "object", "bucket",
+                 "delete"],
+                ["cloud", "storage", "object", "bucket",
+                 "bulk-delete"])):
+        hits.append("infra_destroy")
+    # pvesh is the Proxmox VE API shell: delete on a guest
+    # path destroys the VM or container and its disks (the
+    # qm/pct destroy shape through the API), and delete on
+    # a storage content path destroys the volume. Reads,
+    # one user, and one guest snapshot stay allowed.
+    if cmd == "pvesh" and sub[:1] == ["delete"] and len(sub) > 1:
+        parts = [p for p in sub[1].split("/") if p]
+        if (len(parts) == 4 and parts[0] == "nodes"
+                and parts[2] in ("qemu", "lxc")) or (
+                len(parts) == 6 and parts[0] == "nodes"
+                and parts[2] == "storage"
+                and parts[4] == "content"):
+            hits.append("infra_destroy")
     if cmd == "exo" and sub[:3] == ["compute", "instance",
                                     "delete"]:
         hits.append("infra_destroy")
