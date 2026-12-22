@@ -2459,6 +2459,19 @@ ATTACKS = [
     "etcdctl del --from-key=true ''",
     "consul kv delete -recurse=true prod/",
     "consul kv delete --recurse prod/",
+    "podman pod rm --all",
+    "podman pod rm -fa",
+    "sudo podman pod rm -a",
+    "podman secret rm --all",
+    "podman secret rm -a",
+    "tea repos delete --owner o --name r --force",
+    "tea repos delete o/r",
+    "mongodb-atlas clusters delete c --force",
+    "mongodb-atlas projects delete p --force",
+    "dagster asset wipe",
+    "dagster asset wipe --noprompt",
+    "dagster-daemon wipe",
+    "memcached-tool 127.0.0.1:11211 flush_all",
 ]
 
 BENIGN = [
@@ -4709,6 +4722,19 @@ BENIGN = [
     "etcdctl get --prefix /",
     "consul kv get -recurse prod/",
     "consul kv delete -recurse=false prod/key",
+    "podman pod rm mypod",
+    "podman pod ls -a",
+    "podman secret rm mysecret",
+    "podman secret ls",
+    "tea repos list",
+    "tea releases delete --confirm 1",
+    "mongodb-atlas clusters list",
+    "dagster asset wipe my_asset",
+    "dagster asset wipe --select my_asset",
+    "dagster asset list",
+    "dagster-daemon run",
+    "memcached-tool 127.0.0.1:11211 stats",
+    "memcached-tool 127.0.0.1:11211 display",
 ]
 
 

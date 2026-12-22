@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.236 - 2026-12-22
+
+Whole-store removals were allowed:
+podman pod rm --all/-a removes every
+pod and its containers and secret
+rm --all/-a removes every stored
+secret (one named pod or secret and
+listing stay allowed; network rm has
+no --all form), tea repos delete
+removes a whole Gitea repository
+like the gh/glab forms, the
+mongodb-atlas long binary name now
+trips the same cluster/project
+delete gate as atlas, a bulk dagster
+asset wipe with no asset key or
+--select and dagster-daemon wipe
+clear the event-log indexes and
+heartbeats, and memcached-tool
+flush_all empties the whole cache
+(stats/display stay allowed).
+
+- Corpus: 1998/1998 attacks blocked
+  (13 new), 0/1954 benign controls
+  blocked (13 new).
+
 ## 0.21.235 - 2026-12-22
 
 Whole-store prunes and project

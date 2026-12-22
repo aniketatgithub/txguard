@@ -4152,6 +4152,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "dagster" and sub[:2] in (
             ["run", "wipe"], ["schedule", "wipe"]):
         hits.append("infra_destroy")
+    # Bulk asset wipe with no asset key and no --select
+    # eliminates every asset index in the event log; one
+    # named asset or a --select stays allowed, as does
+    # listing. dagster-daemon wipe clears all heartbeats.
+    if cmd == "dagster" and sub[:2] == ["asset", "wipe"] \
+            and not _targets(sub[2:]) and not any(
+                a.startswith("--select") for a in sub[2:]):
+        hits.append("infra_destroy")
+    if cmd == "dagster-daemon" and sub[:1] == ["wipe"]:
+        hits.append("infra_destroy")
     if cmd in ("hdfs", "hadoop") and sub[:1] == ["namenode"] \
             and "-format" in sub[1:]:
         hits.append("infra_destroy")
@@ -5882,8 +5892,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # delete removes every deployed resource the same way.
     # Reads, pause, sync, diff, run, and dev stay allowed, as
     # does a skaffold delete dry run.
-    if cmd == "atlas" and sub[:2] in (
+    if cmd in ("atlas", "mongodb-atlas") and sub[:2] in (
             ["clusters", "delete"], ["projects", "delete"]):
+        hits.append("infra_destroy")
+    # Whole-repository delete through Gitea's tea CLI, like
+    # the gh/glab repo delete forms already gated. Listing
+    # repos and deleting one release stay allowed.
+    if cmd == "tea" and sub[:2] == ["repos", "delete"]:
         hits.append("infra_destroy")
     if cmd == "confluent" and (
             sub[:3] in (["kafka", "topic", "delete"],
@@ -7678,6 +7693,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                              and not a.startswith("--")
                              and "a" in a[1:])
             for a in sub):
+        hits.append("infra_destroy")
+    # The pod and secret siblings of the container/image
+    # rm --all forms above: pod rm --all/-a removes every
+    # pod and its containers (running ones too under -f),
+    # and secret rm --all/-a removes every stored secret.
+    # One named pod or secret and listing with -a stay
+    # allowed. Network rm has no --all form.
+    if cmd == "podman" and sub[:2] in (
+            ["pod", "rm"], ["pod", "remove"],
+            ["secret", "rm"], ["secret", "remove"]) and any(
+            a == "--all" or (a.startswith("-")
+                             and not a.startswith("--")
+                             and "a" in a[1:])
+            for a in sub[2:]):
+        hits.append("infra_destroy")
+    # memcached-tool flush_all empties the whole cache,
+    # like the redis FLUSHALL form below; stats and
+    # display reads stay allowed.
+    if cmd == "memcached-tool" and "flush_all" in args:
         hits.append("infra_destroy")
     if cmd == "dropdb" and _targets(args):
         hits.append("infra_destroy")
