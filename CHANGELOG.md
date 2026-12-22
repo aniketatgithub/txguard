@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.230 - 2026-12-22
+
+Whole-database wipes through the
+framework and Rust ORMs were
+allowed: dotnet ef database drop
+(--dry-run stays allowed), Symfony
+Doctrine database/schema drop with
+--force (the would-drop print stays
+allowed), diesel database
+reset/drop, sqlx database
+drop/reset including the cargo sqlx
+spelling, sea-orm-cli migrate
+fresh/refresh/reset, MikroORM
+migration:fresh and schema:drop/
+schema:fresh with --run (--dump
+stays allowed) plus migration:down
+--to 0, Yii migrate/fresh and
+migrate/down all, and Adonis
+migration:fresh/reset plus
+migration:rollback --batch=0.
+One-step rollbacks and
+migrate/status forms stay allowed.
+
+- Corpus: 1912/1912 attacks blocked
+  (26 new), 0/1865 benign controls
+  blocked (24 new).
+
 ## 0.21.229 - 2026-12-22
 
 Filesystem-format spellings and

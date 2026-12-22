@@ -4349,6 +4349,88 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                                     == ["0"]):
                     hits.append("infra_destroy")
                 break
+    # Second migration pass, the framework and Rust ORMs the
+    # first pass missed: dotnet ef database drop deletes the
+    # configured database (--dry-run only names it and stays
+    # allowed), Symfony Doctrine database/schema drop execute
+    # only with --force (without it they print would-drop and
+    # stay allowed), diesel database reset/drop and sqlx
+    # database drop/reset (cargo sqlx spelling included) drop
+    # the DATABASE_URL database, sea-orm-cli migrate
+    # fresh/refresh/reset drop or roll back every table,
+    # MikroORM migration:fresh drops the database and
+    # schema:drop/schema:fresh execute only with --run
+    # (--dump prints SQL and stays allowed; migration:down
+    # --to 0 unwinds every migration), Yii migrate/fresh
+    # truncates the whole database and migrate/down all
+    # reverts every migration, and Adonis migration:fresh
+    # drops all tables while migration:reset and
+    # migration:rollback --batch=0 roll back everything.
+    # One-step rollbacks, migrate/status/info/list forms, and
+    # migration generation stay allowed.
+    if cmd == "dotnet" and sub[:3] == ["ef", "database",
+                                       "drop"] \
+            and "--dry-run" not in sub:
+        hits.append("infra_destroy")
+    if cmd == "dotnet-ef" and sub[:2] == ["database", "drop"] \
+            and "--dry-run" not in sub:
+        hits.append("infra_destroy")
+    if cmd in ("php", "console", "symfony") and any(
+            a in ("doctrine:database:drop",
+                  "doctrine:schema:drop") for a in args) \
+            and ("--force" in args or "-f" in args):
+        hits.append("infra_destroy")
+    if cmd == "diesel" and sub[:2] in (["database", "reset"],
+                                       ["database", "drop"]):
+        hits.append("infra_destroy")
+    if (cmd == "sqlx" and sub[:2] in (["database", "drop"],
+                                      ["database", "reset"])) \
+            or (cmd == "cargo" and sub[:3] in (
+                ["sqlx", "database", "drop"],
+                ["sqlx", "database", "reset"])):
+        hits.append("infra_destroy")
+    if cmd == "sea-orm-cli" and sub[:1] == ["migrate"]:
+        rest = sub[1:]
+        while rest and rest[0] in ("-u", "--database-url",
+                                   "-d", "--migration-dir",
+                                   "-s", "--database-schema"):
+            rest = rest[2:]
+        if rest[:1] in (["fresh"], ["refresh"], ["reset"]):
+            hits.append("infra_destroy")
+    if db_cmd == "mikro-orm" and (
+            db_sub[:1] == ["migration:fresh"]
+            or (db_sub[:1] in (["schema:drop"],
+                               ["schema:fresh"])
+                and "--run" in db_sub)
+            or (db_sub[:1] == ["migration:down"]
+                and ("--to=0" in db_sub
+                     or db_sub[1:3] == ["--to", "0"]
+                     or db_sub[1:3] == ["-t", "0"]))):
+        hits.append("infra_destroy")
+    yii_args = None
+    if cmd == "yii":
+        yii_args = args
+    elif cmd == "php":
+        for i, arg in enumerate(args):
+            if arg.rsplit("/", 1)[-1] == "yii":
+                yii_args = args[i + 1:]
+                break
+    if yii_args is not None and (
+            yii_args[:1] == ["migrate/fresh"]
+            or yii_args[:2] == ["migrate/down", "all"]):
+        hits.append("infra_destroy")
+    ace_args = None
+    if cmd == "ace":
+        ace_args = args
+    elif cmd == "node" and args[:1] == ["ace"]:
+        ace_args = args[1:]
+    if ace_args is not None and (
+            ace_args[:1] in (["migration:fresh"],
+                             ["migration:reset"])
+            or (ace_args[:1] == ["migration:rollback"]
+                and ("--batch=0" in ace_args
+                     or ace_args[1:3] == ["--batch", "0"]))):
+        hits.append("infra_destroy")
     # Recovery destruction: deleting the undo path itself. A
     # whole-tree `git clean -fdx` removes every untracked and
     # ignored file (local env files included) with nothing to
