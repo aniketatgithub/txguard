@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.227 - 2026-12-22
+
+Object-storage bulk deletes on the
+clients the tables missed were
+allowed: an OCI object bulk-delete
+(and bulk-delete-versions) empties a
+bucket by default, Tencent coscli and
+Huawei obsutil recursive rm delete a
+whole prefix (coscli rb removes the
+bucket), Qiniu qshell batchdelete
+deletes every listed key, and Ceph
+radosgw-admin bucket rm removes the
+bucket (with --purge-objects, its
+contents) while user/account rm with
+--purge-data purges every bucket the
+identity owns. A dry-run bulk-delete,
+one named object, a plain user
+removal, and reads stay allowed.
+
+- Corpus: 1857/1857 attacks blocked
+  (16 new), 0/1810 benign controls
+  blocked (16 new).
+
 ## 0.21.226 - 2026-12-22
 
 PaaS data-service teardown spellings

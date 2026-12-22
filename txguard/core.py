@@ -3514,6 +3514,10 @@ _GLOBAL_VALUE_FLAGS = {
     "ossutil": {"-c", "--config-file", "-e", "--endpoint",
                 "-i", "--access-key-id", "-k",
                 "--access-key-secret", "-t", "--sts-token"},
+    "coscli": {"-c", "--config", "-i", "-k", "-e", "--endpoint"},
+    "obsutil": {"-config", "-e", "-i", "-k", "-t"},
+    "radosgw-admin": {"-c", "--conf", "-m", "--cluster",
+                      "--id", "--keyring", "--name"},
     "virsh": {"-c", "--connect"},
     "vmrun": {"-T", "-h", "-P", "-u", "-p", "-gu", "-gp"},
     "pulsar-admin": {"--admin-url", "--auth-plugin",
@@ -5470,11 +5474,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["rdb", "instance", "delete"],
             ["k8s", "cluster", "delete"]):
         hits.append("infra_destroy")
-    if cmd == "oci" and sub[:3] in (
-            ["compute", "instance", "terminate"],
-            ["os", "bucket", "delete"],
-            ["db", "autonomous-database", "delete"],
-            ["bv", "volume", "delete"]):
+    if cmd == "oci" and (
+            sub[:3] in (
+                ["compute", "instance", "terminate"],
+                ["os", "bucket", "delete"],
+                ["db", "autonomous-database", "delete"],
+                ["bv", "volume", "delete"])
+            or (sub[:3] in (["os", "object", "bulk-delete"],
+                            ["os", "object",
+                             "bulk-delete-versions"])
+                and "--dry-run" not in sub)):
         hits.append("infra_destroy")
     if cmd == "ibmcloud" and (
             sub[:2] in (["is", "instance-delete"],
@@ -5498,6 +5507,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (sub[:1] == ["rm"] and any(
                 a in ("-r", "--recursive", "-rf", "-fr")
                 for a in sub[1:]))):
+        hits.append("infra_destroy")
+    # Object-storage bulk deletes on the clients the tables
+    # missed: Tencent COS and Huawei OBS recursive rm (and the
+    # COS bucket rb), Qiniu qshell batchdelete, and the Ceph
+    # RGW admin bucket removal plus user/account removal with
+    # --purge-data. One named object, a plain user removal,
+    # and reads stay allowed.
+    if cmd == "coscli" and (
+            sub[:1] == ["rb"]
+            or (sub[:1] == ["rm"] and any(
+                a in ("-r", "--recursive", "-rf", "-fr")
+                for a in sub[1:]))):
+        hits.append("infra_destroy")
+    if cmd == "obsutil" and sub[:1] == ["rm"] and any(
+            a in ("-r", "-rf", "-fr") for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "qshell" and sub[:1] == ["batchdelete"]:
+        hits.append("infra_destroy")
+    if cmd == "radosgw-admin" and (
+            sub[:2] == ["bucket", "rm"]
+            or (sub[:2] in (["user", "rm"], ["account", "rm"])
+                and "--purge-data" in sub)):
         hits.append("infra_destroy")
     if cmd == "linode-cli" and sub[:2] in (
             ["databases", "mysql-delete"],
