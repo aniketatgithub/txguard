@@ -5883,10 +5883,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            ["vectorize", "delete"],
                            ["workflows", "delete"])):
         hits.append("infra_destroy")
+    # NATS JetStream whole-store deletes under their
+    # delete/remove/del spellings, next to the rm/purge
+    # forms: a stream, KV bucket, or object bucket delete
+    # takes every message or object in it. One KV key or
+    # object delete
+    # (two targets: bucket and name), reads, and listing
+    # stay allowed; kv del with only a bucket named is
+    # the bucket delete.
     if cmd == "nats" and (
             sub[:2] in (["stream", "rm"], ["stream", "purge"],
-                        ["kv", "rm"])
-            or (sub[:2] in (["object", "rm"], ["obj", "rm"])
+                        ["stream", "delete"],
+                        ["stream", "remove"], ["kv", "rm"])
+            or (sub[:2] in (["object", "rm"], ["obj", "rm"],
+                            ["object", "delete"],
+                            ["obj", "delete"], ["object", "del"],
+                            ["obj", "del"], ["kv", "delete"],
+                            ["kv", "del"])
                 and len(_targets(sub[2:])) == 1)):
         hits.append("infra_destroy")
     # Local storage teardown below the volume-manager forms
@@ -6408,6 +6421,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "pass" and sub[:1] in (["rm"], ["remove"], ["delete"]) \
             and ("r" in short or "recursive" in longs):
+        hits.append("infra_destroy")
+    if cmd == "gopass" and sub[:1] in (
+            ["rm"], ["remove"], ["delete"]) and (
+            "r" in short or "recursive" in longs):
+        hits.append("infra_destroy")
+    # Databricks whole-resource deletes the workspace
+    # recursive-root rule above does not reach: clusters
+    # permanent-delete removes the cluster for good
+    # (plain clusters delete only terminates it and the
+    # definition survives), jobs delete removes the job
+    # definition and its run history, and bundle destroy
+    # tears down every resource the bundle deployed.
+    # Listing, cancel-run, bundle deploy/validate, and a
+    # single workspace object delete stay allowed. OCI
+    # db database and pluggable-database delete remove
+    # the database itself; get, list, and one backup
+    # delete stay allowed.
+    if cmd == "databricks" and sub[:2] in (
+            ["clusters", "permanent-delete"],
+            ["jobs", "delete"], ["bundle", "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "oci" and sub[:3] in (
+            ["db", "database", "delete"],
+            ["db", "pluggable-database", "delete"]):
         hits.append("infra_destroy")
     # Whole-identity destruction: the principal, pool, realm,
     # or account itself, where every credential under it stops

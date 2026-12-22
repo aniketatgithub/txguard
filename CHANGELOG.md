@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.245 - 2026-12-22
+
+NATS, Databricks, gopass, and OCI
+whole-store deletes were allowed:
+nats stream delete/remove, kv
+delete/del naming only a bucket,
+and object/obj delete/del naming
+only a bucket take every message
+or object in the store (the rm and
+purge spellings were already
+gated), databricks clusters
+permanent-delete removes a cluster
+for good, jobs delete removes a
+job definition and its run
+history, bundle destroy tears down
+every deployed bundle resource,
+gopass rm/remove/delete
+--recursive deletes a whole
+secret tree like pass, and oci db
+database and pluggable-database
+delete remove the database itself.
+One KV key or object delete, nats
+reads and consumer forms,
+databricks clusters delete (which
+only terminates), listing,
+cancel-run, bundle deploy and
+validate, a single workspace
+object delete, one gopass secret
+delete, and oci get, list, and one
+backup delete stay allowed.
+
+- Corpus: 2128/2128 attacks blocked
+  (17 new), 0/2084 benign controls
+  blocked (23 new).
+
 ## 0.21.244 - 2026-12-22
 
 Drush, Hasura, and Craft CMS
