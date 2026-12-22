@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.208 - 2026-12-21
+
+Elasticsearch and OpenSearch wipes over
+HTTP were allowed: DELETE /<index> on an
+Elasticsearch-shaped host (port 9200, a
+managed suffix, or an elasticsearch or
+opensearch host label), DELETE /_all and
+/_data_stream/<name>, and _delete_by_query
+or _update_by_query with a match_all body
+now trip infra_destroy, across curl, wget,
+and httpie spellings. A generic REST DELETE
+with no Elasticsearch shape stays allowed,
+as do one document (_doc/<id>), a scoped
+query, _close, and template, policy, and
+alias config deletes.
+
+- Corpus: 1593/1593 attacks blocked
+  (12 new), 0/1533 benign controls
+  blocked (12 new).
+
 ## 0.21.207 - 2026-12-21
 
 Mongo collection wipes were allowed while

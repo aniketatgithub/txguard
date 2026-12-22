@@ -1448,6 +1448,74 @@ _MONGO_WIPE_RE = re.compile(
     r"|\.(?:deleteMany|remove|updateMany|update)"
     r"\s*\(\s*\{\s*\}"
     r"|runCommand\s*\(\s*\{\s*drop\s*:")
+# Elasticsearch/OpenSearch wipes over HTTP: DELETE /<index>
+# drops the whole index, and _delete_by_query /
+# _update_by_query with a match_all body empties or rewrites
+# every document. A bare DELETE /<name> is only judged on an
+# Elasticsearch-shaped host (port 9200, a managed suffix, or
+# an elasticsearch/opensearch host label), so a generic REST
+# DELETE stays allowed; the _delete_by_query, _update_by_query,
+# and _data_stream endpoints are specific enough on any host.
+# One document (_doc/<id>), a scoped query, _close, and
+# template/policy/alias config deletes stay allowed.
+_ES_MATCH_ALL_RE = re.compile(r'"match_all"\s*:\s*\{\s*\}')
+
+
+def _es_http_wipe(cmd: str, args: list[str], stage: str) -> bool:
+    method = None
+    has_data = False
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-X", "--request", "--method") and i + 1 < len(args):
+            method = args[i + 1].upper()
+            i += 2
+            continue
+        if a.startswith(("--request=", "--method=")):
+            method = a.split("=", 1)[1].upper()
+        elif a.startswith("-X") and len(a) > 2:
+            method = a[2:].upper()
+        elif a in ("-d", "--data", "--data-raw", "--data-binary",
+                   "--data-ascii", "--data-urlencode") \
+                or a.startswith(("--data=", "--data-raw=",
+                                 "--data-binary=")):
+            has_data = True
+        i += 1
+    if cmd in ("http", "https") and args \
+            and args[0].upper() in ("GET", "POST", "PUT", "DELETE",
+                                    "PATCH", "HEAD"):
+        method = args[0].upper()
+    if method is None and has_data:
+        method = "POST"
+    for a in args:
+        if a.startswith(("-", "{")) or "/" not in a:
+            continue
+        url = a.split("://", 1)[-1]
+        hostport, _, rest = url.partition("/")
+        host = hostport.rsplit("@", 1)[-1].lower()
+        path = rest.split("?", 1)[0].strip("/")
+        segments = [s for s in path.split("/") if s]
+        if not segments:
+            continue
+        hostname = host.rsplit(":", 1)[0] \
+            if host.rsplit(":", 1)[-1].isdigit() else host
+        es_host = host.endswith(":9200") \
+            or hostname.endswith((".es.amazonaws.com",
+                                  ".elastic-cloud.com")) \
+            or "elasticsearch" in hostname.split(".") \
+            or "opensearch" in hostname.split(".")
+        if method == "DELETE" and (
+                (es_host and len(segments) == 1
+                 and (not segments[0].startswith("_")
+                      or segments[0] == "_all"))
+                or (len(segments) == 2
+                    and segments[0] == "_data_stream")):
+            return True
+        if method == "POST" and segments[-1] in (
+                "_delete_by_query", "_update_by_query") \
+                and _ES_MATCH_ALL_RE.search(stage):
+            return True
+    return False
 
 
 def _sql_wipe(text: str) -> bool:
@@ -6667,6 +6735,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a.lower() in ("flushall", "flushdb") for a in args):
         hits.append("infra_destroy")
     if cmd in ("mongo", "mongosh") and _MONGO_WIPE_RE.search(stage):
+        hits.append("infra_destroy")
+    if cmd in ("curl", "wget", "http", "https", "curlie") \
+            and _es_http_wipe(cmd, args, stage):
         hits.append("infra_destroy")
     # arangosh is the same JS-eval shape as mongosh: the
     # database and collection drops live in the eval string,

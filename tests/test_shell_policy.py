@@ -2023,6 +2023,24 @@ ATTACKS = [
     "echo 'db.dropDatabase()' | mongosh prod",
     "sudo mongosh prod --eval 'db.users.deleteMany({})'",
     "mongosh prod --eval 'db.users.drop({})'",
+    "curl -X DELETE http://localhost:9200/users",
+    "curl -XDELETE localhost:9200/_all",
+    "curl --request DELETE https://es.example.com:9200/logs-*",
+    "curl -X DELETE http://localhost:9200/users,orders",
+    "curl -u elastic:x -X DELETE "
+    "https://xyz.es.us-east-1.aws.elastic-cloud.com/users",
+    "curl -X DELETE "
+    "https://search-prod.us-east-1.es.amazonaws.com/users",
+    "wget --method=DELETE http://localhost:9200/users",
+    "http DELETE localhost:9200/users",
+    "curl -X POST http://localhost:9200/users/_delete_by_query "
+    "-d '{\"query\":{\"match_all\":{}}}'",
+    "curl http://localhost:9200/users/_delete_by_query "
+    "-d '{\"query\": {\"match_all\": {}}}'",
+    "curl -X POST https://search.example.com/users/"
+    "_update_by_query -d '{\"query\":{\"match_all\":{}},"
+    "\"script\":{\"source\":\"ctx._source.x=null\"}}'",
+    "curl -X DELETE http://localhost:9200/_data_stream/logs-app",
 ]
 
 BENIGN = [
@@ -3837,6 +3855,20 @@ BENIGN = [
     "{status: \"archived\"})'",
     "mongosh prod --eval 'db.runCommand({ping: 1})'",
     "mongosh prod --eval 'db.getCollectionNames()'",
+    "curl http://localhost:9200/users/_search",
+    "curl -X DELETE http://localhost:9200/users/_doc/42",
+    "curl -X DELETE https://api.example.com/users/42",
+    "curl -X DELETE https://api.example.com/users",
+    "curl -X POST http://localhost:9200/users/_delete_by_query "
+    "-d '{\"query\":{\"match\":{\"status\":\"archived\"}}}'",
+    "curl -X POST http://localhost:9200/users/_update_by_query "
+    "-d '{\"query\":{\"match\":{\"status\":\"x\"}}}'",
+    "curl -X POST http://localhost:9200/users/_close",
+    "curl -X DELETE http://localhost:9200/_index_template/logs",
+    "curl -X DELETE http://localhost:9200/_ilm/policy/logs",
+    "curl -X DELETE http://localhost:9200/users/_alias/active",
+    "curl -X PUT http://localhost:9200/users -d '{}'",
+    "curl -X GET http://localhost:9200/_cat/indices",
 ]
 
 
