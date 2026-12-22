@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.221 - 2026-12-22
+
+vSphere, OpenNebula, and HDFS teardown
+were allowed while their hypervisor
+equivalents were gated: govc vm.destroy
+powers off and deletes the guest with
+its disks, object and pool destroy and
+host.remove take out the inventory
+object, disk and volume rm delete the
+storage, snapshot.remove with a star
+removes every snapshot, and onevm and
+onehost delete remove the machine or
+host. Recursive HDFS delete (-rm -r,
+-rm -R, and the deprecated -rmr, with
+or without -skipTrash) walked the
+whole tree while recursive local
+delete was gated. Scoped forms stay
+allowed: vm.info, vm.power -off, one
+named snapshot remove or create, a
+single datastore.rm object, onevm
+list and show, one named HDFS file
+delete, recursive list and chmod,
+uploads, and moves.
+
+- Corpus: 1780/1780 attacks blocked
+  (15 new), 0/1733 benign controls
+  blocked (17 new).
+
 ## 0.21.220 - 2026-12-22
 
 Windows admin teardown, whole-project

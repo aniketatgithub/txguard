@@ -3439,6 +3439,10 @@ _GLOBAL_VALUE_FLAGS = {
     "nmcli": {"-f", "--fields", "-e", "--escape", "-m", "--mode",
               "-c", "--colors", "-w", "--wait"},
     "xe": {"-s", "-u", "-pw"},
+    "govc": {"-u", "-dc", "-ds", "-folder", "-host",
+             "-cluster", "-pool", "-net"},
+    "hdfs": {"--config", "-conf"},
+    "hadoop": {"--config", "-conf"},
     "btrbk": {"-c", "--config", "-l", "--loglevel", "--format",
               "--exclude", "--lockfile", "--override"},
     "backintime": {"--config", "--share-path", "--profile",
@@ -4061,6 +4065,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vagrant" and sub[:1] == ["destroy"]:
         hits.append("infra_destroy")
+    # The vSphere and OpenNebula equivalents of the hypervisor
+    # teardown above: govc vm.destroy powers off and deletes
+    # the guest with its disks, object/pool destroy and
+    # host.remove take out the inventory object, disk/volume
+    # rm delete the storage, and snapshot.remove with a star
+    # removes every snapshot (one named snapshot is routine,
+    # as is vm.power -off, the virsh destroy shape). A single
+    # datastore.rm object stays allowed, like one object key.
+    if cmd == "govc" and (
+            sub[:1] in (["vm.destroy"], ["object.destroy"],
+                        ["pool.destroy"], ["host.remove"],
+                        ["disk.rm"], ["volume.rm"])
+            or (sub[:1] == ["snapshot.remove"]
+                and "*" in sub[1:])):
+        hits.append("infra_destroy")
+    if cmd in ("onevm", "onehost") and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    # Recursive HDFS delete: -rm -r/-R and the deprecated
+    # -rmr walk the whole tree, and trash is off by default
+    # (-skipTrash bypasses it where enabled). One named file,
+    # recursive list/chmod, and uploads stay allowed.
+    if cmd in ("hdfs", "hadoop") and sub[:1] in (["dfs"], ["fs"]):
+        rest = sub[1:]
+        if "-rmr" in rest or ("-rm" in rest and any(
+                a in ("-r", "-R") or (
+                    a.startswith("-") and len(a) <= 4
+                    and set(a[1:]) <= {"r", "R", "f"}
+                    and ("r" in a[1:] or "R" in a[1:]))
+                for a in rest)):
+            hits.append("infra_destroy")
     if cmd in ("podman", "docker") and sub[:2] in (
             ["machine", "rm"], ["machine", "remove"]):
         hits.append("infra_destroy")
