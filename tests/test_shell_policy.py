@@ -2434,6 +2434,19 @@ ATTACKS = [
     "gh -R owner/repo codespace delete --all",
     "gh cache delete --all",
     "gh -R owner/repo cache delete --all",
+    "pkg delete -a",
+    "pkg delete --all",
+    "pkg delete -fa",
+    "pkg delete -ay",
+    "sudo pkg delete -a",
+    "pkg_delete -X",
+    "pkg_delete -X vim",
+    "port uninstall installed",
+    "sudo port -fp uninstall installed",
+    "port uninstall active",
+    "nix profile remove --all",
+    "kind delete clusters --all",
+    "sudo kind delete clusters --all",
 ]
 
 BENIGN = [
@@ -4660,6 +4673,18 @@ BENIGN = [
     "gh cache list",
     "gh release delete v1.0.0",
     "echo choco uninstall all",
+    "pkg delete vim",
+    "pkg delete -n -a",
+    "pkg delete --dry-run --all",
+    "pkg info",
+    "pkg_delete vim",
+    "port uninstall vim",
+    "port uninstall inactive",
+    "port uninstall leaves",
+    "port installed",
+    "nix profile remove hello",
+    "nix profile list",
+    "echo pkg delete -a",
 ]
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.234 - 2026-12-22
+
+Mass system-package removal was
+allowed: FreeBSD pkg delete -a/--all
+deletes every installed package
+(-fa also removes pkg itself),
+OpenBSD pkg_delete -X deletes
+everything except the packages named
+after it, MacPorts port uninstall
+installed/active uninstalls the whole
+installed set, nix profile remove
+--all removes every package in the
+profile, and kind delete clusters
+--all tears down every local cluster.
+One package or port, the pkg dry-run
+preview, MacPorts inactive/leaves
+cleanup, and read forms stay allowed.
+
+- Corpus: 1973/1973 attacks blocked
+  (13 new), 0/1929 benign controls
+  blocked (12 new).
+
 ## 0.21.233 - 2026-12-22
 
 Mass package and toolchain removal

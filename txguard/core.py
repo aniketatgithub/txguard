@@ -6246,6 +6246,41 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["codespace", "delete"], ["cache", "delete"]) \
             and "--all" in sub:
         hits.append("infra_destroy")
+    # Mass system-package removal: FreeBSD pkg delete
+    # -a/--all deletes every installed package (-fa also
+    # removes pkg itself; the -n/--dry-run preview stays
+    # allowed), OpenBSD pkg_delete -X deletes everything
+    # except the packages named after it (its -a only
+    # deletes unused dependencies there, so -a is not
+    # gated), MacPorts port uninstall installed/active
+    # uninstalls the whole installed set (inactive/leaves
+    # cleanup and one port stay allowed), nix profile
+    # remove --all removes every package in the profile,
+    # and kind delete clusters --all tears down every
+    # local cluster (the singular form was already gated).
+    if cmd == "pkg" and sub[:1] == ["delete"] and not dry_run \
+            and "--dry-run" not in sub and not any(
+                a.startswith("-") and not a.startswith("--")
+                and "n" in a[1:] for a in sub[1:]) and (
+                "--all" in sub or any(
+                    a.startswith("-")
+                    and not a.startswith("--")
+                    and "a" in a[1:] for a in sub[1:])):
+        hits.append("infra_destroy")
+    if cmd == "pkg_delete" and any(
+            a.startswith("-") and not a.startswith("--")
+            and "X" in a[1:] for a in args):
+        hits.append("infra_destroy")
+    if cmd == "port" and sub[:1] == ["uninstall"] \
+            and any(a in ("installed", "active")
+                    for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "nix" and sub[:2] == ["profile", "remove"] \
+            and "--all" in sub:
+        hits.append("infra_destroy")
+    if cmd == "kind" and sub[:2] == ["delete", "clusters"] \
+            and "--all" in sub:
+        hits.append("infra_destroy")
     if cmd == "certbot" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \
