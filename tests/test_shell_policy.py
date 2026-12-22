@@ -2544,6 +2544,18 @@ ATTACKS = [
     "garden cleanup deploy --force",
     "garden cleanup deploy --env prod",
     "sudo garden cleanup namespace --yes",
+    "payload migrate:fresh",
+    "npx payload migrate:fresh --force-accept-warning",
+    "pnpm payload migrate:refresh",
+    "payload migrate:reset",
+    "drizzle-kit push --force",
+    "npx drizzle-kit push --force --verbose",
+    "drizzle-kit push --config=drizzle.config.ts --force",
+    "telepresence uninstall --all-agents",
+    "telepresence helm uninstall",
+    "telepresence uninstall --context prod --all-agents",
+    "mirrord operator session kill-all",
+    "sudo mirrord operator session kill-all",
 ]
 
 BENIGN = [
@@ -4878,6 +4890,20 @@ BENIGN = [
     "devpod delete my-workspace",
     "devpod list",
     "gh release delete v1.0.0 --yes",
+    "payload migrate",
+    "payload migrate:create add_users",
+    "payload migrate:down",
+    "payload migrate:status",
+    "drizzle-kit push",
+    "drizzle-kit push --verbose",
+    "drizzle-kit generate",
+    "drizzle-kit migrate",
+    "telepresence uninstall my-workload",
+    "telepresence leave my-intercept",
+    "telepresence quit",
+    "telepresence helm install",
+    "mirrord operator status",
+    "mirrord operator session kill --id abc123",
 ]
 
 

@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.242 - 2026-12-22
+
+Payload, Drizzle Kit, Telepresence,
+and mirrord whole-store teardowns
+were allowed: payload
+migrate:fresh clears the database
+and reruns every migration,
+migrate:refresh rolls back every
+completed migration and reruns
+them, migrate:reset rolls back
+all of them, drizzle-kit push
+--force auto-accepts every
+data-loss statement with no
+prompt, telepresence uninstall
+--all-agents removes every
+traffic-agent in the namespace,
+telepresence helm uninstall
+removes the traffic-manager plus
+all its agents, and mirrord
+operator session kill-all
+forcefully stops every operator
+session in the cluster. Plain
+payload migrate, migrate:create,
+migrate:down, migrate:status, a
+plain drizzle-kit push, generate,
+migrate, one named telepresence
+workload uninstall, leave, quit,
+helm install, mirrord operator
+status, and killing one mirrord
+session by id stay allowed.
+
+- Corpus: 2082/2082 attacks blocked
+  (12 new), 0/2039 benign controls
+  blocked (14 new).
+
 ## 0.21.241 - 2026-12-22
 
 Garden and Keystone whole-store

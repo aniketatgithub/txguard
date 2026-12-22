@@ -3488,6 +3488,8 @@ _GLOBAL_VALUE_FLAGS = {
              "--kube-context"},
     "garden": {"--root", "--env", "--var", "--logger-type",
                "--log-level", "-l", "--output"},
+    "telepresence": {"--context", "--namespace", "-n"},
+    "mirrord": {"--context", "--namespace", "-n"},
     "mise": {"-C", "--cd", "-E", "--env", "-j", "--jobs",
              "-t", "--tool"},
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
@@ -4344,6 +4346,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     or a.startswith(("--force-reset=",
                                      "--accept-data-loss="))
                     for a in db_sub[2:]):
+        hits.append("infra_destroy")
+    # Payload CMS migrate:fresh clears the database and
+    # reruns every migration, migrate:refresh rolls back
+    # every completed migration and reruns them, and
+    # migrate:reset rolls back all of them; plain migrate,
+    # migrate:create, migrate:down (latest batch), and
+    # migrate:status stay allowed. Drizzle Kit push --force
+    # auto-accepts every data-loss statement (dropped
+    # tables/columns, truncates) with no prompt; a plain
+    # push, which stops on the data-loss prompt, plus
+    # generate/migrate/studio stay allowed.
+    if db_cmd == "payload" and db_sub[:1] in (
+            ["migrate:fresh"], ["migrate:refresh"],
+            ["migrate:reset"]):
+        hits.append("infra_destroy")
+    if db_cmd == "drizzle-kit" and db_sub[:1] == ["push"] \
+            and any(a == "--force"
+                    or a.startswith("--force=")
+                    for a in db_sub[1:]):
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")
@@ -6057,6 +6078,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[1:2] in (["namespace"], ["ns"])
             or (sub[1:2] == ["deploy"]
                 and not _garden_cleanup_names(sub[2:]))):
+        hits.append("infra_destroy")
+    # Telepresence uninstall --all-agents removes every
+    # traffic-agent in the namespace and helm uninstall
+    # removes the traffic-manager plus all its agents;
+    # uninstalling one named workload, leave, quit, and
+    # helm install stay allowed. mirrord operator session
+    # kill-all forcefully stops every operator session in
+    # the cluster; killing one session by id and operator
+    # status stay allowed.
+    if cmd == "telepresence" and (
+            (sub[:1] == ["uninstall"] and any(
+                a == "--all-agents"
+                or a.startswith("--all-agents=")
+                for a in sub[1:]))
+            or sub[:2] == ["helm", "uninstall"]):
+        hits.append("infra_destroy")
+    if cmd == "mirrord" and sub[:3] == [
+            "operator", "session", "kill-all"]:
         hits.append("infra_destroy")
     if cmd in ("kafka-topics", "kafka-topics.sh") \
             and "--delete" in args:
