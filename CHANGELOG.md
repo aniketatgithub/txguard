@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.232 - 2026-12-22
+
+Whole-toolchain self-removal was
+allowed: mise implode (including
+--config and the -C/--yes spellings)
+and rvm implode/seppuku remove the
+manager plus every installed tool or
+Ruby, rustup self uninstall removes
+rustup and every toolchain, and pipx
+uninstall-all plus uv tool/python
+uninstall --all remove every installed
+application or managed Python. One
+tool, version, or toolchain removal
+and the mise implode dry run
+(--dry-run/-n) stay allowed.
+
+- Corpus: 1945/1945 attacks blocked
+  (16 new), 0/1898 benign controls
+  blocked (16 new).
+
 ## 0.21.231 - 2026-12-22
 
 Whole-tenant and whole-environment

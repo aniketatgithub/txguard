@@ -3468,6 +3468,8 @@ _GLOBAL_VALUE_FLAGS = {
     "neonctl": {"--api-key", "--org-id", "-o", "--output"},
     "pscale": {"--org", "--service-token", "--service-token-id",
                "--api-url", "--format"},
+    "mise": {"-C", "--cd", "-E", "--env", "-j", "--jobs",
+             "-t", "--tool"},
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
               "-client-cert", "-client-key", "-tls-server-name",
               "-format", "--format"},
@@ -6195,6 +6197,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if (db_cmd == "sanity" or db_cmd.startswith("sanity@")) \
             and db_sub[:2] in (
                 ["datasets", "delete"], ["dataset", "delete"]):
+        hits.append("infra_destroy")
+    # Whole-toolchain self-removal: mise implode and rvm
+    # implode (alias seppuku) remove the manager plus every
+    # installed tool or Ruby, rustup self uninstall removes
+    # rustup and every toolchain, pipx uninstall-all and uv
+    # tool/python uninstall --all remove every installed
+    # application or managed Python. Scoped forms stay
+    # allowed: removing one tool, version, or toolchain, and
+    # the mise implode dry run (--dry-run/-n only previews).
+    if cmd == "mise" and sub[:1] == ["implode"] \
+            and not dry_run and "-n" not in sub:
+        hits.append("infra_destroy")
+    if cmd == "rvm" and sub[:1] in (["implode"], ["seppuku"]):
+        hits.append("infra_destroy")
+    if cmd == "rustup" and sub[:2] == ["self", "uninstall"]:
+        hits.append("infra_destroy")
+    if cmd == "pipx" and sub[:1] == ["uninstall-all"]:
+        hits.append("infra_destroy")
+    if cmd == "uv" and sub[:2] in (
+            ["tool", "uninstall"], ["python", "uninstall"]) \
+            and "--all" in sub:
         hits.append("infra_destroy")
     if cmd == "certbot" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
