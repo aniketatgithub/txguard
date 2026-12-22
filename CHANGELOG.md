@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.217 - 2026-12-21
+
+Whole-database and whole-topic
+teardown through four managed
+platform CLIs was allowed while
+their equivalents were gated:
+MongoDB Atlas clusters delete and
+projects delete, Confluent kafka
+topic delete, kafka cluster delete,
+and environment delete (kafka-topics
+--delete and rpk topic delete were
+already gated), helmfile destroy
+and delete, which uninstall every
+release in the state file (helm
+uninstall was already gated), and
+skaffold delete, which removes
+every deployed resource. All now
+trip infra_destroy, with global
+profile, context, and file flags
+skipped. Reads, cluster pause,
+helmfile sync, diff, list, and
+template, skaffold run, dev, and
+render, and a skaffold delete dry
+run stay allowed.
+
+- Corpus: 1723/1723 attacks blocked
+  (15 new), 0/1664 benign controls
+  blocked (16 new).
+
 ## 0.21.216 - 2026-12-21
 
 Whole-queue and bulk-workflow purges

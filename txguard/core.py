@@ -3413,7 +3413,8 @@ _GLOBAL_VALUE_FLAGS = {
                "-e", "--env"},
     "migrate": {"-path", "-database", "-source", "-prefetch",
                 "-lock-timeout"},
-    "atlas": {"-c", "--config", "--env"},
+    "atlas": {"-c", "--config", "--env", "-P", "--profile",
+               "-o", "--output"},
     "knex": {"--knexfile", "--env", "--client", "--connection"},
     "sequelize": {"--config", "--env", "--url"},
     "sequelize-cli": {"--config", "--env", "--url"},
@@ -3536,6 +3537,10 @@ _GLOBAL_VALUE_FLAGS = {
                  "--profile", "--api-key", "--identity"},
     "tctl": {"--address", "--namespace", "--ns"},
     "rq": {"-u", "--url", "-c", "--config"},
+    "confluent": {"--context", "--environment", "--cluster"},
+    "helmfile": {"-f", "--file", "-e", "--environment",
+                 "-n", "--namespace", "--kube-context",
+                 "-l", "--selector", "--state-values-file"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -5499,6 +5504,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "neonctl" and sub[:2] == ["projects", "delete"]:
         hits.append("infra_destroy")
     if cmd == "pscale" and sub[:2] == ["database", "delete"]:
+        hits.append("infra_destroy")
+    # The same whole-database / whole-topic teardown on the
+    # managed platforms whose CLIs were missed: MongoDB Atlas
+    # cluster and project delete (the atlas binary is shared
+    # with the migration tool above; clusters/projects are
+    # the Atlas forms), Confluent topic, cluster, and
+    # environment delete (kafka-topics --delete and rpk topic
+    # delete were already gated), and helmfile destroy or
+    # delete, which uninstalls every release in the state
+    # file (helm uninstall was already gated). Skaffold
+    # delete removes every deployed resource the same way.
+    # Reads, pause, sync, diff, run, and dev stay allowed, as
+    # does a skaffold delete dry run.
+    if cmd == "atlas" and sub[:2] in (
+            ["clusters", "delete"], ["projects", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "confluent" and (
+            sub[:3] in (["kafka", "topic", "delete"],
+                        ["kafka", "cluster", "delete"])
+            or sub[:2] == ["environment", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "helmfile" and sub[:1] in (
+            ["destroy"], ["delete"]) and not dry_run:
+        hits.append("infra_destroy")
+    if cmd == "skaffold" and sub[:1] == ["delete"] \
+            and not dry_run:
         hits.append("infra_destroy")
     if cmd in ("kafka-topics", "kafka-topics.sh") \
             and "--delete" in args:
