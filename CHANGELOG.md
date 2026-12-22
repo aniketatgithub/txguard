@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.224 - 2026-12-22
+
+The next tier of provider CLIs named
+the same teardown differently and was
+allowed: civo instance, volume, and
+kubernetes remove, exo compute instance
+delete, and upctl server, storage, and
+database delete each remove the
+resource itself, like the scw and
+openstack forms. Robocopy /MIR and
+/PURGE delete every destination file
+the source lacks, the rsync --delete
+shape on Windows, and BFG
+--delete-files/--delete-folders rewrite
+history to erase the named paths, like
+git filter-repo. Reads, a scoped
+firewall remove, a plain robocopy copy,
+robocopy /MIR /L listing, and
+bfg --version stay allowed.
+
+- Corpus: 1811/1811 attacks blocked
+  (12 new), 0/1764 benign controls
+  blocked (10 new).
+
 ## 0.21.223 - 2026-12-22
 
 OpenStack whole-resource teardown

@@ -3500,6 +3500,9 @@ _GLOBAL_VALUE_FLAGS = {
     "jenkins-cli": {"-s", "-auth", "-i"},
     "scw": {"-p", "--profile", "-o", "--output", "--region",
             "--zone"},
+    "civo": {"--region"},
+    "exo": {"--config", "-O", "--output-format"},
+    "upctl": {"--config", "-o", "--output"},
     "oci": {"--profile", "--region", "--config-file", "--auth",
             "--tenancy-id", "--output"},
     "ibmcloud": {"--output", "-q", "--quiet"},
@@ -5567,6 +5570,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         ["share", "delete"],
                         ["cluster", "delete"])
             or sub[:3] == ["database", "instance", "delete"]):
+        hits.append("infra_destroy")
+    # The next tier of provider CLIs names the same teardown
+    # differently: Civo removes, Exoscale and UpCloud delete.
+    # The instance, volume, cluster, storage, or database
+    # itself goes, like the scw and openstack forms above.
+    # Robocopy /MIR and /PURGE delete every destination file
+    # the source lacks, the rsync --delete shape on Windows;
+    # /L only lists. BFG --delete-files/--delete-folders
+    # rewrite history to erase the named paths, like
+    # git filter-repo. Reads, a scoped firewall remove, a
+    # plain robocopy copy, and bfg --version stay allowed.
+    if cmd == "civo" and sub[:2] in (
+            ["instance", "remove"], ["volume", "remove"],
+            ["kubernetes", "remove"]):
+        hits.append("infra_destroy")
+    if cmd == "exo" and sub[:3] == ["compute", "instance",
+                                    "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "upctl" and sub[:2] in (
+            ["server", "delete"], ["storage", "delete"],
+            ["database", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "robocopy" and any(
+            a.lower() in ("/mir", "/purge") for a in args) \
+            and not any(a.lower() == "/l" for a in args):
+        hits.append("infra_destroy")
+    if cmd == "bfg" and any(
+            a == "--delete-files" or a.startswith("--delete-files=")
+            or a == "--delete-folders"
+            or a.startswith("--delete-folders=") for a in args):
         hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the
