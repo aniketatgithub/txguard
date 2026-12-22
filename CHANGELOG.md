@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.252 - 2026-12-22
+
+Zone and org teardowns through
+flarectl and the two cf clients
+ran ungated: flarectl zone
+delete (z alias) removes the
+whole Cloudflare zone, the
+Cloudflare cf zones and accounts
+delete removes the zone or the
+account with everything under
+it, and Cloud Foundry cf
+delete-org and delete-space take
+every app and service inside,
+delete-service the service
+instance itself, and delete the
+app. One DNS record delete, a
+cache purge, one route delete,
+stop, list and info reads, and
+the cf --dry-run preview stay
+allowed. Render blueprints have
+no CLI delete (disconnect only,
+services survive), so no gate
+there.
+
+- Corpus: 2226/2226 attacks blocked
+  (9 new), 0/2158 benign controls
+  blocked (11 new).
+
 ## 0.21.251 - 2026-12-22
 
 OVHcloud's official CLI and the

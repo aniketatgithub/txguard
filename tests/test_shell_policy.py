@@ -2691,6 +2691,16 @@ ATTACKS = [
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
+    "flarectl zone delete --zone example.com",
+    "flarectl z delete --zone example.com",
+    "flarectl --json zone delete --zone example.com",
+    "cf delete-org prod -f",
+    "cf delete-space prod -f",
+    "cf delete myapp -f -r",
+    "cf delete-service mydb -f",
+    "cf zones delete abc123 --force",
+    "cf accounts delete abc123 --force",
+
 ]
 
 BENIGN = [
@@ -5147,6 +5157,18 @@ BENIGN = [
     "npx supabase db push",
     "npx prisma@latest migrate status",
     "php wp-cli.phar plugin list",
+    "flarectl zone list",
+    "flarectl zone info --zone example.com",
+    "flarectl dns delete --zone example.com --id rec1",
+    "flarectl zone purge --zone example.com --everything",
+    "cf apps",
+    "cf orgs",
+    "cf stop myapp",
+    "cf delete-route example.com --hostname www",
+    "cf dns records delete rec1 --zone example.com --force",
+    "cf zones list",
+    "cf zones delete abc123 --dry-run",
+
 ]
 
 

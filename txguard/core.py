@@ -5813,6 +5813,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "neonctl" and sub[:2] == ["databases", "delete"]:
         hits.append("infra_destroy")
+    # Zone and org teardowns through the two cf clients and
+    # flarectl: flarectl zone delete (z alias) removes the
+    # whole Cloudflare zone, the generated Cloudflare cf
+    # zones/accounts delete removes the zone or the account
+    # with everything under it, and Cloud Foundry cf
+    # delete-org/delete-space takes every app and service
+    # inside, delete-service the service instance itself
+    # (often the database), and delete the app. Scoped
+    # forms stay allowed: one DNS record delete, a cache
+    # purge, one route delete, stop, and list/info reads.
+    # The Cloudflare cf --dry-run preview stays allowed.
+    if cmd == "flarectl" and sub[:2] in (
+            ["zone", "delete"], ["z", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "cf" and not dry_run and (
+            sub[:1] in (["delete-org"], ["delete-space"],
+                        ["delete-service"], ["delete"])
+            or sub[:2] in (["zones", "delete"],
+                           ["accounts", "delete"])):
+        hits.append("infra_destroy")
     # Whole-resource deletion through the PaaS and data-plane
     # clients the provider-CLI table does not name: the project,
     # volume, database, bucket, namespace, queue, app, or secret
