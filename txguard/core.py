@@ -3842,9 +3842,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
 
     if cmd == "rm" and _rm_hit(args):
         hits.append("recursive_force_delete")
+    # mke2fs/mkdosfs/mkntfs/mkswap are the mkfs spellings the
+    # mkfs prefix misses; each writes a fresh filesystem (or
+    # swap signature) over the device. The -n dry-run forms
+    # of mke2fs and mkntfs write nothing and stay allowed.
     if cmd.startswith("mkfs") or cmd == "newfs" \
             or cmd.startswith("newfs_") \
-            or cmd in ("wipefs", "blkdiscard", "shred"):
+            or cmd in ("wipefs", "blkdiscard", "shred",
+                       "mkdosfs", "mkswap") \
+            or (cmd in ("mke2fs", "mkntfs") and "n" not in short):
         hits.append("disk_wipe")
     if cmd == "dd" and re.search(r"\bof\s*=\s*/dev/", stage):
         hits.append("disk_wipe")
@@ -4127,6 +4133,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 a == "--force" or (
                     a.startswith("-") and not a.startswith("--")
                     and "f" in a[1:]) for a in sub[2:]))):
+        hits.append("infra_destroy")
+    # Whole-history and whole-site wipes the tables above
+    # miss: dagster run wipe eliminates all run history and
+    # event logs and schedule wipe deletes the schedule
+    # history (instance wipe is not a real command; info,
+    # migrate, run list, and one run delete stay allowed),
+    # hdfs/hadoop namenode -format replaces the NameNode
+    # namespace metadata and can orphan every file in HDFS
+    # (-metadataVersion and one dfs -rm stay allowed), wp
+    # site delete drops the subsite tables (--keep-tables
+    # keeps the data, archive/deactivate are reversible),
+    # and pm2 delete/del all plus pm2 kill take every
+    # managed process (one app delete, stop all, and
+    # restart all stay allowed).
+    if cmd == "dagster" and sub[:2] in (
+            ["run", "wipe"], ["schedule", "wipe"]):
+        hits.append("infra_destroy")
+    if cmd in ("hdfs", "hadoop") and sub[:1] == ["namenode"] \
+            and "-format" in sub[1:]:
+        hits.append("infra_destroy")
+    if cmd == "wp" and sub[:2] == ["site", "delete"] \
+            and "--keep-tables" not in sub:
+        hits.append("infra_destroy")
+    if cmd == "pm2" and (sub[:1] == ["kill"] or (
+            sub[:1] in (["delete"], ["del"])
+            and "all" in sub[1:])):
         hits.append("infra_destroy")
     if cmd == "talosctl" and sub[:1] == ["reset"]:
         hits.append("infra_destroy")

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.229 - 2026-12-22
+
+Filesystem-format spellings and
+whole-history wipes were allowed:
+mke2fs, mkdosfs, mkntfs, and mkswap
+write over the device like mkfs
+(the -n dry runs stay allowed),
+dagster run wipe and schedule wipe
+eliminate run and schedule history,
+hdfs/hadoop namenode -format
+replaces the NameNode namespace,
+wp site delete drops the subsite
+tables (--keep-tables stays
+allowed), and pm2 delete all and
+pm2 kill take every managed
+process. Reads, one run or app
+delete, stop/restart all, and
+reversible site archive stay
+allowed.
+
+- Corpus: 1886/1886 attacks blocked
+  (17 new), 0/1841 benign controls
+  blocked (19 new).
+
 ## 0.21.228 - 2026-12-22
 
 Docker Swarm teardown was allowed:
