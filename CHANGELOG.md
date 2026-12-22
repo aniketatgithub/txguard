@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.214 - 2026-12-21
+
+Whole-object wipes through four more
+data-system shells were allowed while
+their equivalents were gated: snowsql
+DROP (the other SQL clients were already
+judged), ZooKeeper zkCli deleteall/rmr
+recursive znode deletion, Redpanda rpk
+topic delete (next to kafka-topics and
+pulsar-admin), and HBase shell truncate,
+truncate_preserve, drop, and drop_all on
+stdin or in a herestring. All now trip
+sql_drop or infra_destroy. Scoped forms
+stay allowed: one named znode delete,
+topic create/list/describe, HBase scan,
+count, disable alone, and deleteall with
+a row key.
+
+- Corpus: 1678/1678 attacks blocked
+  (12 new), 0/1618 benign controls
+  blocked (12 new).
+
 ## 0.21.213 - 2026-12-21
 
 Whole-database wipes through the migration

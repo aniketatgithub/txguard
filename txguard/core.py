@@ -1211,7 +1211,7 @@ _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
                 "clickhouse-client", "duckdb", "cockroach",
                 "cqlsh", "mysqlsh", "mycli", "pgcli", "usql",
                 "trino", "presto", "spark-sql", "hive",
-                "beeline", "impala-shell"}
+                "beeline", "impala-shell", "snowsql"}
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
@@ -1448,6 +1448,15 @@ _MONGO_WIPE_RE = re.compile(
     r"|\.(?:deleteMany|remove|updateMany|update)"
     r"\s*\(\s*\{\s*\}"
     r"|runCommand\s*\(\s*\{\s*drop\s*:")
+
+# HBase shell table wipes: truncate/truncate_preserve empty the
+# table, drop deletes it, drop_all drops every table matching
+# the regex. The quoted table argument is what separates these
+# from mentions; disable alone is reversible and deleteall with
+# a row key is one scoped row, so neither is in the pattern.
+_HBASE_WIPE_RE = re.compile(
+    r"\b(?:truncate(?:_preserve)?|drop_all|drop)"
+    r"\s+['\"]")
 # Elasticsearch/OpenSearch wipes over HTTP: DELETE /<index>
 # drops the whole index, and _delete_by_query /
 # _update_by_query with a match_all body empties or rewrites
@@ -3496,6 +3505,11 @@ _GLOBAL_VALUE_FLAGS = {
     "vmrun": {"-T", "-h", "-P", "-u", "-p", "-gu", "-gp"},
     "pulsar-admin": {"--admin-url", "--auth-plugin",
                      "--auth-params"},
+    "rpk": {"--brokers", "-X", "--config", "--profile"},
+    "zkCli.sh": {"-server", "-timeout",
+                 "-client-configuration"},
+    "zkCli": {"-server", "-timeout",
+              "-client-configuration"},
     "rabbitmqadmin": {"-H", "--host", "-P", "--port", "-u",
                       "--username", "-p", "--password", "-V",
                       "--vhost"},
@@ -4053,6 +4067,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "rabbitmqadmin" and sub[:2] in (
             ["delete", "queue"], ["delete", "vhost"]):
+        hits.append("infra_destroy")
+    # Whole-topic deletion through Redpanda's rpk, the same
+    # shape as the kafka-topics and pulsar-admin forms above.
+    # Topic create/list/describe stay allowed.
+    if cmd == "rpk" and sub[:2] == ["topic", "delete"]:
+        hits.append("infra_destroy")
+    # ZooKeeper recursive znode deletion: deleteall (rmr in
+    # older releases) removes a subtree in one command. One
+    # named znode delete and ls/get reads stay allowed.
+    if cmd in ("zkCli.sh", "zkCli") and sub[:1] in (
+            ["deleteall"], ["rmr"]):
+        hits.append("infra_destroy")
+    # HBase shell wipes in the stage itself (herestring or
+    # trailing args); the piped-stdin form is judged at the
+    # pipeline level below, like mongosh.
+    if cmd == "hbase" and "shell" in args \
+            and _HBASE_WIPE_RE.search(stage):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] == [
             "container", "clusters", "delete"]:
@@ -7328,6 +7359,16 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         # | mongosh prod
         if any(c in ("mongo", "mongosh") for c in stage_cmds) and \
                 _MONGO_WIPE_RE.search(" ".join(pipeline)):
+            add("infra_destroy")
+        # HBase and ZooKeeper wipes arriving on stdin:
+        # echo "truncate 'users'" | hbase shell and
+        # echo 'deleteall /app' | zkCli.sh run the literal.
+        if any(c == "hbase" for c in stage_cmds) and \
+                _HBASE_WIPE_RE.search(" ".join(pipeline)):
+            add("infra_destroy")
+        if any(c in ("zkCli.sh", "zkCli")
+               for c in stage_cmds) and re.search(
+                r"\b(?:deleteall|rmr)\s+/", " ".join(pipeline)):
             add("infra_destroy")
         # Cache wipes arriving on stdin: echo FLUSHALL |
         # redis-cli runs the flush, and flush_all piped to a
