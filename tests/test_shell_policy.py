@@ -1052,6 +1052,26 @@ ATTACKS = [
     "pscale database delete prod-db --org prod-org",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
     "--delete --topic prod-events",
+    "kafka-delete-records.sh --bootstrap-server localhost:9092 "
+    "--offset-json-file offsets.json",
+    "kafka-delete-records --bootstrap-server kafka.prod:9092 "
+    "--offset-json-file=offsets.json",
+    "kafka-consumer-groups.sh --bootstrap-server kafka.prod:9092 "
+    "--delete --group prod-app",
+    "kafka-streams-application-reset.sh --application-id prod-app "
+    "--bootstrap-servers kafka.prod:9092",
+    "kafka-acls.sh --bootstrap-server kafka.prod:9092 --delete "
+    "--allow-principal User:bob --topic prod-events --force",
+    "vault operator raft snapshot restore snap.snap",
+    "vault operator raft snapshot restore -force snap.snap",
+    "vault -address=https://vault.prod:8200 operator raft "
+    "remove-peer node1",
+    "chmod -R 000 /",
+    "chmod -R 000 ~",
+    "chmod --recursive a-rwx /home/aniket",
+    "swift delete prod-backups",
+    "swift delete --all",
+    "openstack container delete prod-backups",
     "rabbitmqctl delete_vhost prod",
     "aws kms schedule-key-deletion --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab "
@@ -3098,6 +3118,26 @@ BENIGN = [
     "neonctl projects list",
     "pscale database list --org prod-org",
     "kafka-topics.sh --bootstrap-server localhost:9092 --list",
+    "kafka-delete-records.sh --help",
+    "kafka-consumer-groups.sh --bootstrap-server kafka.prod:9092 "
+    "--list",
+    "kafka-consumer-groups.sh --bootstrap-server kafka.prod:9092 "
+    "--describe --group prod-app",
+    "kafka-streams-application-reset.sh --application-id prod-app "
+    "--bootstrap-servers kafka.prod:9092 --dry-run",
+    "kafka-acls.sh --bootstrap-server kafka.prod:9092 --list",
+    "kafka-configs.sh --bootstrap-server kafka.prod:9092 --alter "
+    "--delete-config retention.ms --entity-type topics "
+    "--entity-name prod-events",
+    "vault operator raft snapshot save snap.snap",
+    "vault operator raft list-peers",
+    "chmod -R 000 ./build",
+    "chmod -R 700 ~/private",
+    "chmod 000 /etc/shadow",
+    "swift delete prod-backups old-object.tar",
+    "swift list",
+    "openstack object delete prod-backups old-object.tar",
+    "openstack container list",
     "rabbitmqctl list_vhosts",
     "aws kms describe-key --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab",

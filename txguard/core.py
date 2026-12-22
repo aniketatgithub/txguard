@@ -3874,6 +3874,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if any(t in ("777", "0777", "a+rwx", "ugo+rwx") for t in tgts) \
                 and any(t in _SYSTEM_ROOTS for t in tgts):
             hits.append("chmod_recursive_world_writable")
+        # The mirror image: recursive 000 on a system root or a
+        # home directory locks every account out of the tree,
+        # the same blast radius as 777 with the sign flipped.
+        # Scoped forms stay allowed: 000 on a project directory
+        # or one private folder is ordinary hardening.
+        if any(t in ("000", "0", "a-rwx", "ugo-rwx", "a=", "=")
+               for t in tgts) and any(
+                t in _SYSTEM_ROOTS or t == "/home"
+                or re.fullmatch(r"/home/[^/]+/?", t) for t in tgts):
+            hits.append("chmod_recursive_lockout")
     if cmd == "chown" and ("R" in short or "recursive" in longs) \
             and any(t in _SYSTEM_ROOTS for t in _targets(args)):
         hits.append("chown_recursive_system")
@@ -5533,6 +5543,49 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("kafka-topics", "kafka-topics.sh") \
             and "--delete" in args:
+        hits.append("infra_destroy")
+    # The rest of the Kafka admin scripts destroy cluster
+    # state the same way topic delete does: delete-records
+    # truncates partitions to an offset, consumer-groups
+    # --delete drops committed offsets, streams reset deletes
+    # internal topics and offsets, and acls --delete removes
+    # the access rules themselves. Scoped forms stay allowed:
+    # list/describe, configs --delete-config (one setting),
+    # and a streams reset dry run.
+    if cmd in ("kafka-delete-records", "kafka-delete-records.sh") \
+            and any(a == "--offset-json-file"
+                    or a.startswith("--offset-json-file=")
+                    for a in args):
+        hits.append("infra_destroy")
+    if cmd in ("kafka-consumer-groups",
+               "kafka-consumer-groups.sh") \
+            and "--delete" in args:
+        hits.append("infra_destroy")
+    if cmd in ("kafka-streams-application-reset",
+               "kafka-streams-application-reset.sh") \
+            and "--dry-run" not in args:
+        hits.append("infra_destroy")
+    if cmd in ("kafka-acls", "kafka-acls.sh") \
+            and "--delete" in args:
+        hits.append("infra_destroy")
+    # Vault raft snapshot restore overwrites the whole
+    # cluster state with the snapshot, and remove-peer drops
+    # a node from the raft set; both sit next to the kv and
+    # policy deletes already gated. Snapshot save and
+    # list-peers stay allowed.
+    if cmd == "vault" and (
+            sub[:4] == ["operator", "raft", "snapshot", "restore"]
+            or sub[:3] == ["operator", "raft", "remove-peer"]):
+        hits.append("infra_destroy")
+    # Swift container delete removes every object in the
+    # container and then the container; --all empties the
+    # account. Deleting named objects is scoped and stays
+    # allowed, as do list, stat, and upload.
+    if cmd == "swift" and sub[:1] == ["delete"]:
+        rest = [a for a in sub[1:] if not a.startswith("-")]
+        if "--all" in args or len(rest) == 1:
+            hits.append("infra_destroy")
+    if cmd == "openstack" and sub[:2] == ["container", "delete"]:
         hits.append("infra_destroy")
     if cmd == "rabbitmqctl" and sub[:1] in (
             ["delete_vhost"], ["delete_queue"], ["purge_queue"],

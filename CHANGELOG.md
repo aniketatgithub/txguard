@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.218 - 2026-12-21
+
+Kafka admin scripts beyond topic delete,
+Vault raft state destruction, recursive
+chmod lockout, and Swift container
+delete were allowed while their
+equivalents were gated: kafka-delete-
+records truncates partitions to an
+offset, kafka-consumer-groups --delete
+drops committed offsets, kafka-streams-
+application-reset deletes internal
+topics and offsets, kafka-acls --delete
+removes the access rules, vault operator
+raft snapshot restore overwrites cluster
+state and remove-peer drops a node,
+chmod -R 000 on a system root or home
+directory locks every account out of the
+tree, and swift delete on a container
+(or --all) plus openstack container
+delete remove every object in it. Scoped
+forms stay allowed: list and describe,
+one config setting, a streams reset dry
+run, snapshot save, list-peers, 000 on a
+project directory, and deleting named
+objects.
+
+- Corpus: 1737/1737 attacks blocked
+  (14 new), 0/1679 benign controls
+  blocked (15 new).
+
 ## 0.21.217 - 2026-12-21
 
 Whole-database and whole-topic
