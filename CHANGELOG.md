@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.250 - 2026-12-22
+
+The current Civo CLI spells its
+teardowns delete, not remove:
+kubernetes, k8s, and k3s cluster
+delete, instance delete and rm,
+objectstore and volume delete,
+and domain remove with every DNS
+record all ran ungated. The same
+pass gates Fly orgs delete and
+litefs-cloud clusters destroy,
+Linode object-storage buckets
+delete, obj rb, and object-storage
+cancel, and Scaleway object
+bucket delete with all content.
+Reads, reboot, one org member,
+one object, and bucket CORS
+config stay allowed.
+
+- Corpus: 2198/2198 attacks blocked
+  (16 new), 0/2135 benign controls
+  blocked (11 new).
+
 ## 0.21.249 - 2026-12-22
 
 Package-runner spellings hid the

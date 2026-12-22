@@ -6101,7 +6101,38 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # plain robocopy copy, and bfg --version stay allowed.
     if cmd == "civo" and sub[:2] in (
             ["instance", "remove"], ["volume", "remove"],
-            ["kubernetes", "remove"]):
+            ["kubernetes", "remove"],
+            # The current Civo CLI spells the same teardowns
+            # delete (and rm for instances), with k8s/k3s as
+            # cluster aliases; objectstore delete takes the
+            # bucket, and domain remove takes the domain with
+            # every DNS record. Reads, reboot, config, and a
+            # scoped firewall remove stay allowed.
+            ["kubernetes", "delete"], ["k8s", "delete"],
+            ["k3s", "delete"], ["instance", "delete"],
+            ["instance", "rm"], ["objectstore", "delete"],
+            ["volume", "delete"], ["domain", "remove"]):
+        hits.append("infra_destroy")
+    # Whole-account and whole-bucket teardowns on clients
+    # already partly covered: Fly orgs delete is not
+    # reversible and litefs-cloud clusters destroy takes
+    # the cluster; Linode buckets delete and obj rb take
+    # the bucket and object-storage cancel ends the
+    # service; Scaleway object bucket delete removes the
+    # bucket with all its content. One org member, one
+    # object, bucket CORS config, and reads stay allowed.
+    if cmd in ("fly", "flyctl") and (
+            sub[:2] == ["orgs", "delete"]
+            or sub[:3] == ["litefs-cloud", "clusters",
+                           "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "linode-cli" and (
+            sub[:3] == ["object-storage", "buckets", "delete"]
+            or sub[:2] == ["object-storage", "cancel"]
+            or sub[:2] == ["obj", "rb"]):
+        hits.append("infra_destroy")
+    if cmd == "scw" and sub[:3] == ["object", "bucket",
+                                    "delete"]:
         hits.append("infra_destroy")
     if cmd == "exo" and sub[:3] == ["compute", "instance",
                                     "delete"]:
