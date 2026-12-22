@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.203 - 2026-12-21
+
+DROP statements through the alternate
+SQL clients were allowed while psql and
+mysql were gated: mysqlsh, mycli, pgcli,
+usql, trino, presto, spark-sql, hive,
+beeline, and impala-shell now judge the
+same drop pattern. arangosh joins
+mongosh as a JS-eval shell whose
+_dropDatabase, collection _drop, and
+truncate forms trip infra_destroy.
+Selects and arangosh reads (count,
+_collections) stay allowed. Routine
+backup retention (wal-g retain/before
+with --confirm, pgbackrest expire) and
+litestream reset (local state only)
+were probed and stay allowed.
+
+- Corpus: 1533/1533 attacks blocked
+  (12 new), 0/1473 benign controls
+  blocked (12 new).
+
 ## 0.21.202 - 2026-12-21
 
 Alternate spellings of teardown already

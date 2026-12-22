@@ -1209,7 +1209,9 @@ _INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "php",
                  "deno", "bun"}
 _SQL_CLIENTS = {"psql", "mysql", "mariadb", "sqlite3", "sqlcmd",
                 "clickhouse-client", "duckdb", "cockroach",
-                "cqlsh"}
+                "cqlsh", "mysqlsh", "mycli", "pgcli", "usql",
+                "trino", "presto", "spark-sql", "hive",
+                "beeline", "impala-shell"}
 _SYSTEM_ROOTS = {"/", "/etc", "/usr", "/var", "/boot", "/bin", "/sbin",
                  "/lib", "/lib64", "~", "$HOME", "${HOME}", "*"}
 _WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "time",
@@ -6610,6 +6612,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a.lower() in ("flushall", "flushdb") for a in args):
         hits.append("infra_destroy")
     if cmd in ("mongo", "mongosh") and "dropDatabase" in stage:
+        hits.append("infra_destroy")
+    # arangosh is the same JS-eval shape as mongosh: the
+    # database and collection drops live in the eval string,
+    # not a subcommand. Reads (count, _collections) stay
+    # allowed.
+    if cmd == "arangosh" and any(
+            marker in stage for marker in
+            ("_dropDatabase", "._drop(", ".truncate()")):
         hits.append("infra_destroy")
     # Overwriting a system file without a redirect: cp/mv/install/
     # ln onto it, tee into it, dd of= it, sed -i on it. The last
