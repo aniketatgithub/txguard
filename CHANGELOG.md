@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.253 - 2026-12-22
+
+The deploy-tool teardown family
+was mostly gated already (Dokku
+apps and service destroys, Kamal
+app and accessory remove, cdk
+destroy, serverless, sls, and
+sst remove), but three spellings
+ran ungated: top-level kamal
+remove, which takes the app,
+kamal-proxy, and accessory
+containers off the servers and
+logs out of the registry, kamal
+proxy remove, and the CDK
+Toolkit under its package name,
+npx aws-cdk destroy. Kamal
+global flags before the
+subcommand (kamal -d production
+app remove) also hid the remove
+forms and are now skipped in
+subcommand parsing. Deploy,
+rollback, proxy boot, prune,
+registry logout, and aws-cdk
+deploy, diff, and ls stay
+allowed.
+
+- Corpus: 2237/2237 attacks blocked
+  (11 new), 0/2167 benign controls
+  blocked (9 new).
+
 ## 0.21.252 - 2026-12-22
 
 Zone and org teardowns through
