@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.233 - 2026-12-22
+
+Mass package and toolchain removal
+was allowed: choco uninstall all is
+Chocolatey's keyword for every
+package, scoop uninstall scoop
+removes Scoop and everything
+installed with it, dotnet workload
+clean --all removes every workload
+pack, dotnet-core-uninstall remove
+--all removes every SDK or runtime,
+and gh codespace/cache delete --all
+wipe every codespace or Actions
+cache. One package (including
+--all-versions of one package), plain
+workload clean, --all-but/--all-below,
+the dry-run/whatif previews, and one
+codespace or cache stay allowed.
+
+- Corpus: 1960/1960 attacks blocked
+  (15 new), 0/1917 benign controls
+  blocked (19 new).
+
 ## 0.21.232 - 2026-12-22
 
 Whole-toolchain self-removal was

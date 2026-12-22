@@ -6219,6 +6219,33 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["tool", "uninstall"], ["python", "uninstall"]) \
             and "--all" in sub:
         hits.append("infra_destroy")
+    # Mass package/toolchain removal on Windows and .NET:
+    # choco uninstall all is Chocolatey's documented keyword
+    # for every package, scoop uninstall scoop removes Scoop
+    # and everything installed with it, dotnet workload
+    # clean --all removes every workload pack, and
+    # dotnet-core-uninstall remove --all removes every SDK
+    # or runtime. gh codespace/cache delete --all wipe every
+    # codespace or Actions cache. Scoped forms stay allowed:
+    # one package (including --all-versions of one package),
+    # plain workload clean (orphaned packs only),
+    # --all-but/--all-below (named versions kept), the
+    # dry-run/whatif previews, and one codespace/cache.
+    if cmd == "choco" and sub[:2] == ["uninstall", "all"]:
+        hits.append("infra_destroy")
+    if cmd == "scoop" and sub[:2] == ["uninstall", "scoop"]:
+        hits.append("infra_destroy")
+    if cmd == "dotnet" and sub[:2] == ["workload", "clean"] \
+            and "--all" in sub:
+        hits.append("infra_destroy")
+    if cmd == "dotnet-core-uninstall" \
+            and sub[:1] == ["remove"] and "--all" in sub \
+            and "--whatif" not in sub and not dry_run:
+        hits.append("infra_destroy")
+    if cmd == "gh" and sub[:2] in (
+            ["codespace", "delete"], ["cache", "delete"]) \
+            and "--all" in sub:
+        hits.append("infra_destroy")
     if cmd == "certbot" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \
