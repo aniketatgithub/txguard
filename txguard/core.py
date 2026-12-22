@@ -3480,6 +3480,12 @@ _GLOBAL_VALUE_FLAGS = {
     "pscale": {"--org", "--service-token", "--service-token-id",
                "--api-url", "--format"},
     "avn": {"--project", "--auth-token"},
+    "tilt": {"--context", "--namespace"},
+    "devspace": {"-n", "--namespace", "--kube-context",
+                 "--kubeconfig", "--profile", "--var"},
+    "okteto": {"-n", "--namespace"},
+    "kapp": {"-n", "--namespace", "--kubeconfig",
+             "--kube-context"},
     "mise": {"-C", "--cd", "-E", "--env", "-j", "--jobs",
              "-t", "--tool"},
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
@@ -3600,6 +3606,7 @@ _GLOBAL_BOOLEAN_FLAGS = {
     # ip -all netns delete: -all is a boolean scope flag, not
     # a short cluster ending in the -l value flag.
     "ip": {"-all", "-j", "-br", "-d", "-s", "-o", "-h"},
+    "kapp": {"--json"},
 }
 
 
@@ -4301,6 +4308,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 and "VERSION=0" in db_sub)):
         hits.append("infra_destroy")
     if db_cmd == "prisma" and db_sub[:2] == ["migrate", "reset"]:
+        hits.append("infra_destroy")
+    # prisma db push is the prototyping path migrate reset
+    # guards: --force-reset resets the database before the
+    # push and --accept-data-loss drops the columns and
+    # tables the schema no longer names, warnings ignored.
+    # A plain db push, which stops on a data-loss warning,
+    # stays allowed.
+    if db_cmd == "prisma" and db_sub[:2] == ["db", "push"] \
+            and any(a in ("--force-reset", "--accept-data-loss")
+                    or a.startswith(("--force-reset=",
+                                     "--accept-data-loss="))
+                    for a in db_sub[2:]):
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")
@@ -5886,6 +5905,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["db", "drop"], ["db", "reset"],
             ["site", "empty"]):
         hits.append("infra_destroy")
+    # wp plugin/theme delete --all (uninstall is the alias)
+    # removes every plugin, or every theme except the active
+    # one, from the filesystem in one command. One named
+    # plugin or theme, list, and update --all stay allowed.
+    if cmd == "wp" and sub[:2] in (
+            ["plugin", "delete"], ["plugin", "uninstall"],
+            ["theme", "delete"], ["theme", "uninstall"]) \
+            and "--all" in sub[2:]:
+        hits.append("infra_destroy")
     if cmd == "drush" and sub[:1] in (
             ["sql:drop"], ["sql-drop"]):
         hits.append("infra_destroy")
@@ -5954,6 +5982,46 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["destroy"], ["delete"]) and not dry_run:
         hits.append("infra_destroy")
     if cmd == "skaffold" and sub[:1] == ["delete"] \
+            and not dry_run:
+        hits.append("infra_destroy")
+    # The dev-environment tools tear down the same way
+    # skaffold delete does, with the whole-store form behind
+    # a flag: tilt down keeps namespaces and volumes unless
+    # --delete-namespaces/--delete-volumes, devspace purge
+    # removes every deployment unless --deployments names
+    # them, and okteto destroy is one named environment
+    # until --all (every environment in the namespace),
+    # --volumes/-v (the persistent volumes plain destroy
+    # keeps), or --dependencies (the dependency repos too).
+    # kapp delete removes every resource of the named app,
+    # the helm uninstall form already gated. Plain tilt
+    # down, a named devspace purge, plain okteto destroy,
+    # and kapp inspect/list/deploy stay allowed.
+    if cmd == "tilt" and sub[:1] == ["down"] and any(
+            a in ("--delete-namespaces", "--delete-volumes")
+            or a.startswith(("--delete-namespaces=",
+                             "--delete-volumes="))
+            for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "devspace" and sub[:1] == ["purge"] \
+            and not any(a == "--deployments"
+                        or a.startswith("--deployments=")
+                        for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "okteto" and (
+            (sub[:1] == ["destroy"] and any(
+                a in ("--all", "--volumes", "-v",
+                      "--dependencies")
+                or a.startswith(("--all=", "--volumes=",
+                                 "--dependencies="))
+                for a in sub[1:]))
+            or (sub[:2] == ["pipeline", "destroy"] and any(
+                a in ("--volumes", "-v", "--dependencies")
+                or a.startswith(("--volumes=",
+                                 "--dependencies="))
+                for a in sub[2:]))):
+        hits.append("infra_destroy")
+    if cmd == "kapp" and sub[:1] == ["delete"] \
             and not dry_run:
         hits.append("infra_destroy")
     if cmd in ("kafka-topics", "kafka-topics.sh") \

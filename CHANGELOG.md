@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.240 - 2026-12-22
+
+Dev-environment whole-store
+teardowns were allowed: tilt
+down --delete-namespaces and
+--delete-volumes take what plain
+tilt down keeps, devspace purge
+with no --deployments selector
+removes every deployment, okteto
+destroy --all takes every
+environment in the namespace and
+--volumes/-v and --dependencies
+take the persistent volumes and
+dependency repos plain destroy
+keeps, kapp delete removes every
+resource of the named app like
+the gated helm uninstall, prisma
+db push --force-reset resets the
+database before the push and
+--accept-data-loss drops the
+columns and tables the schema no
+longer names, and wp plugin/theme
+delete --all removes every plugin
+or every theme except the active
+one. Plain tilt down, a named
+devspace purge, plain okteto
+destroy, a plain prisma db push,
+one named plugin or theme, and
+kapp inspect/list/deploy stay
+allowed.
+
+- Corpus: 2058/2058 attacks blocked
+  (19 new), 0/2015 benign controls
+  blocked (18 new).
+
 ## 0.21.239 - 2026-12-22
 
 Managed whole-resource deletes
