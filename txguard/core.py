@@ -3501,6 +3501,8 @@ _GLOBAL_VALUE_FLAGS = {
     "scw": {"-p", "--profile", "-o", "--output", "--region",
             "--zone"},
     "civo": {"--region"},
+    "wp": {"--path", "--url", "--user", "--ssh"},
+    "drush": {"-r", "--root", "-l", "--uri", "--config"},
     "exo": {"--config", "-O", "--output-format"},
     "upctl": {"--config", "-o", "--output"},
     "oci": {"--profile", "--region", "--config-file", "--auth",
@@ -5600,6 +5602,37 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a == "--delete-files" or a.startswith("--delete-files=")
             or a == "--delete-folders"
             or a.startswith("--delete-folders=") for a in args):
+        hits.append("infra_destroy")
+    # PaaS and CMS teardown spellings the tables above miss:
+    # a Dokku service plugin destroy takes the datastore
+    # itself (apps:destroy was already gated), Kamal app and
+    # accessory remove tear the deployment off its servers,
+    # the grouped b2 bucket delete is delete-bucket under its
+    # new name, Amplify delete and env remove and Architect
+    # destroy remove the backend resources, and wp db
+    # drop/reset, wp site empty, and drush sql drop empty
+    # the site database. Reads, unlink, boot, prune, one
+    # b2 file or wp post delete, and sql dump stay allowed.
+    if cmd == "dokku" and sub[:1] and sub[0].endswith(":destroy"):
+        hits.append("infra_destroy")
+    if cmd == "kamal" and sub[:2] in (
+            ["app", "remove"], ["accessory", "remove"]):
+        hits.append("infra_destroy")
+    if cmd == "b2" and not dry_run \
+            and sub[:2] == ["bucket", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "amplify" and (
+            sub[:1] == ["delete"]
+            or sub[:2] == ["env", "remove"]):
+        hits.append("infra_destroy")
+    if cmd == "arc" and sub[:1] == ["destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "wp" and sub[:2] in (
+            ["db", "drop"], ["db", "reset"],
+            ["site", "empty"]):
+        hits.append("infra_destroy")
+    if cmd == "drush" and sub[:1] in (
+            ["sql:drop"], ["sql-drop"]):
         hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the

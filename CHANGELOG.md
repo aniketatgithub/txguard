@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.225 - 2026-12-22
+
+PaaS and CMS teardown spellings the
+tables missed were allowed: a Dokku
+service plugin destroy takes the
+datastore itself (apps:destroy was
+already gated), Kamal app and
+accessory remove tear the deployment
+off its servers, the grouped b2
+bucket delete is delete-bucket under
+its new name, Amplify delete and env
+remove and Architect destroy remove
+the backend resources, and wp db
+drop/reset, wp site empty, and drush
+sql drop empty the site database.
+Reads, unlink, boot, prune, one b2
+file or wp post delete, and sql dump
+stay allowed.
+
+- Corpus: 1826/1826 attacks blocked
+  (15 new), 0/1779 benign controls
+  blocked (15 new).
+
 ## 0.21.224 - 2026-12-22
 
 The next tier of provider CLIs named
