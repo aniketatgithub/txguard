@@ -2602,6 +2602,19 @@ ATTACKS = [
     "oci db database delete --database-id ocid1.db.oc1..abc --force",
     "oci db pluggable-database delete --pluggable-database-id ocid1.pdb.oc1..abc",
     "oci --region us-ashburn-1 db database delete --database-id ocid1.db.oc1..abc",
+    "headscale users delete alice",
+    "headscale users rm alice --with-nodes",
+    "headscale users destroy --name alice",
+    "headscale --config /etc/headscale/config.yaml users delete alice",
+    "fdbcli --exec 'clearrange \"\" \\xff'",
+    "fdbcli --exec 'clearrange \\x00 \\xff'",
+    "fdbcli -C /etc/foundationdb/fdb.cluster --exec 'clearrange user/ user0'",
+    "tccli cdb DestroyDBInstance --InstanceId cdb-123",
+    "tccli postgres DeleteDBInstance --DBInstanceId postgres-123",
+    "tccli mariadb TerminateDBInstance --InstanceId mariadb-123",
+    "tccli cdb DestroyHourDBInstance --InstanceId cdb-123",
+    "tccli dcdb DeleteClusterDatabase --InstanceId dcdb-123 --DbName prod",
+    "tccli --region ap-guangzhou cdb DestroyDBInstance --InstanceId cdb-123",
 ]
 
 BENIGN = [
@@ -4995,6 +5008,18 @@ BENIGN = [
     "oci db database get --database-id ocid1.db.oc1..abc",
     "oci db database list --compartment-id ocid1.compartment.oc1..abc",
     "oci db backup delete --backup-id ocid1.backup.oc1..abc",
+    "headscale users list",
+    "headscale users create bob",
+    "headscale nodes list",
+    "headscale nodes delete 3",
+    "fdbcli --exec 'status'",
+    "fdbcli --exec 'getrange \"\" \\xff'",
+    "fdbcli --exec 'clear mykey'",
+    "fdbcli --exec 'get mykey'",
+    "tccli cdb DescribeDBInstances",
+    "tccli postgres DescribeDBInstances",
+    "tccli cdb CreateDBInstance --GoodsNum 1",
+    "tccli mariadb DescribeDBInstances",
 ]
 
 

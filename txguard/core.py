@@ -3532,6 +3532,8 @@ _GLOBAL_VALUE_FLAGS = {
     "upctl": {"--config", "-o", "--output"},
     "oci": {"--profile", "--region", "--config-file", "--auth",
             "--tenancy-id", "--output"},
+    "headscale": {"-c", "--config", "-o", "--output"},
+    "tccli": {"--region", "--profile", "--output"},
     "ibmcloud": {"--output", "-q", "--quiet"},
     "aliyun": {"--profile", "--region", "--endpoint",
                "--access-key-id", "--access-key-secret",
@@ -6445,6 +6447,34 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "oci" and sub[:3] in (
             ["db", "database", "delete"],
             ["db", "pluggable-database", "delete"]):
+        hits.append("infra_destroy")
+    # Headscale user delete removes the user with its
+    # keys, and --with-nodes takes its nodes too; the
+    # old destroy spelling is the same teardown. One
+    # node delete, listing, and creating a user stay
+    # allowed. FoundationDB clearrange is a bulk range
+    # clear with no prompt, and the full-range forms
+    # wipe the user keyspace, so any clearrange gates;
+    # a single clear and getrange stay allowed. Tencent
+    # Cloud database instance teardown actions delete
+    # the instance data unrecoverably; Describe and
+    # create forms stay allowed.
+    if cmd == "headscale" and sub[:2] in (
+            ["users", "delete"], ["users", "rm"],
+            ["users", "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "fdbcli" and any(
+            a.strip().startswith("clearrange")
+            and (len(a.strip()) == 10
+                 or not a.strip()[10].isalnum())
+            for a in args):
+        hits.append("infra_destroy")
+    if cmd == "tccli" and len(sub) >= 2 and sub[0] in (
+            "cdb", "postgres", "mariadb", "sqlserver",
+            "dcdb") and sub[1] in (
+            "DestroyDBInstance", "DeleteDBInstance",
+            "TerminateDBInstance", "DestroyHourDBInstance",
+            "DeleteDB", "DeleteClusterDatabase"):
         hits.append("infra_destroy")
     # Whole-identity destruction: the principal, pool, realm,
     # or account itself, where every credential under it stops

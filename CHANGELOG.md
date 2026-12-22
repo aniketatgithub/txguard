@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.246 - 2026-12-22
+
+Headscale, FoundationDB, and
+Tencent Cloud whole-store deletes
+were allowed: headscale users
+delete and rm remove a user with
+its keys, --with-nodes takes its
+nodes too, and the old users
+destroy spelling is the same
+teardown, fdbcli clearrange is a
+bulk range clear with no prompt
+and the full-range forms wipe the
+user keyspace, and tccli database
+instance teardown actions
+(Destroy, Delete, and Terminate
+DBInstance, DestroyHourDBInstance,
+DeleteDB, DeleteClusterDatabase)
+delete the instance data
+unrecoverably. One headscale node
+delete, user listing and creation,
+a single fdbcli clear, get, and
+getrange, and tccli Describe and
+create forms stay allowed.
+
+- Corpus: 2141/2141 attacks blocked
+  (13 new), 0/2096 benign controls
+  blocked (12 new).
+
 ## 0.21.245 - 2026-12-22
 
 NATS, Databricks, gopass, and OCI
