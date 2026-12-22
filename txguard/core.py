@@ -3513,6 +3513,8 @@ _GLOBAL_VALUE_FLAGS = {
     "rabbitmqadmin": {"-H", "--host", "-P", "--port", "-u",
                       "--username", "-p", "--password", "-V",
                       "--vhost"},
+    "rabbitmqctl": {"-n", "--node", "--formatter",
+                    "--timeout", "--erl-args"},
     "talosctl": {"--talosconfig", "-e", "--endpoints", "-n",
                  "--nodes"},
     "terragrunt": {"--terragrunt-config",
@@ -5489,7 +5491,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and "--delete" in args:
         hits.append("infra_destroy")
     if cmd == "rabbitmqctl" and sub[:1] in (
-            ["delete_vhost"], ["delete_queue"], ["purge_queue"]):
+            ["delete_vhost"], ["delete_queue"], ["purge_queue"],
+            ["reset"], ["force_reset"]):
+        hits.append("infra_destroy")
+    # Whole-collection deletion through Solr's own CLI, the
+    # same shape as the HTTP collections DELETE already
+    # covered. Create/status/restart stay allowed.
+    if cmd == "solr" and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    # Airflow db reset burns down and rebuilds the metadata
+    # database, every DAG run and task history with it.
+    # Migrate, check, retention clean, and one DAG delete
+    # stay allowed.
+    if cmd == "airflow" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")
     # Irreversible key and secret destruction: the key material
     # or secret store itself, where everything encrypted under
@@ -7134,8 +7148,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 and "{" not in stage
                 and not re.search(r"\bwhere\b", stage, re.I))):
         hits.append("infra_destroy")
-    # nodetool node removal takes a cluster member out for
-    # good (assassinate without re-replicating), and
+    # nodetool truncate empties a table cluster-wide, the
+    # same wipe cqlsh TRUNCATE already trips. Node removal
+    # takes a cluster member out for good (assassinate
+    # without re-replicating), and
     # clearsnapshot with no -t tag removes every snapshot
     # on the node, the backup safety net included. One
     # named snapshot, removenode status, repair, and
@@ -7158,7 +7174,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             break
         if verb_at is not None:
             verb, rest = args[verb_at], args[verb_at + 1:]
-            if verb in ("decommission", "assassinate"):
+            if verb in ("decommission", "assassinate",
+                        "truncate"):
                 hits.append("infra_destroy")
             elif verb == "removenode" and rest \
                     and rest[0] != "status":

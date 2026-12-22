@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.215 - 2026-12-21
+
+Whole-object wipes through four more
+admin CLIs were allowed while their
+equivalents were gated: nodetool
+truncate empties a Cassandra table
+cluster-wide (cqlsh TRUNCATE was
+already judged), solr delete removes
+a collection or core (the HTTP form
+was already covered), rabbitmqctl
+reset and force_reset return a node
+to a virgin state with every vhost,
+queue, and user gone, and airflow db
+reset burns down the metadata
+database. All now trip infra_destroy,
+with global connection flags skipped.
+Scoped forms stay allowed: nodetool
+drain and compact, solr create,
+status, and restart, rabbitmqctl
+status, list_queues, one user delete,
+and stop_app, airflow db migrate and
+check, and one DAG delete.
+
+- Corpus: 1690/1690 attacks blocked
+  (12 new), 0/1630 benign controls
+  blocked (12 new).
+
 ## 0.21.214 - 2026-12-21
 
 Whole-object wipes through four more
