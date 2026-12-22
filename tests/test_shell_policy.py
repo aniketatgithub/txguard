@@ -2532,6 +2532,18 @@ ATTACKS = [
     "wp theme uninstall --all",
     "kapp delete -a my-app --yes",
     "kapp --kubeconfig ~/.kube/config delete --app=my-app -y",
+    "keystone prisma db push --force-reset",
+    "keystone prisma db push --accept-data-loss",
+    "keystone prisma migrate reset",
+    "npx keystone prisma migrate reset --force",
+    "garden cleanup namespace",
+    "garden cleanup ns --force",
+    "garden cleanup namespace --env prod",
+    "garden --env prod cleanup namespace",
+    "garden cleanup deploy",
+    "garden cleanup deploy --force",
+    "garden cleanup deploy --env prod",
+    "sudo garden cleanup namespace --yes",
 ]
 
 BENIGN = [
@@ -4856,6 +4868,16 @@ BENIGN = [
     "kapp inspect -a my-app",
     "kapp list",
     "kapp deploy -a my-app -f config/ --yes",
+    "keystone prisma db push",
+    "keystone prisma migrate deploy",
+    "keystone dev",
+    "garden cleanup deploy my-service",
+    "garden cleanup deploy my-service --force",
+    "garden deploy --env prod",
+    "garden cleanup remote-variables abc123",
+    "devpod delete my-workspace",
+    "devpod list",
+    "gh release delete v1.0.0 --yes",
 ]
 
 

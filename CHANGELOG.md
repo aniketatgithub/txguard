@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.241 - 2026-12-22
+
+Garden and Keystone whole-store
+teardowns were allowed: garden
+cleanup namespace (alias ns)
+cleans up everything deployed in
+the environment and resets it,
+garden cleanup deploy with no
+names deletes every deployed
+service in the project, and
+Keystone passes Prisma through as
+keystone prisma, so migrate reset
+and db push --force-reset or
+--accept-data-loss hid one word
+deeper there. A named garden
+cleanup deploy, garden deploy,
+cleanup remote-variables, a plain
+keystone prisma db push, migrate
+deploy, one named devpod
+workspace delete, and one named
+gh release delete stay allowed.
+
+- Corpus: 2070/2070 attacks blocked
+  (12 new), 0/2025 benign controls
+  blocked (10 new).
+
 ## 0.21.240 - 2026-12-22
 
 Dev-environment whole-store

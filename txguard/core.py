@@ -3486,6 +3486,8 @@ _GLOBAL_VALUE_FLAGS = {
     "okteto": {"-n", "--namespace"},
     "kapp": {"-n", "--namespace", "--kubeconfig",
              "--kube-context"},
+    "garden": {"--root", "--env", "--var", "--logger-type",
+               "--log-level", "-l", "--output"},
     "mise": {"-C", "--cd", "-E", "--env", "-j", "--jobs",
              "-t", "--tool"},
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
@@ -3608,6 +3610,23 @@ _GLOBAL_BOOLEAN_FLAGS = {
     "ip": {"-all", "-j", "-br", "-d", "-s", "-o", "-h"},
     "kapp": {"--json"},
 }
+
+
+def _garden_cleanup_names(args: list[str]) -> list[str]:
+    """Positional deploy names, global option values skipped."""
+    value_flags = {"--root", "--env", "--var", "--logger-type",
+                   "--log-level", "-l", "--output"}
+    names = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in value_flags:
+            i += 2
+            continue
+        if not arg.startswith("-"):
+            names.append(arg)
+        i += 1
+    return names
 
 
 def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
@@ -4307,6 +4326,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (db_sub[:1] == ["db:migrate"]
                 and "VERSION=0" in db_sub)):
         hits.append("infra_destroy")
+    # Keystone passes Prisma through as keystone prisma ...,
+    # so the reset forms below hide one word deeper there.
+    if db_cmd == "keystone" and db_sub[:1] == ["prisma"]:
+        db_cmd = "prisma"
+        db_sub = db_sub[1:]
     if db_cmd == "prisma" and db_sub[:2] == ["migrate", "reset"]:
         hits.append("infra_destroy")
     # prisma db push is the prototyping path migrate reset
@@ -6023,6 +6047,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "kapp" and sub[:1] == ["delete"] \
             and not dry_run:
+        hits.append("infra_destroy")
+    # Garden cleanup namespace (alias ns) cleans up
+    # everything deployed in the environment and resets it;
+    # cleanup deploy with no names deletes every deployed
+    # service in the project, while a named deploy, plain
+    # deploy, and cleanup remote-variables stay allowed.
+    if cmd == "garden" and sub[:1] == ["cleanup"] and (
+            sub[1:2] in (["namespace"], ["ns"])
+            or (sub[1:2] == ["deploy"]
+                and not _garden_cleanup_names(sub[2:]))):
         hits.append("infra_destroy")
     if cmd in ("kafka-topics", "kafka-topics.sh") \
             and "--delete" in args:
