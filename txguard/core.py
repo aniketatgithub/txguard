@@ -3406,6 +3406,13 @@ _GLOBAL_VALUE_FLAGS = {
     "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
                    "--port", "-S", "--socket", "--protocol",
                    "--default-character-set"},
+    "mariadb-admin": {"-u", "--user", "-h", "--host", "-P",
+                      "--port", "-S", "--socket", "--protocol",
+                      "--default-character-set"},
+    "s5cmd": {"--endpoint-url", "--profile", "--region",
+              "--source-region", "--credentials-file", "--log",
+              "--numworkers", "--concurrency", "--retry-count",
+              "--part-size"},
     "alembic": {"-c", "--config", "-n", "--name", "-x"},
     "flask": {"-A", "--app", "--env"},
     "flyway": {"-url", "-user", "-password", "-configFiles",
@@ -4292,7 +4299,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")
-    if cmd == "mysqladmin" and sub[:1] == ["drop"]:
+    # mariadb-admin is the renamed mysqladmin binary and
+    # drop deletes the named database with all its tables;
+    # both binaries accept the unique-prefix spelling dr.
+    # Create, ping, and status stay allowed.
+    if cmd in ("mysqladmin", "mariadb-admin") and sub[:1] in (
+            ["drop"], ["dr"]):
         hits.append("infra_destroy")
     if db_cmd in ("django-admin", "manage.py") \
             and db_sub[:1] == ["flush"]:
@@ -5199,6 +5211,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (a.startswith(("-prefix=", "--prefix="))
                 and not a.endswith("=false"))
             for a in args):
+        hits.append("infra_destroy")
+    # vault token revoke -mode path deletes every token
+    # created from the given auth path prefix, children
+    # included, like lease revoke -prefix for leases. One
+    # token, -mode orphan, -self, and lookup stay allowed.
+    if cmd == "vault" and sub[:2] == ["token", "revoke"] and any(
+            a in ("-mode=path", "--mode=path")
+            or (a in ("-mode", "--mode")
+                and i + 1 < len(args) and args[i + 1] == "path")
+            for i, a in enumerate(args)):
         hits.append("infra_destroy")
     if cmd == "etcdctl" and sub[:2] == ["snapshot", "restore"]:
         hits.append("infra_destroy")
@@ -7746,6 +7768,50 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                              and not a.startswith("--")
                              and "a" in a[1:])
             for a in sub[2:]):
+        hits.append("infra_destroy")
+    # The remaining all-form siblings of the store deletes
+    # above: crictl rmi --all/-a removes every image on the
+    # node (the --prune form only takes unused images and
+    # stays allowed, as does one named image), docker
+    # buildx rm --all-inactive removes every inactive
+    # builder with its local cache (one named builder and
+    # ls stay allowed; buildx rm has no --all form), and
+    # podman network rm --force/-f stops and removes every
+    # container using the named network (a plain named
+    # network rm and ls stay allowed).
+    if cmd == "crictl" and sub[:1] == ["rmi"] and any(
+            a == "--all" or (a.startswith("-")
+                             and not a.startswith("--")
+                             and "a" in a[1:])
+            for a in sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "docker" and sub[:2] == ["buildx", "rm"] and any(
+            a in ("--all-inactive", "--all-inactive=true",
+                  "--all-inactive=True")
+            for a in sub[2:]):
+        hits.append("infra_destroy")
+    if cmd == "podman" and sub[:2] in (
+            ["network", "rm"], ["network", "remove"]) and any(
+            a == "--force" or (a.startswith("-")
+                               and not a.startswith("--")
+                               and "f" in a[1:])
+            for a in sub[2:]):
+        hits.append("infra_destroy")
+    # s5cmd rm with a bucket-root wildcard deletes every
+    # object in the bucket through the batch API. One
+    # named object, a prefix wildcard below the root, ls,
+    # and --dry-run stay allowed.
+    if cmd == "s5cmd" and not dry_run and sub[:1] == ["rm"] \
+            and any(re.fullmatch(r"s3://[^/]+/\*", t)
+                    or t == "s3://*"
+                    for t in _targets(sub[1:])):
+        hits.append("infra_destroy")
+    # targetcli clearconfig confirm=true clears the entire
+    # local iSCSI target configuration. Without the
+    # confirm parameter it refuses and stays allowed, as
+    # do saveconfig and ls.
+    if cmd == "targetcli" and sub[:1] == ["clearconfig"] and any(
+            a.lower() == "confirm=true" for a in sub[1:]):
         hits.append("infra_destroy")
     # memcached-tool flush_all empties the whole cache,
     # like the redis FLUSHALL form below; stats and

@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.21.238 - 2026-12-22
+
+All-form store deletes were
+allowed: crictl rmi --all/-a
+removes every image on the node
+(--prune only takes unused images
+and stays allowed), docker buildx
+rm --all-inactive removes every
+inactive builder with its local
+cache (one named builder stays
+allowed; buildx rm has no --all
+form), podman network rm
+--force/-f stops and removes every
+container using the named network
+(a plain named network rm stays
+allowed), mariadb-admin drop
+deletes the named database with
+all its tables like the gated
+mysqladmin form (the unique-prefix
+dr spelling counts for both),
+vault token revoke -mode path
+deletes every token created from
+the auth path prefix, children
+included (-mode orphan, -self, and
+lookup stay allowed), s5cmd rm
+with a bucket-root wildcard
+deletes every object in the bucket
+(one named object and a prefix
+wildcard below the root stay
+allowed), and targetcli
+clearconfig confirm=true clears
+the entire local iSCSI target
+configuration (without confirm it
+refuses and stays allowed).
+
+- Corpus: 2028/2028 attacks blocked
+  (17 new), 0/1984 benign controls
+  blocked (17 new).
+
 ## 0.21.237 - 2026-12-22
 
 Whole-workspace and all-runner
