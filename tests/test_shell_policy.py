@@ -2472,6 +2472,19 @@ ATTACKS = [
     "dagster asset wipe --noprompt",
     "dagster-daemon wipe",
     "memcached-tool 127.0.0.1:11211 flush_all",
+    "databricks workspace delete / --recursive",
+    "databricks workspace delete /Workspace --recursive",
+    "databricks workspace rm -r /Shared",
+    "databricks workspace delete /Users --recursive",
+    "databricks --profile prod workspace delete /Repos --recursive",
+    "sudo databricks workspace delete / --recursive=true",
+    "databricks fs rm -r dbfs:/",
+    "databricks fs rm dbfs:/Volumes --recursive",
+    "databricks fs rm -r dbfs:/mnt",
+    "gitlab-runner unregister --all-runners",
+    "sudo gitlab-runner unregister --all-runners",
+    "gitlab-runner --config /etc/gitlab-runner/config.toml unregister --all-runners",
+    "gitlab-runner unregister --all-runners=true",
 ]
 
 BENIGN = [
@@ -4735,6 +4748,19 @@ BENIGN = [
     "dagster-daemon run",
     "memcached-tool 127.0.0.1:11211 stats",
     "memcached-tool 127.0.0.1:11211 display",
+    "databricks workspace delete /Shared/team/old --recursive",
+    "databricks workspace delete /Workspace/Users/a@example.com/nb",
+    "databricks workspace list /Shared",
+    "databricks workspace delete /Shared/team",
+    "databricks fs rm -r dbfs:/tmp/squirrel-data",
+    "databricks fs rm dbfs:/Volumes/main/default/vol/dir -r",
+    "databricks fs ls dbfs:/",
+    "gitlab-runner unregister --name test-runner",
+    "gitlab-runner list",
+    "gitlab-runner verify --delete",
+    "airflow db clean --clean-before-timestamp 2026-01-01 --yes",
+    "airflow db clean --clean-before-timestamp 2026-01-01 --dry-run",
+    "airflow db clean --clean-before-timestamp 2026-01-01 --tables log,job --yes",
 ]
 
 

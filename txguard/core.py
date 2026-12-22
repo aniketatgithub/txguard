@@ -3229,6 +3229,10 @@ _GLOBAL_VALUE_FLAGS = {
     "gh": {"-R", "--repo", "--hostname"},
     "glab": {"-R", "--repo", "--hostname"},
     "tea": {"-l", "--login", "-r", "--repo"},
+    "databricks": {"-p", "--profile", "--host", "--token",
+                   "--account-id", "--workspace-id",
+                   "--config-file"},
+    "gitlab-runner": {"-c", "--config"},
     "hub": {"-C"},
     "jira": {"-p", "--project", "-c", "--config"},
     "hg": {"-R", "--repository", "--cwd", "--config", "--encoding",
@@ -6012,6 +6016,41 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Migrate, check, retention clean, and one DAG delete
     # stay allowed.
     if cmd == "airflow" and sub[:2] == ["db", "reset"]:
+        hits.append("infra_destroy")
+    # Whole-workspace recursive deletes: a Databricks
+    # workspace delete/rm with --recursive/-r on a root path
+    # (/, /Workspace, /Shared, /Users, /Repos, /Volumes)
+    # removes every notebook and folder under it, and fs rm
+    # -r on the DBFS root, /Volumes, or /mnt empties the
+    # store the same way. A named folder recursive delete,
+    # a non-recursive delete (which errors on a non-empty
+    # directory), and listing stay allowed. Airflow db clean
+    # is timestamp-scoped retention maintenance and stays
+    # allowed, with or without --yes.
+    if cmd == "databricks" and sub[:2] in (
+            ["workspace", "delete"], ["workspace", "rm"],
+            ["fs", "rm"]) and any(
+            a in ("--recursive", "--recursive=true",
+                  "--recursive=True")
+            or (a.startswith("-") and not a.startswith("--")
+                and "r" in a[1:])
+            for a in sub[2:]) and any(
+            t.rstrip("/") in (
+                "", "/Workspace", "/Shared", "/Users",
+                "/Repos", "/Volumes", "dbfs:", "dbfs:/Volumes",
+                "dbfs:/mnt")
+            for t in _targets(sub[2:])):
+        hits.append("infra_destroy")
+    # gitlab-runner unregister --all-runners unregisters
+    # every attached runner and rewrites the config; the
+    # operation cannot be undone. One named runner, list,
+    # and verify --delete (only runners already removed
+    # from GitLab) stay allowed.
+    if cmd == "gitlab-runner" and sub[:1] == ["unregister"] \
+            and any(a in ("--all-runners",
+                          "--all-runners=true",
+                          "--all-runners=True")
+                    for a in sub[1:]):
         hits.append("infra_destroy")
     # Whole-queue and bulk-workflow purges: celery purge and
     # control discard_all delete every waiting task (a -Q

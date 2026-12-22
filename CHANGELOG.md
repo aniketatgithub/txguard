@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.237 - 2026-12-22
+
+Whole-workspace and all-runner
+removals were allowed: a Databricks
+workspace delete/rm --recursive/-r
+on a root path (/, /Workspace,
+/Shared, /Users, /Repos, /Volumes)
+removes every notebook and folder
+under it, fs rm -r on the DBFS
+root, /Volumes, or /mnt empties
+the store, and gitlab-runner
+unregister --all-runners
+unregisters every attached runner
+with no undo. A named folder
+recursive delete, a non-recursive
+delete, listing, one named runner,
+verify --delete, and timestamp-
+scoped airflow db clean retention
+maintenance stay allowed.
+
+- Corpus: 2011/2011 attacks blocked
+  (13 new), 0/1967 benign controls
+  blocked (13 new).
+
 ## 0.21.236 - 2026-12-22
 
 Whole-store removals were allowed:
