@@ -4300,13 +4300,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         db_cmd = sub[1].rsplit("/", 1)[-1]
         db_sub = _subcommand_args(db_cmd, sub[2:])
     elif cmd in ("npx", "bunx") and sub:
-        db_cmd = sub[0].rsplit("/", 1)[-1]
+        db_cmd = sub[0] if sub[0].startswith("@") \
+            else sub[0].rsplit("/", 1)[-1]
         db_sub = _subcommand_args(
             db_cmd.split("@")[0], sub[1:])
     elif cmd in ("pnpm", "yarn") and sub:
         rest = sub[1:] if sub[:1] in (["exec"], ["dlx"]) else sub
         if rest:
-            db_cmd = rest[0].rsplit("/", 1)[-1]
+            db_cmd = rest[0] if rest[0].startswith("@") \
+                else rest[0].rsplit("/", 1)[-1]
             db_sub = _subcommand_args(
                 db_cmd.split("@")[0], rest[1:])
     elif cmd == "php":
@@ -4486,6 +4488,69 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["plugin", "delete"], ["plugin", "uninstall"],
             ["theme", "delete"], ["theme", "uninstall"]) \
             and "--all" in db_sub[2:]:
+        hits.append("infra_destroy")
+    # The PaaS project/site teardowns below are normally run
+    # through the same package runners, and the runner
+    # spelling hid them: vercel project rm deletes the
+    # project with its deployments and env vars, netlify
+    # sites:delete the site, supabase projects delete the
+    # hosted project and its data, firebase the Firestore
+    # database or every collection, wrangler the bucket,
+    # database, namespace, or queue itself, surge teardown
+    # the published site, heroku apps:destroy the app,
+    # hasura metadata clear/reset/apply the engine
+    # metadata, and railway delete the project or service.
+    # Package names differ from binary names for netlify
+    # (netlify-cli), firebase (firebase-tools), and railway
+    # (@railway/cli). Reads and scoped forms stay allowed:
+    # project and site list, one env var or variable
+    # delete, one Firestore path, bucket and database
+    # list, and metadata export.
+    if db_cmd == "vercel" and db_sub[:2] in (
+            ["project", "rm"], ["project", "remove"],
+            ["projects", "rm"], ["projects", "remove"]):
+        hits.append("infra_destroy")
+    if db_cmd in ("netlify", "netlify-cli") and \
+            db_sub[:1] == ["sites:delete"]:
+        hits.append("infra_destroy")
+    if db_cmd == "supabase" and db_sub[:2] == \
+            ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if db_cmd in ("firebase", "firebase-tools") and (
+            db_sub[:1] in (["firestore:databases:delete"],
+                           ["hosting:sites:delete"],
+                           ["projects:delete"])
+            or (db_sub[:1] == ["firestore:delete"]
+                and "--all-collections" in db_sub)):
+        hits.append("infra_destroy")
+    if db_cmd == "wrangler" and db_sub[:3] in (
+            ["r2", "bucket", "delete"],
+            ["kv", "namespace", "delete"]) or (
+            db_cmd == "wrangler" and db_sub[:2] in (
+                ["d1", "delete"], ["queues", "delete"])):
+        hits.append("infra_destroy")
+    if db_cmd == "surge" and db_sub[:1] == ["teardown"]:
+        hits.append("infra_destroy")
+    if db_cmd == "heroku" and db_sub[:1] in (
+            ["apps:destroy"], ["destroy"]):
+        hits.append("infra_destroy")
+    if db_cmd == "hasura" and db_sub[:1] in (
+            ["metadata"], ["md"]) and (
+            db_sub[1:2] in (["clear"], ["reset"])
+            or (db_sub[1:2] == ["apply"]
+                and "--dry-run" not in db_sub)):
+        hits.append("infra_destroy")
+    if db_cmd in ("railway", "@railway/cli") and (
+            db_sub[:1] == ["delete"]
+            or db_sub[:2] in (["project", "delete"],
+                              ["project", "rm"],
+                              ["project", "remove"],
+                              ["service", "delete"],
+                              ["service", "remove"],
+                              ["service", "rm"],
+                              ["volume", "delete"],
+                              ["bucket", "delete"],
+                              ["environment", "delete"])):
         hits.append("infra_destroy")
     # mariadb-admin is the renamed mysqladmin binary and
     # drop deletes the named database with all its tables;

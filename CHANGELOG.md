@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.249 - 2026-12-22
+
+Package-runner spellings hid the
+PaaS project and site teardowns:
+vercel project rm, netlify
+sites:delete, supabase projects
+delete, firebase Firestore
+database and all-collections
+deletes, wrangler bucket, d1,
+kv namespace, and queue deletes,
+surge teardown, heroku
+apps:destroy, hasura metadata
+clear, and railway delete all
+ran ungated behind npx, bunx,
+pnpm dlx, and yarn dlx,
+including the netlify-cli,
+firebase-tools, and @railway/cli
+package names. Reads and scoped
+forms stay allowed: project and
+site list, one env var or
+variable delete, one Firestore
+path, and metadata export.
+
+- Corpus: 2182/2182 attacks blocked
+  (17 new), 0/2124 benign controls
+  blocked (12 new).
+
 ## 0.21.248 - 2026-12-22
 
 Wrapper spellings hid managed
