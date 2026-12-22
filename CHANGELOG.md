@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.205 - 2026-12-21
+
+Whole-table wipes that keep the schema
+were allowed while DROP was gated:
+TRUNCATE [TABLE] and DELETE FROM with no
+WHERE now trip sql_wipe across the SQL
+clients and on stdin, as does a WHERE
+true / 1=1 with nothing after it, the
+same wipe spelled scoped. SQLite has no
+TRUNCATE, so its unscoped DELETE is the
+form that matters there. Scoped forms
+stay allowed: a DELETE with a real
+predicate (including 1=1 AND a real
+condition), the TRUNCATE(x, d) numeric
+function, updates, and reads.
+
+- Corpus: 1557/1557 attacks blocked
+  (12 new), 0/1497 benign controls
+  blocked (12 new).
+
 ## 0.21.204 - 2026-12-21
 
 Neo4j and Cassandra teardown was allowed

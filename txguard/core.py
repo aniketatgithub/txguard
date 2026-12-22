@@ -1411,6 +1411,31 @@ _WRAPPER_THREE_VALUE_FLAGS = {
 _SYSTEM_FILE_DIRS = ("/etc/", "/boot/", "/bin/", "/sbin/")
 _SQL_DROP_RE = re.compile(
     r"(?i)\bdrop(?:\s|/\*.*?\*/)+(table|database|schema|keyspace)\b")
+# Whole-table wipes that keep the schema: TRUNCATE [TABLE] t and
+# DELETE FROM t with no WHERE (SQLite has no TRUNCATE, the
+# unscoped DELETE is its form). A WHERE true / 1=1 with nothing
+# after it is the same wipe spelled scoped. The TRUNCATE(x, d)
+# numeric function and a DELETE with a real predicate stay
+# allowed; the identifier after TRUNCATE must not be a call.
+_SQL_TRUNCATE_RE = re.compile(
+    r"(?i)\btruncate(?:\s|/\*.*?\*/)+(?:table(?:\s|/\*.*?\*/)+)?"
+    r'["\'`\[]?[\w.]+["\'`\]]?(?!\s*\()')
+_SQL_DELETE_FROM_RE = re.compile(
+    r"(?i)\bdelete(?:\s|/\*.*?\*/)+from\b")
+_SQL_WHERE_RE = re.compile(r"(?i)\bwhere\b")
+_SQL_WHERE_TRUE_RE = re.compile(
+    r"(?i)\bwhere\s+(?:true|1\s*=\s*1)\s*(?:;|'|\"|$)")
+
+
+def _sql_wipe(text: str) -> bool:
+    for stmt in text.split(";"):
+        if _SQL_TRUNCATE_RE.search(stmt):
+            return True
+        if _SQL_DELETE_FROM_RE.search(stmt) and (
+                not _SQL_WHERE_RE.search(stmt)
+                or _SQL_WHERE_TRUE_RE.search(stmt + ";")):
+            return True
+    return False
 
 
 def _is_system_path(path: str) -> bool:
@@ -3577,6 +3602,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("git_remote_branch_delete")
     if cmd in _SQL_CLIENTS and _SQL_DROP_RE.search(stage):
         hits.append("sql_drop")
+    if cmd in _SQL_CLIENTS and _sql_wipe(stage):
+        hits.append("sql_wipe")
     # Infrastructure destroy: the whole-stack / whole-namespace /
     # whole-bucket forms an agent reaches for, not scoped deletes.
     # A single pod, a single object key, terraform plan (even
@@ -6859,6 +6886,9 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         if any(c in _SQL_CLIENTS for c in stage_cmds) and \
                 _SQL_DROP_RE.search(" ".join(pipeline)):
             add("sql_drop")
+        if any(c in _SQL_CLIENTS for c in stage_cmds) and \
+                _sql_wipe(" ".join(pipeline)):
+            add("sql_wipe")
         # lftp commands arriving on stdin run as written:
         # echo 'mirror --delete src dst' | lftp host
         if "lftp" in stage_cmds and re.search(
