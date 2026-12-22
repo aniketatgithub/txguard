@@ -4110,6 +4110,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd in ("podman", "docker") and sub[:2] in (
             ["machine", "rm"], ["machine", "remove"]):
         hits.append("infra_destroy")
+    # Docker Swarm teardown: stack rm (remove/down) takes
+    # every service, network, and secret the stack owns,
+    # service rm (remove) takes the whole service and all
+    # its tasks, and swarm leave --force is the manager
+    # form that can end the swarm itself. Reads, deploy,
+    # scale, update --force (a restart), a plain worker
+    # swarm leave, and one secret/config/node removal stay
+    # allowed.
+    if cmd == "docker" and (
+            sub[:2] in (["stack", "rm"], ["stack", "remove"],
+                        ["stack", "down"],
+                        ["service", "rm"],
+                        ["service", "remove"])
+            or (sub[:2] == ["swarm", "leave"] and any(
+                a == "--force" or (
+                    a.startswith("-") and not a.startswith("--")
+                    and "f" in a[1:]) for a in sub[2:]))):
+        hits.append("infra_destroy")
     if cmd == "talosctl" and sub[:1] == ["reset"]:
         hits.append("infra_destroy")
     # The IaC wrappers around the terraform destroy already

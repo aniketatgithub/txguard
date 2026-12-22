@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.228 - 2026-12-22
+
+Docker Swarm teardown was allowed:
+stack rm (remove/down) takes every
+service, network, and secret the
+stack owns, service rm (remove)
+takes the whole service and all its
+tasks, and swarm leave --force is
+the manager form that can end the
+swarm itself. Reads, deploy, scale,
+update --force (a restart), a plain
+worker swarm leave, and one
+secret/config/node removal stay
+allowed.
+
+- Corpus: 1869/1869 attacks blocked
+  (12 new), 0/1822 benign controls
+  blocked (12 new).
+
 ## 0.21.227 - 2026-12-22
 
 Object-storage bulk deletes on the
