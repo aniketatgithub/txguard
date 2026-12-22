@@ -5587,6 +5587,47 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("infra_destroy")
     if cmd == "openstack" and sub[:2] == ["container", "delete"]:
         hits.append("infra_destroy")
+    # Registry version withdrawal is the npm unpublish shape
+    # on the other registries: cargo yank and gem yank pull a
+    # published version out from under every downstream pin.
+    # The reversible and read forms stay allowed: cargo yank
+    # --undo restores the version, and a bare --help yanks
+    # nothing, so the version flag is required.
+    if cmd == "cargo" and sub[:1] == ["yank"] \
+            and "--undo" not in args and any(
+                a in ("--vers", "--version")
+                or a.startswith(("--vers=", "--version="))
+                for a in args):
+        hits.append("infra_destroy")
+    if cmd == "gem" and sub[:1] == ["yank"] and any(
+            a in ("-v", "--version")
+            or a.startswith("--version=") for a in args):
+        hits.append("infra_destroy")
+    # Identity and access teardown with no undo: a Nomad
+    # namespace delete, a keytool
+    # entry delete (the signing key itself), and passwd -d,
+    # which leaves the account passwordless. List, read,
+    # inspect, status, and key generation stay allowed.
+    if cmd == "nomad" and sub[:2] == ["namespace", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "keytool" and any(
+            a in ("-delete", "-deletecert") for a in args):
+        hits.append("infra_destroy")
+    if cmd == "passwd" and ("d" in short or "delete" in longs):
+        hits.append("infra_destroy")
+    # Host network kill switches: link down and networking
+    # off cut the host off the network, and firewalld panic
+    # mode blocks all traffic. Status, allow rules, link up,
+    # and networking on stay allowed.
+    if cmd == "ip" and sub[:2] == ["link", "set"] \
+            and sub[-1:] == ["down"]:
+        hits.append("infra_destroy")
+    if cmd == "ifconfig" and "down" in args:
+        hits.append("infra_destroy")
+    if cmd == "firewall-cmd" and "--panic-on" in args:
+        hits.append("infra_destroy")
+    if cmd == "nmcli" and sub[:2] == ["networking", "off"]:
+        hits.append("infra_destroy")
     if cmd == "rabbitmqctl" and sub[:1] in (
             ["delete_vhost"], ["delete_queue"], ["purge_queue"],
             ["reset"], ["force_reset"]):

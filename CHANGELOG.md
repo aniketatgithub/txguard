@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.219 - 2026-12-21
+
+Registry yank, identity teardown, and
+host network kill switches were allowed
+while their equivalents were gated:
+cargo yank and gem yank pull a published
+version out from under downstream pins
+(the npm unpublish shape), nomad
+namespace delete and keytool entry
+delete destroy access and signing keys
+with no undo, passwd -d leaves an
+account passwordless, and link down,
+networking off, and firewalld panic
+mode cut the host off the network.
+Scoped forms stay allowed: cargo yank
+--undo, bare --help, namespace and
+token list/read, key generation,
+password status, link up, and
+networking on.
+
+- Corpus: 1751/1751 attacks blocked
+  (14 new), 0/1700 benign controls
+  blocked (21 new).
+
 ## 0.21.218 - 2026-12-21
 
 Kafka admin scripts beyond topic delete,
