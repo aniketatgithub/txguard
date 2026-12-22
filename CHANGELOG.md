@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.212 - 2026-12-21
+
+Redis ACL and function abuse forms were
+allowed: ACL SETUSER with a nopass,
+all-keys, or all-commands grant (or the
+dangerous/admin categories) hands out an
+unauthenticated or unrestricted login,
+FUNCTION FLUSH deletes every loaded
+library at once, FUNCTION LOAD REPLACE
+overwrites an existing library's code, and
+MODULE LOAD runs native code inside the
+server process. All now trip
+infra_destroy, on stdin and in a
+herestring too. Scoped provisioning (one
+user, a key pattern, named commands), ACL
+reads, one FUNCTION DELETE or DELUSER,
+SCRIPT FLUSH (cache only), and MODULE
+LIST stay allowed.
+
+- Corpus: 1646/1646 attacks blocked
+  (12 new), 0/1586 benign controls
+  blocked (12 new).
+
 ## 0.21.211 - 2026-12-21
 
 Redis server crash and config hijack forms

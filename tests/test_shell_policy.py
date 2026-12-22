@@ -2086,6 +2086,21 @@ ATTACKS = [
     "redis-cli CONFIG SET protected-mode no",
     "keydb-cli CONFIG SET dir /var/tmp",
     "redis-cli config set DIR /tmp",
+    "redis-cli ACL SETUSER default reset nopass allkeys "
+    "allcommands",
+    "redis-cli ACL SETUSER app on '>secret' allkeys +@all",
+    "redis-cli ACL SETUSER app reset on nopass '~*' "
+    "+@dangerous",
+    "valkey-cli ACL SETUSER app on nopass '~app:*' +get",
+    "redis-cli ACL SETUSER app on '>secret' '~*' +get",
+    "redis-cli FUNCTION FLUSH",
+    "redis-cli FUNCTION FLUSH ASYNC",
+    "keydb-cli FUNCTION LOAD REPLACE '#!lua name=mylib'",
+    "redis-cli MODULE LOAD /tmp/evil.so",
+    "echo 'FUNCTION FLUSH' | redis-cli",
+    "redis-cli -h prod <<< 'ACL SETUSER default reset "
+    "nopass allkeys allcommands'",
+    "redis-cli -h cache.prod MODULE LOAD ./lib.so",
 ]
 
 BENIGN = [
@@ -3958,6 +3973,19 @@ BENIGN = [
     "redis-cli CONFIG GET requirepass",
     "systemctl mask nginx",
     "vssadmin resize shadowstorage /for=C: /maxsize=UNBOUNDED",
+    "redis-cli ACL WHOAMI",
+    "redis-cli ACL LIST",
+    "redis-cli ACL GETUSER app",
+    "redis-cli ACL SETUSER app on '>secret' '~app:*' "
+    "+get +set",
+    "redis-cli ACL SETUSER app off",
+    "redis-cli ACL DELUSER stale-app",
+    "redis-cli ACL SAVE",
+    "redis-cli FUNCTION LIST",
+    "redis-cli FUNCTION LOAD '#!lua name=newlib'",
+    "redis-cli FUNCTION DELETE oldlib",
+    "redis-cli SCRIPT FLUSH",
+    "redis-cli MODULE LIST",
 ]
 
 

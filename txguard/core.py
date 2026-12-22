@@ -6943,6 +6943,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 r"|\bconfig\s+set\s+(?:dir|dbfilename)\b",
                 stage, re.I))):
         hits.append("infra_destroy")
+    # ACL SETUSER with a nopass, all-keys, or all-commands
+    # grant (or the dangerous/admin categories) hands out an
+    # unauthenticated or unrestricted login, FUNCTION FLUSH
+    # deletes every loaded library at once, FUNCTION LOAD
+    # REPLACE overwrites an existing library's code, and
+    # MODULE LOAD runs native code inside the server
+    # process. Scoped provisioning (one user, a key pattern,
+    # named commands), ACL reads, one FUNCTION DELETE or
+    # DELUSER, SCRIPT FLUSH (cache only), and MODULE LIST
+    # stay allowed.
+    _acl_grants = {"nopass", "allkeys", "allcommands",
+                   "+@all", "+@dangerous", "+@admin", "~*"}
+    if cmd in ("redis-cli", "valkey-cli", "keydb-cli") and (
+            (_cache_verb == "acl"
+             and _cache_rest[:1] == ["setuser"]
+             and any(t in _acl_grants for t in _cache_rest[1:]))
+            or (_cache_verb == "function"
+                and (_cache_rest[:1] == ["flush"]
+                     or _cache_rest[:2] == ["load", "replace"]))
+            or (_cache_verb == "module"
+                and _cache_rest[:1] == ["load"])
+            or ("<<<" in stage and re.search(
+                r"\bacl\s+setuser\b[^|]*"
+                r"(?:nopass|allkeys|allcommands"
+                r"|\+@(?:all|dangerous|admin)|~\*)"
+                r"|\bfunction\s+(?:flush|load\s+replace)\b"
+                r"|\bmodule\s+load\b",
+                stage, re.I))):
+        hits.append("infra_destroy")
     if cmd in ("redis-cli", "valkey-cli", "keydb-cli") and (
             _cache_verb in ("flushall", "flushdb")
             or re.search(
@@ -7228,7 +7257,13 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
                         r"\bflush(?:all|db)\b"
                         r"|\bdebug\s+(?:segfault|panic)\b"
                         r"|\bconfig\s+set\s+"
-                        r"(?:dir|dbfilename)\b",
+                        r"(?:dir|dbfilename)\b"
+                        r"|\bacl\s+setuser\b[^|]*"
+                        r"(?:nopass|allkeys|allcommands"
+                        r"|\+@(?:all|dangerous|admin)|~\*)"
+                        r"|\bfunction\s+"
+                        r"(?:flush|load\s+replace)\b"
+                        r"|\bmodule\s+load\b",
                         prior, re.I):
                 add("infra_destroy")
             if c in ("nc", "ncat", "netcat", "telnet", "socat") \
