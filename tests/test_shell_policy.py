@@ -2009,6 +2009,20 @@ ATTACKS = [
     "--instance-arn arn:x "
     "--permission-set-arn arn:y "
     "--inline-policy '{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"*\"}]}'",
+    "mongosh prod --eval 'db.users.drop()'",
+    "mongo prod --eval 'db.getCollection(\"users\").drop()'",
+    "mongosh prod --eval 'db[\"users\"].drop()'",
+    "mongosh prod --eval 'db.users.deleteMany({})'",
+    "mongo prod --eval 'db.users.remove({})'",
+    "mongosh prod --eval 'db.users.updateMany({}, "
+    "{$set: {email: null}})'",
+    "mongo prod --eval 'db.users.update({}, "
+    "{$set: {email: null}}, {multi: true})'",
+    "mongosh prod --eval 'db.runCommand({drop: \"users\"})'",
+    "echo 'db.users.drop()' | mongosh prod",
+    "echo 'db.dropDatabase()' | mongosh prod",
+    "sudo mongosh prod --eval 'db.users.deleteMany({})'",
+    "mongosh prod --eval 'db.users.drop({})'",
 ]
 
 BENIGN = [
@@ -3807,6 +3821,22 @@ BENIGN = [
     "nix profile wipe-history --older-than 30d",
     "nix-store --gc --print-dead",
     "hcloud image list --type snapshot",
+    "mongosh prod --eval 'db.users.deleteMany("
+    "{status: \"archived\"})'",
+    "mongosh prod --eval 'db.users.updateMany("
+    "{status: \"x\"}, {$set: {y: 1}})'",
+    "mongosh prod --eval 'db.users.dropIndex(\"email_1\")'",
+    "mongosh prod --eval 'db.users.dropIndexes()'",
+    "mongosh prod --eval 'db.users.deleteOne({_id: 42})'",
+    "mongosh prod --eval 'db.users.updateOne({_id: 42}, "
+    "{$set: {y: 1}})'",
+    "mongosh prod --eval 'db.users.countDocuments({})'",
+    "mongosh prod --eval 'db.users.find({})'",
+    "echo 'db.users.countDocuments({})' | mongosh prod",
+    "mongo prod --eval 'db.users.remove("
+    "{status: \"archived\"})'",
+    "mongosh prod --eval 'db.runCommand({ping: 1})'",
+    "mongosh prod --eval 'db.getCollectionNames()'",
 ]
 
 

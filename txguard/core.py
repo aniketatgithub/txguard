@@ -1436,6 +1436,18 @@ _SQL_WHERE_TRUE_RE = re.compile(
 # A LIMIT caps how many rows a DELETE can take, so a capped
 # delete is scoped work even with no WHERE (MySQL batch purge).
 _SQL_LIMIT_RE = re.compile(r"(?i)\blimit\s+\d+")
+# Mongo collection wipes live in the eval string like
+# dropDatabase: db.users.drop() (getCollection and bracket
+# spellings included), an empty-filter deleteMany/remove, an
+# empty-filter updateMany/update (every document rewritten),
+# and runCommand({drop: ...}). A real filter, deleteOne /
+# updateOne, dropIndex (rebuildable), and reads stay allowed.
+_MONGO_WIPE_RE = re.compile(
+    r"dropDatabase\s*\("
+    r"|\.drop\s*\("
+    r"|\.(?:deleteMany|remove|updateMany|update)"
+    r"\s*\(\s*\{\s*\}"
+    r"|runCommand\s*\(\s*\{\s*drop\s*:")
 
 
 def _sql_wipe(text: str) -> bool:
@@ -6654,7 +6666,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "redis-cli" and any(
             a.lower() in ("flushall", "flushdb") for a in args):
         hits.append("infra_destroy")
-    if cmd in ("mongo", "mongosh") and "dropDatabase" in stage:
+    if cmd in ("mongo", "mongosh") and _MONGO_WIPE_RE.search(stage):
         hits.append("infra_destroy")
     # arangosh is the same JS-eval shape as mongosh: the
     # database and collection drops live in the eval string,
@@ -6902,6 +6914,11 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         if any(c in _SQL_CLIENTS for c in stage_cmds) and \
                 _sql_wipe(" ".join(pipeline)):
             add("sql_wipe")
+        # Mongo wipes arriving on stdin: echo 'db.users.drop()'
+        # | mongosh prod
+        if any(c in ("mongo", "mongosh") for c in stage_cmds) and \
+                _MONGO_WIPE_RE.search(" ".join(pipeline)):
+            add("infra_destroy")
         # lftp commands arriving on stdin run as written:
         # echo 'mirror --delete src dst' | lftp host
         if "lftp" in stage_cmds and re.search(

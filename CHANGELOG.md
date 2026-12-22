@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.207 - 2026-12-21
+
+Mongo collection wipes were allowed while
+dropDatabase was gated: db.users.drop()
+(getCollection and bracket spellings
+included), an empty-filter deleteMany or
+legacy remove, an empty-filter updateMany
+or legacy update (every document
+rewritten), and runCommand({drop: ...})
+now trip infra_destroy, in the eval
+string and on stdin. Scoped forms stay
+allowed: a real filter, deleteOne and
+updateOne, dropIndex and dropIndexes
+(rebuildable), countDocuments, find, and
+runCommand ping.
+
+- Corpus: 1581/1581 attacks blocked
+  (12 new), 0/1521 benign controls
+  blocked (12 new).
+
 ## 0.21.206 - 2026-12-21
 
 Alternate spellings of the whole-table
