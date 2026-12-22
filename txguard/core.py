@@ -3642,7 +3642,7 @@ _WINDOWS_COMMANDS = {
     "format", "cipher", "vssadmin", "wbadmin", "bcdedit",
     "wmic", "dism", "reagentc", "manage-bde", "format-volume",
     "clear-disk", "remove-partition", "cmd", "powershell",
-    "pwsh",
+    "pwsh", "schtasks", "reg", "net",
 }
 
 
@@ -5150,6 +5150,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("infra_destroy")
         if win == "manage-bde" and "-wipefreespace" in low:
             hits.append("infra_destroy")
+        # Windows admin teardown beside the erase forms
+        # above: deleting a scheduled task, a registry key
+        # tree, or a local user/group membership has no
+        # undo and can take the backup job, the service
+        # config, or the admin account with it. Query,
+        # create, add, export, and disable forms stay
+        # allowed: they read, build, or reversibly pause.
+        if win == "schtasks" and "/delete" in low:
+            hits.append("infra_destroy")
+        if win == "reg" and low[:1] == ["delete"]:
+            hits.append("infra_destroy")
+        if win == "net" and low[:1] in (
+                ["user"], ["localgroup"], ["group"]) \
+                and "/delete" in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -5285,7 +5300,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # and PlanetScale (the database delete is already gated).
     if cmd == "firebase" and sub[:1] in (
             ["firestore:databases:delete"],
-            ["hosting:sites:delete"]):
+            ["hosting:sites:delete"],
+            ["projects:delete"]):
         hits.append("infra_destroy")
     if cmd == "firebase" and sub[:2] == ["database:remove", "/"]:
         hits.append("infra_destroy")
@@ -5460,7 +5476,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Reads and one named snapshot stay allowed.
     if cmd == "btrfs" and sub[:2] in (
             ["subvolume", "delete"], ["sub", "delete"],
-            ["subvolume", "del"], ["sub", "del"]):
+            ["subvolume", "del"], ["sub", "del"],
+            ["device", "remove"], ["device", "delete"]):
         hits.append("infra_destroy")
     if cmd == "pvremove" and _targets(args):
         hits.append("infra_destroy")

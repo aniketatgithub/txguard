@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.220 - 2026-12-22
+
+Windows admin teardown, whole-project
+deletion, and storage-device removal
+were allowed while their equivalents
+were gated: schtasks /delete removes
+the scheduled job, reg delete removes
+a registry key tree, net user and
+net localgroup /delete remove the
+account or its admin membership,
+firebase projects:delete removes the
+whole project beside the Firestore
+and Hosting deletes already gated,
+and btrfs device remove takes a device
+out of the filesystem beside the
+subvolume delete. Names match
+case-insensitively with .exe suffixes.
+Scoped forms stay allowed: task
+query, create, and disable, registry
+query, add, and export, account and
+group reads and adds, project list,
+and btrfs device add and usage.
+
+- Corpus: 1765/1765 attacks blocked
+  (14 new), 0/1716 benign controls
+  blocked (16 new).
+
 ## 0.21.219 - 2026-12-21
 
 Registry yank, identity teardown, and
