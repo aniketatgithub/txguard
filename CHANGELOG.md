@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.216 - 2026-12-21
+
+Whole-queue and bulk-workflow purges
+were allowed while their equivalents
+were gated: celery purge and control
+discard_all delete every waiting task,
+artisan queue:clear and queue:flush
+empty a queue or the failed jobs,
+rq empty removes every job in the
+named queues or all of them, and a
+temporal workflow cancel, terminate,
+or delete with a visibility query is
+a batch job over every matching
+execution (the tctl batch start
+spelling counts too). The rails
+table-emptying forms db:purge,
+db:truncate_all, db:seed:replant,
+db:migrate:reset, db:setup, and
+db:migrate VERSION=0 joined the
+already gated drop and reset. All now
+trip infra_destroy, with global
+connection flags skipped. Scoped
+forms stay allowed: one workflow by
+id, one revoked celery task, reads,
+worker starts, queue retry, a bulk
+workflow reset, and plain db:migrate
+or db:seed.
+
+- Corpus: 1708/1708 attacks blocked
+  (18 new), 0/1648 benign controls
+  blocked (18 new).
+
 ## 0.21.215 - 2026-12-21
 
 Whole-object wipes through four more

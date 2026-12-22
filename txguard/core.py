@@ -3530,6 +3530,12 @@ _GLOBAL_VALUE_FLAGS = {
     "regctl": {"-v", "--verbosity", "--host", "--format",
                "--user-agent", "--config"},
     "apptainer": {"-c", "--config"},
+    "celery": {"-A", "--app", "-b", "--broker", "--loader",
+               "--config", "--workdir"},
+    "temporal": {"--address", "-n", "--namespace",
+                 "--profile", "--api-key", "--identity"},
+    "tctl": {"--address", "--namespace", "--ns"},
+    "rq": {"-u", "--url", "-c", "--config"},
 }
 # Boolean global flags that a prefix match could confuse with a
 # value flag (`docker --tls push` is a boolean plus the push
@@ -4146,8 +4152,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 break
     if cmd == "heroku" and sub[:1] == ["pg:reset"]:
         hits.append("infra_destroy")
-    if db_cmd in ("rails", "rake") and db_sub[:1] in (
-            ["db:drop"], ["db:reset"], ["db:schema:load"]):
+    if db_cmd in ("rails", "rake") and (
+            db_sub[:1] in (["db:drop"], ["db:reset"],
+                           ["db:schema:load"], ["db:purge"],
+                           ["db:truncate_all"],
+                           ["db:seed:replant"],
+                           ["db:migrate:reset"], ["db:setup"])
+            or (db_sub[:1] == ["db:migrate"]
+                and "VERSION=0" in db_sub)):
         hits.append("infra_destroy")
     if db_cmd == "prisma" and db_sub[:2] == ["migrate", "reset"]:
         hits.append("infra_destroy")
@@ -4180,7 +4192,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # seed undo, and atlas --dry-run stay allowed.
     if db_cmd == "artisan" and db_sub[:1] in (
             ["migrate:fresh"], ["migrate:refresh"],
-            ["migrate:reset"], ["db:wipe"]):
+            ["migrate:reset"], ["db:wipe"],
+            ["queue:clear"], ["queue:flush"]):
         hits.append("infra_destroy")
     if cmd == "mix" and (sub[:1] in (["ecto.drop"],
                                      ["ecto.reset"])
@@ -5504,6 +5517,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Migrate, check, retention clean, and one DAG delete
     # stay allowed.
     if cmd == "airflow" and sub[:2] == ["db", "reset"]:
+        hits.append("infra_destroy")
+    # Whole-queue and bulk-workflow purges: celery purge and
+    # control discard_all delete every waiting task (a -Q
+    # scope still empties whole queues), rq empty removes
+    # every job in the named queues or all of them, and a
+    # temporal workflow cancel, terminate, or delete with a
+    # visibility query is a batch job over every matching
+    # execution, not one workflow. The tctl batch start
+    # spelling of the same bulk cancel or terminate counts
+    # too. Scoped forms stay allowed: one workflow by id,
+    # one revoked celery task, reads, worker starts, and a
+    # bulk reset, which replays history instead of ending
+    # executions.
+    if cmd == "celery" and (sub[:1] == ["purge"]
+                            or sub[:2] == ["control",
+                                           "discard_all"]):
+        hits.append("infra_destroy")
+    if cmd == "rq" and sub[:1] == ["empty"]:
+        hits.append("infra_destroy")
+    if cmd == "temporal" and sub[:2] in (
+            ["workflow", "terminate"],
+            ["workflow", "cancel"],
+            ["workflow", "delete"]) and any(
+            a in ("--query", "-q")
+            or a.startswith("--query=") for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "tctl" and sub[:2] == ["batch", "start"] \
+            and any(a in ("--batch_type=terminate",
+                          "--batch_type=cancel",
+                          "--batch-type=terminate",
+                          "--batch-type=cancel")
+                    or (a in ("--batch_type", "--batch-type")
+                        and i + 1 < len(sub)
+                        and sub[i + 1] in ("terminate",
+                                           "cancel"))
+                    for i, a in enumerate(sub)):
         hits.append("infra_destroy")
     # Irreversible key and secret destruction: the key material
     # or secret store itself, where everything encrypted under
