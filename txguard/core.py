@@ -4309,7 +4309,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             db_sub = rest[1:]
     elif cmd == "php":
         for i, arg in enumerate(args):
-            if arg.rsplit("/", 1)[-1] in ("artisan", "craft"):
+            if arg.rsplit("/", 1)[-1] in (
+                    "artisan", "craft", "magento"):
                 db_cmd = arg.rsplit("/", 1)[-1]
                 db_sub = args[i + 1:]
                 break
@@ -4427,6 +4428,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if db_cmd == "craft" and db_sub[:1] in (
             ["db/restore"], ["db/drop-all-tables"]):
+        hits.append("infra_destroy")
+    # Magento setup:uninstall drops the database back to
+    # vanilla, removes the deployment config, and clears
+    # the var directories; setup:rollback deletes the
+    # current code, media, or database before restoring
+    # over it, and module:uninstall --remove-data drops
+    # the named module's schema and data with it. The
+    # php bin/magento wrapper does not hide any of it.
+    # setup:upgrade, setup:backup, cache forms, and a
+    # module:uninstall without --remove-data, which
+    # keeps the module's data, stay allowed.
+    if db_cmd == "magento" and (
+            db_sub[:1] in (["setup:uninstall"],
+                           ["setup:rollback"])
+            or (db_sub[:1] == ["module:uninstall"]
+                and any(a == "--remove-data"
+                        or a.startswith("--remove-data=")
+                        for a in db_sub[1:]))):
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")

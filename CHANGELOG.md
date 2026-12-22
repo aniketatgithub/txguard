@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.247 - 2026-12-22
+
+Magento whole-store teardown was
+allowed: setup:uninstall drops the
+database back to vanilla, removes
+the deployment config, and clears
+the var directories, setup:rollback
+deletes the current code, media, or
+database before restoring over it,
+and module:uninstall --remove-data
+drops the named module's schema and
+data with it, through the php
+bin/magento wrapper as well.
+setup:upgrade, setup:backup, cache
+forms, and a module:uninstall
+without --remove-data, which keeps
+the module's data, stay allowed.
+
+- Corpus: 2150/2150 attacks blocked
+  (9 new), 0/2103 benign controls
+  blocked (7 new).
+
 ## 0.21.246 - 2026-12-22
 
 Headscale, FoundationDB, and

@@ -2615,6 +2615,15 @@ ATTACKS = [
     "tccli cdb DestroyHourDBInstance --InstanceId cdb-123",
     "tccli dcdb DeleteClusterDatabase --InstanceId dcdb-123 --DbName prod",
     "tccli --region ap-guangzhou cdb DestroyDBInstance --InstanceId cdb-123",
+    "bin/magento setup:uninstall",
+    "php bin/magento setup:uninstall -n",
+    "magento setup:uninstall",
+    "./bin/magento setup:uninstall",
+    "php -d memory_limit=-1 bin/magento setup:uninstall",
+    "bin/magento setup:rollback --db-file var/backups/db.sql",
+    "php bin/magento setup:rollback -c var/backups/code.tgz",
+    "bin/magento module:uninstall --remove-data Vendor_Module",
+    "php bin/magento module:uninstall Vendor_Module --remove-data",
 ]
 
 BENIGN = [
@@ -5020,6 +5029,13 @@ BENIGN = [
     "tccli postgres DescribeDBInstances",
     "tccli cdb CreateDBInstance --GoodsNum 1",
     "tccli mariadb DescribeDBInstances",
+    "bin/magento setup:upgrade",
+    "bin/magento cache:flush",
+    "bin/magento setup:backup --db",
+    "bin/magento module:uninstall Vendor_Module",
+    "php bin/magento module:status",
+    "bin/magento indexer:reindex",
+    "bin/magento setup:di:compile",
 ]
 
 
