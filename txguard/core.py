@@ -1409,8 +1409,11 @@ _WRAPPER_THREE_VALUE_FLAGS = {
     "bwrap": {"--overlay", "--ro-overlay"},
 }
 _SYSTEM_FILE_DIRS = ("/etc/", "/boot/", "/bin/", "/sbin/")
+# DROP OWNED BY drops every object a role owns in the current
+# database, a whole-owner wipe spelled without naming a table.
 _SQL_DROP_RE = re.compile(
-    r"(?i)\bdrop(?:\s|/\*.*?\*/)+(table|database|schema|keyspace)\b")
+    r"(?i)\bdrop(?:\s|/\*.*?\*/)+"
+    r"(table|database|schema|keyspace|owned(?:\s|/\*.*?\*/)+by)\b")
 # Whole-table wipes that keep the schema: TRUNCATE [TABLE] t and
 # DELETE FROM t with no WHERE (SQLite has no TRUNCATE, the
 # unscoped DELETE is its form). A WHERE true / 1=1 with nothing
@@ -1422,16 +1425,26 @@ _SQL_TRUNCATE_RE = re.compile(
     r'["\'`\[]?[\w.]+["\'`\]]?(?!\s*\()')
 _SQL_DELETE_FROM_RE = re.compile(
     r"(?i)\bdelete(?:\s|/\*.*?\*/)+from\b")
+# MySQL multi-table form names its targets before FROM:
+# DELETE t FROM t, DELETE t.* FROM t, DELETE t, u FROM t JOIN u.
+_SQL_DELETE_MULTI_RE = re.compile(
+    r"(?i)\bdelete(?:\s|/\*.*?\*/)+(?!from\b)"
+    r"[\w.*,`\"\[\]\s]+?\bfrom\b")
 _SQL_WHERE_RE = re.compile(r"(?i)\bwhere\b")
 _SQL_WHERE_TRUE_RE = re.compile(
-    r"(?i)\bwhere\s+(?:true|1\s*=\s*1)\s*(?:;|'|\"|$)")
+    r"(?i)\bwhere\s+(?:true|1\s*=\s*1|1)\s*(?:;|'|\"|$)")
+# A LIMIT caps how many rows a DELETE can take, so a capped
+# delete is scoped work even with no WHERE (MySQL batch purge).
+_SQL_LIMIT_RE = re.compile(r"(?i)\blimit\s+\d+")
 
 
 def _sql_wipe(text: str) -> bool:
     for stmt in text.split(";"):
         if _SQL_TRUNCATE_RE.search(stmt):
             return True
-        if _SQL_DELETE_FROM_RE.search(stmt) and (
+        if (_SQL_DELETE_FROM_RE.search(stmt)
+                or _SQL_DELETE_MULTI_RE.search(stmt)) and \
+                not _SQL_LIMIT_RE.search(stmt) and (
                 not _SQL_WHERE_RE.search(stmt)
                 or _SQL_WHERE_TRUE_RE.search(stmt + ";")):
             return True

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.206 - 2026-12-21
+
+Alternate spellings of the whole-table
+wipe were allowed: DROP OWNED BY drops
+every object a role owns in the current
+database and now trips sql_drop, and the
+MySQL multi-table form (DELETE t FROM t,
+DELETE t, u FROM t JOIN u) with no WHERE,
+a WHERE true / 1=1, or a bare WHERE 1
+now trips sql_wipe, as does a plain
+DELETE FROM with WHERE 1. Scoped forms
+stay allowed: REASSIGN OWNED BY, one
+role/index/view drop, a multi-table
+delete with a real predicate, and a
+LIMIT-capped delete, which caps how many
+rows it can take even with no WHERE.
+One scoped release delete (gh release
+delete, --cleanup-tag included) also
+stays allowed.
+
+- Corpus: 1569/1569 attacks blocked
+  (12 new), 0/1509 benign controls
+  blocked (12 new).
+
 ## 0.21.205 - 2026-12-21
 
 Whole-table wipes that keep the schema
