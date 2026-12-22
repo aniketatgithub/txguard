@@ -3479,6 +3479,7 @@ _GLOBAL_VALUE_FLAGS = {
     "neonctl": {"--api-key", "--org-id", "-o", "--output"},
     "pscale": {"--org", "--service-token", "--service-token-id",
                "--api-url", "--format"},
+    "avn": {"--project", "--auth-token"},
     "mise": {"-C", "--cd", "-E", "--env", "-j", "--jobs",
              "-t", "--tool"},
     "vault": {"-address", "--address", "-ca-cert", "-ca-path",
@@ -4220,6 +4221,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # named znode delete and ls/get reads stay allowed.
     if cmd in ("zkCli.sh", "zkCli") and sub[:1] in (
             ["deleteall"], ["rmr"]):
+        hits.append("infra_destroy")
+    if cmd in ("zookeeper-shell", "zookeeper-shell.sh") and (
+            sub[:1] in (["deleteall"], ["rmr"])
+            or sub[1:2] in (["deleteall"], ["rmr"])):
         hits.append("infra_destroy")
     # HBase shell wipes in the stage itself (herestring or
     # trailing args); the piped-stdin form is judged at the
@@ -5670,9 +5675,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "ibmcloud" and (
             sub[:2] in (["is", "instance-delete"],
                         ["cos", "bucket-delete"],
-                        ["resource", "service-instance-delete"])
+                        ["resource", "service-instance-delete"],
+                        ["resource", "reclamation-delete"])
             or sub[:3] in (["ks", "cluster", "rm"],
-                           ["oc", "cluster", "rm"])):
+                           ["oc", "cluster", "rm"],
+                           ["ce", "project", "delete"],
+                           ["code-engine", "project",
+                            "delete"])):
+        hits.append("infra_destroy")
+    # Whole-cluster and whole-server deletes on the managed
+    # clients the tables missed: a CockroachDB Cloud cluster
+    # delete takes the cluster and all of its data, and a
+    # Vultr bare-metal delete permanently removes the server
+    # like the gated instance delete. List/get reads and a
+    # service-account delete stay allowed.
+    if cmd == "ccloud" and sub[:2] == ["cluster", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "vultr-cli" and sub[:2] == ["bare-metal", "delete"]:
         hits.append("infra_destroy")
     if cmd == "aliyun" and len(sub) >= 2 and (
             (sub[0] in ("ecs", "rds")

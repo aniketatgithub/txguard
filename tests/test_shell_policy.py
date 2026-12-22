@@ -2502,6 +2502,17 @@ ATTACKS = [
     "s5cmd --endpoint-url https://s3.example.com rm s3://mybucket/*",
     "targetcli clearconfig confirm=true",
     "sudo targetcli clearconfig confirm=True",
+    "avn --project prod service terminate mydb",
+    "avn --project=prod service terminate mydb --force",
+    "ccloud cluster delete prod",
+    "sudo ccloud cluster delete prod",
+    "ibmcloud ce project delete --name prod -f",
+    "ibmcloud code-engine project delete --name prod --hard -f",
+    "ibmcloud resource reclamation-delete abc123 -f",
+    "vultr-cli bare-metal delete abc123",
+    "vultr-cli --api-key KEY bare-metal delete abc123",
+    "zookeeper-shell localhost:2181 deleteall /app",
+    "zookeeper-shell.sh localhost:2181 rmr /app",
 ]
 
 BENIGN = [
@@ -4795,6 +4806,19 @@ BENIGN = [
     "s5cmd ls 's3://mybucket/*'",
     "targetcli saveconfig",
     "targetcli clearconfig",
+    "avn --project prod service update mydb --power-off",
+    "avn --project prod service list",
+    "avn project delete emptyproj",
+    "ccloud cluster list",
+    "ccloud service-account delete abc123",
+    "ibmcloud ce project list",
+    "ibmcloud ce project get --name prod",
+    "ibmcloud resource reclamations",
+    "ibmcloud resource reclamation-restore abc123",
+    "vultr-cli bare-metal list",
+    "vultr-cli bare-metal get abc123",
+    "zookeeper-shell localhost:2181 ls /app",
+    "zookeeper-shell localhost:2181 delete /app/node1",
 ]
 
 

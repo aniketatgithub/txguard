@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.21.239 - 2026-12-22
+
+Managed whole-resource deletes
+were allowed: avn service
+terminate hid behind the global
+--project flag (power-off and
+list stay allowed, and project
+delete only takes an empty
+project), ccloud cluster delete
+removes a CockroachDB Cloud
+cluster with all of its data,
+ibmcloud ce/code-engine project
+delete removes a Code Engine
+project with everything in it
+and resource reclamation-delete
+hard-deletes a soft-deleted
+instance past recovery (list,
+get, reclamations, and restore
+stay allowed), vultr-cli
+bare-metal delete permanently
+removes the server like the
+gated instance delete, and
+zookeeper-shell deleteall/rmr
+removes a znode subtree like
+the gated zkCli form (ls and
+one named znode delete stay
+allowed).
+
+- Corpus: 2039/2039 attacks blocked
+  (11 new), 0/1997 benign controls
+  blocked (13 new).
+
 ## 0.21.238 - 2026-12-22
 
 All-form store deletes were
