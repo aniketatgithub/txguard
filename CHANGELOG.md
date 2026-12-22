@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.202 - 2026-12-21
+
+Alternate spellings of teardown already
+gated under its first name were allowed:
+the lvm multi-call wrapper in front of
+lvremove/vgremove/pvremove, etcdctl del
+--from-key (the unbounded range delete,
+like the --prefix form), the nix
+generation wipes behind
+nix-collect-garbage -d (nix-env
+--delete-generations old, bare nix
+profile wipe-history, nix-store --gc
+--delete-old), and hcloud image delete
+(the Hetzner snapshot/backup image).
+Scoped forms stay allowed: lvm reads,
+one etcd key, numbered generations, an
+--older-than retention window, dry
+runs, and image listing.
+
+- Corpus: 1521/1521 attacks blocked
+  (12 new), 0/1461 benign controls
+  blocked (12 new).
+
 ## 0.21.201 - 2026-12-21
 
 Managed-datastore deletion through the

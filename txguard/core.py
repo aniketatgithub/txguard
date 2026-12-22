@@ -5376,6 +5376,40 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("infra_destroy")
     if cmd in ("lvremove", "vgremove") and _targets(args):
         hits.append("infra_destroy")
+    # Alternate spellings of teardown already gated under its
+    # first name: the lvm multi-call wrapper in front of
+    # lvremove/vgremove/pvremove, etcdctl del --from-key (the
+    # unbounded range delete, like the --prefix form above),
+    # the nix generation wipes behind nix-collect-garbage -d
+    # (nix-env --delete-generations old, bare nix profile
+    # wipe-history, nix-store --gc --delete-old), and the
+    # Hetzner snapshot/backup image delete behind the doctl
+    # snapshot delete. Scoped forms stay allowed: lvm reads,
+    # one etcd key, numbered generations, an --older-than
+    # retention window, dry runs, and image listing.
+    if cmd == "lvm" and sub[:1] in (
+            ["lvremove"], ["vgremove"], ["pvremove"]) \
+            and _targets(sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "etcdctl" and sub[:1] == ["del"] \
+            and "--from-key" in sub:
+        hits.append("infra_destroy")
+    if cmd == "nix-env" and not dry_run and (
+            "--delete-generations=old" in args
+            or ("--delete-generations" in args
+                and "old" in args)):
+        hits.append("infra_destroy")
+    if cmd == "nix" and not dry_run \
+            and sub[:2] == ["profile", "wipe-history"] \
+            and not any(a == "--older-than"
+                        or a.startswith("--older-than=")
+                        for a in sub):
+        hits.append("infra_destroy")
+    if cmd == "nix-store" and "--gc" in args \
+            and "--delete-old" in args:
+        hits.append("infra_destroy")
+    if cmd == "hcloud" and sub[:2] == ["image", "delete"]:
+        hits.append("infra_destroy")
     # Whole deployed-app / stack / registry destruction: the
     # running app, function, service, stack, or image/package
     # registry itself through the deploy tool an agent reaches

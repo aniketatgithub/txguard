@@ -742,6 +742,20 @@ ATTACKS = [
     "render kv delete red-1 --confirm",
     "neonctl databases delete prod --project-id abc "
     "--branch main",
+    "lvm lvremove -f vg/data",
+    "lvm vgremove vg",
+    "lvm pvremove /dev/sdb",
+    "etcdctl del --from-key ''",
+    "etcdctl del --from-key /registry",
+    "nix-env --delete-generations old",
+    "nix-env --profile /nix/var/nix/profiles/system "
+    "--delete-generations old",
+    "nix profile wipe-history",
+    "nix profile wipe-history "
+    "--profile /nix/var/nix/profiles/system",
+    "nix-store --gc --delete-old",
+    "hcloud image delete 12345678",
+    "hcloud --context prod image delete 12345678",
     "supabase projects delete abc123",
     "flyctl volumes destroy vol_1 -y",
     "fly volumes destroy vol_1 -y",
@@ -3683,6 +3697,18 @@ BENIGN = [
     "render kv list",
     "neonctl branches delete preview-1 --project-id abc",
     "pscale branch delete mydb preview-1 --force",
+    "lvm lvs",
+    "lvm lvdisplay vg/data",
+    "lvm version",
+    "etcdctl get --from-key ''",
+    "etcdctl del /prod/key",
+    "nix-env --list-generations",
+    "nix-env --delete-generations 3 4",
+    "nix-env --delete-generations old --dry-run",
+    "nix profile history",
+    "nix profile wipe-history --older-than 30d",
+    "nix-store --gc --print-dead",
+    "hcloud image list --type snapshot",
 ]
 
 
