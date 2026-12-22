@@ -4366,6 +4366,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     or a.startswith("--force=")
                     for a in db_sub[1:]):
         hits.append("infra_destroy")
+    # Headless CMS whole-store wipes: strapi import deletes
+    # all existing data, database and uploads included,
+    # before importing the archive (groups left out with
+    # --only/--exclude are preserved, the rest still go),
+    # and strapi transfer --force replaces the destination
+    # data groups with the destructive prompts answered
+    # yes; a plain transfer, which stops on those prompts,
+    # and strapi export stay allowed. Contentful space
+    # delete removes the space and all its content and
+    # space environment delete removes the whole
+    # environment; space list/export/use stay allowed.
+    # Directus schema apply --yes applies the snapshot diff
+    # with no prompt, deleting collections and fields the
+    # snapshot lacks along with their data; a plain apply,
+    # which stops on the prompt, --dry-run, schema
+    # snapshot, and database migrate stay allowed.
+    if db_cmd == "strapi" and (
+            db_sub[:1] == ["import"]
+            or (db_sub[:1] == ["transfer"]
+                and any(a == "--force"
+                        or a.startswith("--force=")
+                        for a in db_sub[1:]))):
+        hits.append("infra_destroy")
+    if db_cmd == "contentful" and db_sub[:2] in (
+            ["space", "delete"],
+            ["space", "environment"]):
+        if db_sub[:2] == ["space", "delete"] \
+                or db_sub[2:3] == ["delete"]:
+            hits.append("infra_destroy")
+    if db_cmd == "directus" \
+            and db_sub[:2] == ["schema", "apply"] \
+            and "--dry-run" not in db_sub \
+            and any(a in ("--yes", "-y")
+                    or a.startswith("--yes=")
+                    for a in db_sub[2:]):
+        hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")
     # mariadb-admin is the renamed mysqladmin binary and

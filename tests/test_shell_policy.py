@@ -2556,6 +2556,18 @@ ATTACKS = [
     "telepresence uninstall --context prod --all-agents",
     "mirrord operator session kill-all",
     "sudo mirrord operator session kill-all",
+    "strapi import -f backup.tar.gz",
+    "npx strapi import --file backup.tar.gz --force",
+    "yarn strapi import -f backup.tar.gz --only content",
+    "strapi transfer --to https://example.com/admin --force",
+    "npx strapi transfer --from https://example.com/admin --force",
+    "contentful space delete --space-id abc123 --yes",
+    "contentful space delete --space-id abc123",
+    "npx contentful space environment delete --environment-id staging",
+    "contentful space environment delete --environment-id staging",
+    "directus schema apply --yes ./snapshot.yaml",
+    "npx directus schema apply ./snapshot.yaml --yes",
+    "pnpm directus schema apply --yes ./snapshot.yaml",
 ]
 
 BENIGN = [
@@ -4904,6 +4916,16 @@ BENIGN = [
     "telepresence helm install",
     "mirrord operator status",
     "mirrord operator session kill --id abc123",
+    "strapi export -f backup.tar.gz",
+    "strapi transfer --to https://example.com/admin",
+    "strapi develop",
+    "contentful space list",
+    "contentful space export --space-id abc123",
+    "contentful space use --space-id abc123",
+    "directus schema snapshot ./snapshot.yaml",
+    "directus schema apply --dry-run ./snapshot.yaml",
+    "directus schema apply ./snapshot.yaml",
+    "directus database migrate:latest",
 ]
 
 

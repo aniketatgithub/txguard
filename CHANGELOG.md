@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.243 - 2026-12-22
+
+Headless CMS whole-store wipes
+were allowed: strapi import
+deletes all existing data,
+database and uploads included,
+before importing the archive,
+strapi transfer --force replaces
+the destination data groups with
+the destructive prompts answered
+yes, contentful space delete
+removes the space and all its
+content, contentful space
+environment delete removes the
+whole environment, and directus
+schema apply --yes applies the
+snapshot diff with no prompt,
+deleting collections and fields
+the snapshot lacks along with
+their data. Strapi export, a
+plain strapi transfer, contentful
+space list, export, and use, a
+plain directus schema apply,
+--dry-run, schema snapshot, and
+database migrate stay allowed.
+
+- Corpus: 2094/2094 attacks blocked
+  (12 new), 0/2049 benign controls
+  blocked (10 new).
+
 ## 0.21.242 - 2026-12-22
 
 Payload, Drizzle Kit, Telepresence,
