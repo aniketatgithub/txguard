@@ -3527,6 +3527,7 @@ _GLOBAL_VALUE_FLAGS = {
     "civo": {"--region"},
     "wp": {"--path", "--url", "--user", "--ssh"},
     "drush": {"-r", "--root", "-l", "--uri", "--config"},
+    "hasura": {"--endpoint", "--admin-secret", "--project"},
     "exo": {"--config", "-O", "--output-format"},
     "upctl": {"--config", "-o", "--output"},
     "oci": {"--profile", "--region", "--config-file", "--auth",
@@ -4306,8 +4307,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             db_sub = rest[1:]
     elif cmd == "php":
         for i, arg in enumerate(args):
-            if arg.rsplit("/", 1)[-1] == "artisan":
-                db_cmd = "artisan"
+            if arg.rsplit("/", 1)[-1] in ("artisan", "craft"):
+                db_cmd = arg.rsplit("/", 1)[-1]
                 db_sub = args[i + 1:]
                 break
     elif cmd in ("python", "python3"):
@@ -4401,6 +4402,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and any(a in ("--yes", "-y")
                     or a.startswith("--yes=")
                     for a in db_sub[2:]):
+        hits.append("infra_destroy")
+    # Drush site install (si/sin/site-install) drops and
+    # recreates every table in the target database, and
+    # sql:sync copies a source database over the target;
+    # sql:dump and status stay allowed. Hasura metadata
+    # clear (md/reset aliases) irreversibly clears all
+    # engine metadata, and metadata apply completely
+    # replaces it with the local files; export, reload,
+    # diff, and an apply dry run stay allowed. Craft CMS
+    # db/restore restores a backup over the database and
+    # db/drop-all-tables drops every table; db/backup and
+    # scoped elements/restore stay allowed.
+    if cmd == "drush" and sub[:1] in (
+            ["site:install"], ["si"], ["sin"],
+            ["site-install"], ["sql:sync"], ["sql-sync"]):
+        hits.append("infra_destroy")
+    if cmd == "hasura" and sub[:1] in (["metadata"], ["md"]) \
+            and (sub[1:2] in (["clear"], ["reset"])
+                 or (sub[1:2] == ["apply"]
+                     and "--dry-run" not in sub)):
+        hits.append("infra_destroy")
+    if db_cmd == "craft" and db_sub[:1] in (
+            ["db/restore"], ["db/drop-all-tables"]):
         hits.append("infra_destroy")
     if cmd == "supabase" and sub[:2] == ["db", "reset"]:
         hits.append("infra_destroy")

@@ -2568,6 +2568,23 @@ ATTACKS = [
     "directus schema apply --yes ./snapshot.yaml",
     "npx directus schema apply ./snapshot.yaml --yes",
     "pnpm directus schema apply --yes ./snapshot.yaml",
+    "drush site:install -y",
+    "drush si standard --existing-config -y",
+    "drush sin -y",
+    "drush site-install -y",
+    "drush sql:sync @prod @self -y",
+    "drush sql-sync @prod @self",
+    "hasura metadata clear",
+    "hasura md clear --endpoint https://example.com",
+    "hasura metadata reset",
+    "hasura md reset",
+    "hasura --endpoint https://example.com metadata clear",
+    "hasura metadata apply",
+    "hasura md apply --admin-secret secret",
+    "php craft db/restore backup.sql",
+    "./craft db/restore --drop-all-tables backup.sql",
+    "craft db/drop-all-tables",
+    "php craft db/drop-all-tables",
 ]
 
 BENIGN = [
@@ -4926,6 +4943,18 @@ BENIGN = [
     "directus schema apply --dry-run ./snapshot.yaml",
     "directus schema apply ./snapshot.yaml",
     "directus database migrate:latest",
+    "drush sql:dump",
+    "drush status",
+    "drush updatedb -y",
+    "hasura metadata export",
+    "hasura md export",
+    "hasura metadata reload",
+    "hasura metadata diff",
+    "hasura metadata apply --dry-run",
+    "php craft db/backup",
+    "./craft db/backup --zip",
+    "php craft elements/restore 123",
+    "craft migrate/all",
 ]
 
 

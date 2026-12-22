@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.244 - 2026-12-22
+
+Drush, Hasura, and Craft CMS
+whole-store wipes were allowed:
+drush site:install and its
+si/sin/site-install aliases drop
+and recreate every table in the
+target database, drush sql:sync
+copies a source database over
+the target, hasura metadata
+clear (md/reset aliases)
+irreversibly clears all engine
+metadata, hasura metadata apply
+completely replaces it with the
+local files, craft db/restore
+restores a backup over the
+database, and craft
+db/drop-all-tables drops every
+table. Drush sql:dump, status,
+and updatedb, hasura metadata
+export, reload, diff, and an
+apply dry run, and craft
+db/backup, elements/restore, and
+migrate/all stay allowed.
+
+- Corpus: 2111/2111 attacks blocked
+  (17 new), 0/2061 benign controls
+  blocked (12 new).
+
 ## 0.21.243 - 2026-12-22
 
 Headless CMS whole-store wipes
