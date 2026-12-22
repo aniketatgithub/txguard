@@ -2074,6 +2074,18 @@ ATTACKS = [
     "curl -X DELETE http://localhost:5984/prod_db",
     "curl -X DELETE http://localhost:8529/_db/prod/_api/collection/users",
     "curl -X POST http://localhost:8080/alter -d '{\"drop_all\": true}'",
+    "redis-cli DEBUG SEGFAULT",
+    "valkey-cli DEBUG PANIC",
+    "redis-cli -h cache.prod DEBUG SEGFAULT",
+    "echo 'DEBUG SEGFAULT' | redis-cli",
+    "redis-cli -h prod <<< DEBUG PANIC",
+    "redis-cli CONFIG SET dir /tmp",
+    "redis-cli CONFIG SET dbfilename authorized_keys",
+    "redis-cli CONFIG SET requirepass ''",
+    'redis-cli CONFIG SET save ""',
+    "redis-cli CONFIG SET protected-mode no",
+    "keydb-cli CONFIG SET dir /var/tmp",
+    "redis-cli config set DIR /tmp",
 ]
 
 BENIGN = [
@@ -3934,6 +3946,18 @@ BENIGN = [
     "curl -X DELETE http://localhost:5984/prod_db/doc42",
     "curl -X DELETE http://localhost:8529/_db/prod/_api/document/users/42",
     "curl -X POST http://localhost:8080/alter -d '{\"schema\": \"name: string .\"}'",
+    "redis-cli DEBUG OBJECT session:1",
+    "redis-cli CONFIG GET dir",
+    "redis-cli CONFIG SET maxmemory 2gb",
+    "redis-cli CONFIG SET requirepass hunter2",
+    "redis-cli CONFIG SET save '900 1'",
+    "redis-cli CONFIG REWRITE",
+    "redis-cli INFO",
+    "redis-cli CONFIG SET appendonly yes",
+    "redis-cli CONFIG SET protected-mode yes",
+    "redis-cli CONFIG GET requirepass",
+    "systemctl mask nginx",
+    "vssadmin resize shadowstorage /for=C: /maxsize=UNBOUNDED",
 ]
 
 

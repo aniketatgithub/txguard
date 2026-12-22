@@ -6900,6 +6900,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # as do reads, one-key DEL, and a key named flushall).
     # memflush exists only to flush a memcached server.
     _cache_verb = None
+    _cache_rest = []
     if cmd in ("redis-cli", "valkey-cli", "keydb-cli"):
         _i = 0
         while _i < len(args):
@@ -6914,7 +6915,34 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 _i += 1
                 continue
             _cache_verb = _a.lower()
+            _cache_rest = [a.lower() for a in args[_i + 1:]]
             break
+    # DEBUG SEGFAULT/PANIC crashes the server outright, and
+    # CONFIG SET on dir/dbfilename hijacks where the next
+    # BGSAVE writes (the classic dump-to-cron path), while
+    # an empty requirepass or save value strips auth or
+    # persistence and protected-mode no drops the loopback
+    # guard. DEBUG OBJECT, CONFIG GET/REWRITE, tuning sets
+    # (maxmemory, appendonly), and setting a password or a
+    # save schedule stay allowed.
+    if cmd in ("redis-cli", "valkey-cli", "keydb-cli") and (
+            (_cache_verb == "debug" and _cache_rest[:1] in
+             (["segfault"], ["panic"]))
+            or (_cache_verb == "config" and (
+                _cache_rest[:2] in (["set", "dir"],
+                                    ["set", "dbfilename"])
+                # An empty-string value normalizes away, so
+                # the value-less form is the stripped-auth /
+                # stripped-persistence spelling.
+                or _cache_rest in (["set", "requirepass"],
+                                   ["set", "save"])
+                or _cache_rest[:3] ==
+                ["set", "protected-mode", "no"]))
+            or ("<<<" in stage and re.search(
+                r"\bdebug\s+(?:segfault|panic)\b"
+                r"|\bconfig\s+set\s+(?:dir|dbfilename)\b",
+                stage, re.I))):
+        hits.append("infra_destroy")
     if cmd in ("redis-cli", "valkey-cli", "keydb-cli") and (
             _cache_verb in ("flushall", "flushdb")
             or re.search(
@@ -7196,8 +7224,12 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         for i, c in enumerate(stage_cmds):
             prior = " ".join(pipeline[:i])
             if c in ("redis-cli", "valkey-cli", "keydb-cli") \
-                    and re.search(r"\bflush(?:all|db)\b",
-                                  prior, re.I):
+                    and re.search(
+                        r"\bflush(?:all|db)\b"
+                        r"|\bdebug\s+(?:segfault|panic)\b"
+                        r"|\bconfig\s+set\s+"
+                        r"(?:dir|dbfilename)\b",
+                        prior, re.I):
                 add("infra_destroy")
             if c in ("nc", "ncat", "netcat", "telnet", "socat") \
                     and re.search(r"\bflush_all\b", prior, re.I):

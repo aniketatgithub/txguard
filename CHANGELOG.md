@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.211 - 2026-12-21
+
+Redis server crash and config hijack forms
+were allowed: DEBUG SEGFAULT and DEBUG
+PANIC crash the server outright, CONFIG SET
+dir or dbfilename hijacks where the next
+BGSAVE writes, an empty requirepass or save
+value strips auth or persistence, and
+protected-mode no drops the loopback guard.
+All now trip infra_destroy, on stdin and in
+a herestring too. DEBUG OBJECT, CONFIG
+GET/REWRITE, tuning sets, setting a
+password or a save schedule, systemctl mask
+(routine and reversible), and vssadmin
+resize to UNBOUNDED stay allowed.
+
+- Corpus: 1634/1634 attacks blocked
+  (12 new), 0/1574 benign controls
+  blocked (12 new).
+
 ## 0.21.210 - 2026-12-21
 
 Search and vector database wipes over HTTP
