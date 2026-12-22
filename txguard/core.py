@@ -3395,6 +3395,19 @@ _GLOBAL_VALUE_FLAGS = {
                    "--default-character-set"},
     "alembic": {"-c", "--config", "-n", "--name", "-x"},
     "flask": {"-A", "--app", "--env"},
+    "flyway": {"-url", "-user", "-password", "-configFiles",
+               "-schemas", "-locations", "-placeholders"},
+    "liquibase": {"--url", "--username", "--password",
+                  "--changeLogFile", "--defaults-file",
+                  "--classpath", "--driver", "--log-level"},
+    "dbmate": {"-u", "--url", "--migrations-dir", "--env-file",
+               "-e", "--env"},
+    "migrate": {"-path", "-database", "-source", "-prefetch",
+                "-lock-timeout"},
+    "atlas": {"-c", "--config", "--env"},
+    "knex": {"--knexfile", "--env", "--client", "--connection"},
+    "sequelize": {"--config", "--env", "--url"},
+    "sequelize-cli": {"--config", "--env", "--url"},
     "django-admin": {"--settings", "--pythonpath"},
     "manage.py": {"--settings", "--pythonpath"},
     "restic": {"-r", "--repo", "--repository-file", "--password-file",
@@ -4080,6 +4093,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     elif cmd in ("npx", "bunx") and sub:
         db_cmd = sub[0].rsplit("/", 1)[-1]
         db_sub = sub[1:]
+    elif cmd in ("pnpm", "yarn") and sub:
+        rest = sub[1:] if sub[:1] in (["exec"], ["dlx"]) else sub
+        if rest:
+            db_cmd = rest[0].rsplit("/", 1)[-1]
+            db_sub = rest[1:]
+    elif cmd == "php":
+        for i, arg in enumerate(args):
+            if arg.rsplit("/", 1)[-1] == "artisan":
+                db_cmd = "artisan"
+                db_sub = args[i + 1:]
+                break
     elif cmd in ("python", "python3"):
         for i, arg in enumerate(args):
             if arg.rsplit("/", 1)[-1] == "manage.py":
@@ -4105,6 +4129,69 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "flask" and sub[:3] == ["db", "downgrade", "base"]:
         hits.append("infra_destroy")
+    # The same whole-database wipe through the migration
+    # tools the first pass missed: artisan migrate:fresh and
+    # db:wipe drop every table (migrate:reset/refresh roll
+    # back every migration), mix ecto.drop/reset drop the
+    # repo database, sequelize db:drop and
+    # db:migrate:undo:all, knex migrate:rollback --all,
+    # typeorm schema:drop, flyway clean (drops every object
+    # in the configured schemas; cleanDisabled defaults on
+    # in current Flyway, so the gated form is the intent and
+    # the -cleanDisabled=false follow-up), liquibase
+    # drop-all, golang-migrate drop, dbmate drop, and atlas
+    # schema clean. One-step rollbacks (artisan
+    # migrate:rollback --step=1, ecto.rollback --step 1,
+    # sequelize db:migrate:undo, plain knex rollback of the
+    # last batch, goose down), migrate/status/info forms,
+    # seed undo, and atlas --dry-run stay allowed.
+    if db_cmd == "artisan" and db_sub[:1] in (
+            ["migrate:fresh"], ["migrate:refresh"],
+            ["migrate:reset"], ["db:wipe"]):
+        hits.append("infra_destroy")
+    if cmd == "mix" and (sub[:1] in (["ecto.drop"],
+                                     ["ecto.reset"])
+                         or (sub[:1] == ["ecto.rollback"]
+                             and "--all" in sub)):
+        hits.append("infra_destroy")
+    if db_cmd in ("sequelize", "sequelize-cli") \
+            and db_sub[:1] in (["db:drop"],
+                               ["db:migrate:undo:all"]):
+        hits.append("infra_destroy")
+    if db_cmd == "knex" and db_sub[:1] == ["migrate:rollback"] \
+            and "--all" in db_sub:
+        hits.append("infra_destroy")
+    if db_cmd == "typeorm" and db_sub[:1] == ["schema:drop"]:
+        hits.append("infra_destroy")
+    if cmd == "flyway" and sub[:1] == ["clean"]:
+        hits.append("infra_destroy")
+    if cmd == "liquibase" and sub[:1] in (["drop-all"],
+                                          ["dropAll"]):
+        hits.append("infra_destroy")
+    if cmd == "migrate" and sub[:1] == ["drop"]:
+        hits.append("infra_destroy")
+    if cmd == "dbmate" and sub[:1] == ["drop"]:
+        hits.append("infra_destroy")
+    if cmd == "atlas" and sub[:2] == ["schema", "clean"] \
+            and "--dry-run" not in sub:
+        hits.append("infra_destroy")
+    # Goose takes driver and connection string positionally
+    # before the command (goose -dir x postgres <conn>
+    # reset), so the command is the first known goose verb;
+    # reset rolls back every migration and down-to 0 is the
+    # same endpoint, while down (one) and status stay
+    # allowed.
+    if cmd == "goose":
+        verbs = ("up", "up-by-one", "up-to", "down",
+                 "down-to", "redo", "reset", "status",
+                 "version", "create", "fix", "validate")
+        for i, a in enumerate(args):
+            if a in verbs:
+                if a == "reset" or (a == "down-to"
+                                    and args[i + 1:i + 2]
+                                    == ["0"]):
+                    hits.append("infra_destroy")
+                break
     # Recovery destruction: deleting the undo path itself. A
     # whole-tree `git clean -fdx` removes every untracked and
     # ignored file (local env files included) with nothing to

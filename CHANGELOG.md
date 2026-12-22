@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.213 - 2026-12-21
+
+Whole-database wipes through the migration
+tools the first pass missed were allowed:
+artisan migrate:fresh, migrate:refresh,
+migrate:reset, and db:wipe drop or roll
+back every table, mix ecto.drop and
+ecto.reset drop the repo database,
+sequelize db:drop and db:migrate:undo:all,
+knex migrate:rollback --all, typeorm
+schema:drop, flyway clean, liquibase
+drop-all, golang-migrate drop, dbmate
+drop, atlas schema clean, and goose reset
+or down-to 0. The pnpm and yarn wrappers
+also hid the already-gated prisma and knex
+forms. All now trip infra_destroy.
+One-step rollbacks, plain knex rollback of
+the last batch, migrate/status/info forms,
+seed undo, goose down, and atlas --dry-run
+stay allowed.
+
+- Corpus: 1666/1666 attacks blocked
+  (20 new), 0/1606 benign controls
+  blocked (20 new).
+
 ## 0.21.212 - 2026-12-21
 
 Redis ACL and function abuse forms were
