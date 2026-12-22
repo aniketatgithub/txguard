@@ -6163,6 +6163,39 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "vault" and sub[:2] == ["policy", "delete"]:
         hits.append("infra_destroy")
+    # Whole-tenant and whole-environment wipes in the same
+    # shape: a Vault or Consul namespace and a Consul admin
+    # partition hold every secret, service, and policy under
+    # them, a conda-family environment remove (or remove
+    # --all) deletes the environment itself, mise uninstall
+    # --all removes every installed tool version, and a
+    # Sanity dataset delete removes every document in it.
+    # Scoped forms stay allowed: namespace lock/read/list,
+    # removing one package, one mise tool version or plugin,
+    # deleting one Sanity document, and dry runs.
+    if cmd == "vault" and sub[:2] == ["namespace", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "consul" and sub[:2] in (
+            ["namespace", "delete"], ["partition", "delete"]):
+        hits.append("infra_destroy")
+    if cmd in ("conda", "mamba", "micromamba") and not dry_run \
+            and (sub[:2] == ["env", "remove"]
+                 or (sub[:1] in (["remove"], ["uninstall"])
+                     and "--all" in sub)):
+        hits.append("infra_destroy")
+    if cmd == "mise" and not dry_run and (
+            (sub[:1] == ["uninstall"]
+             and ("--all" in sub or "-a" in sub))
+            or (sub[:2] == ["plugins", "uninstall"]
+                and ("--all" in sub or "-a" in sub))):
+        hits.append("infra_destroy")
+    # Sanity is normally run through npx (sanity@latest), so
+    # key on the wrapper-unwrapped command like the database
+    # CLIs above.
+    if (db_cmd == "sanity" or db_cmd.startswith("sanity@")) \
+            and db_sub[:2] in (
+                ["datasets", "delete"], ["dataset", "delete"]):
+        hits.append("infra_destroy")
     if cmd == "certbot" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \

@@ -2386,6 +2386,23 @@ ATTACKS = [
     "redis-cli -h prod <<< 'ACL SETUSER default reset "
     "nopass allkeys allcommands'",
     "redis-cli -h cache.prod MODULE LOAD ./lib.so",
+    "vault namespace delete finance/",
+    "vault -address=https://vault.prod:8200 namespace delete finance/",
+    "consul namespace delete team1",
+    "consul partition delete webdev",
+    "conda env remove --name prod -y",
+    "conda remove --name prod --all -y",
+    "mamba env remove -n prod -y",
+    "micromamba remove -n prod --all -y",
+    "conda uninstall -n prod --all -y",
+    "mise uninstall --all --yes",
+    "mise uninstall --all node",
+    "mise uninstall -a --yes",
+    "mise plugins uninstall --all",
+    "sanity datasets delete production --force",
+    "sanity dataset delete production --force",
+    "npx sanity datasets delete production --force",
+    "npx sanity@latest datasets delete production --force",
 ]
 
 BENIGN = [
@@ -4560,6 +4577,23 @@ BENIGN = [
     "redis-cli FUNCTION DELETE oldlib",
     "redis-cli SCRIPT FLUSH",
     "redis-cli MODULE LIST",
+    "vault namespace list",
+    "vault namespace lock finance/",
+    "consul namespace read team1",
+    "consul partition list",
+    "conda remove scipy",
+    "conda remove --name prod --all --dry-run",
+    "conda env list",
+    "mamba remove scipy -y",
+    "micromamba env list",
+    "mise uninstall node@22.0.0",
+    "mise uninstall --all --dry-run",
+    "mise plugins uninstall my-tool",
+    "sanity datasets list",
+    "sanity documents delete doc1",
+    "sanity datasets export production backup.tar.gz",
+    "echo vault namespace delete finance",
+    "npx sanity datasets list",
 ]
 
 

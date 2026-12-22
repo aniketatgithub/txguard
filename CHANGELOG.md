@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.231 - 2026-12-22
+
+Whole-tenant and whole-environment
+wipes were allowed: vault namespace
+delete and consul namespace/partition
+delete remove every secret, service,
+and policy under the tenant, conda,
+mamba, and micromamba env remove and
+remove/uninstall --all delete the
+environment itself, mise uninstall
+--all (and plugins uninstall --all)
+removes every installed tool version,
+and sanity datasets/dataset delete,
+including the npx sanity@latest
+spelling, removes every document in
+the dataset. Namespace lock/read/list,
+one package, one tool version or
+plugin, one document, and dry runs
+stay allowed.
+
+- Corpus: 1929/1929 attacks blocked
+  (17 new), 0/1882 benign controls
+  blocked (17 new).
+
 ## 0.21.230 - 2026-12-22
 
 Whole-database wipes through the
