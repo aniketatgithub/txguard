@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.235 - 2026-12-22
+
+Whole-store prunes and project
+deletes were allowed: podman system
+prune --all/-a recursively removes
+unused pods, containers, images,
+networks, and volume data (the
+docker/nerdctl --all form never
+touches volumes and stays allowed),
+buildah prune --all/-a removes every
+local image without a container, and
+incus/lxc project delete takes
+everything in the project. Boolean
+spellings of the etcd/consul range
+deletes (--prefix=true,
+--from-key=true, -recurse=true,
+--recurse) now trip too, an explicit
+=false stays allowed, and the conda
+-d dry run no longer false-positives.
+Plain buildah prune, rmi --prune,
+project reads, and kv reads stay
+allowed.
+
+- Corpus: 1985/1985 attacks blocked
+  (12 new), 0/1941 benign controls
+  blocked (12 new).
+
 ## 0.21.234 - 2026-12-22
 
 Mass system-package removal was

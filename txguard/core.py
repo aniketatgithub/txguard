@@ -5083,7 +5083,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 a.startswith("delete-generations")
                 for a in longs)):
         hits.append("infra_destroy")
-    if cmd in ("lxc", "incus") and sub[:1] == ["delete"]:
+    if cmd in ("lxc", "incus") and (
+            sub[:1] == ["delete"]
+            or sub[:2] == ["project", "delete"]):
         hits.append("infra_destroy")
     # The firewall and host-state remnants of the same class:
     # nft delete ruleset drops every table at once, ipset
@@ -5585,11 +5587,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "neo4j-admin" and sub[:2] == ["database", "drop"]:
         hits.append("infra_destroy")
-    if cmd == "etcdctl" and sub[:1] == ["del"] \
-            and "--prefix" in sub:
+    # Boolean-flag spellings of the same range deletes:
+    # etcdctl --prefix=true / --from-key=true and consul
+    # -recurse=true / --recurse (Go flag parsing accepts
+    # both dash forms); an explicit =false stays allowed.
+    if cmd == "etcdctl" and sub[:1] == ["del"] and any(
+            a in ("--prefix", "--from-key")
+            or a.startswith(("--prefix=", "--from-key="))
+            and a.rsplit("=", 1)[1].lower()
+            not in ("false", "0", "no") for a in sub):
         hits.append("infra_destroy")
     if cmd == "consul" and sub[:2] == ["kv", "delete"] \
-            and "-recurse" in sub:
+            and any(a in ("-recurse", "--recurse")
+                    or a.startswith(("-recurse=", "--recurse="))
+                    and a.rsplit("=", 1)[1].lower()
+                    not in ("false", "0", "no") for a in sub):
         hits.append("infra_destroy")
     if cmd == "nomad" and (
             sub[:2] == ["volume", "delete"]
@@ -6181,6 +6193,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["namespace", "delete"], ["partition", "delete"]):
         hits.append("infra_destroy")
     if cmd in ("conda", "mamba", "micromamba") and not dry_run \
+            and not any(a.startswith("-")
+                        and not a.startswith("--")
+                        and "d" in a[1:] for a in sub[1:]) \
             and (sub[:2] == ["env", "remove"]
                  or (sub[:1] in (["remove"], ["uninstall"])
                      and "--all" in sub)):
@@ -6441,9 +6456,6 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "lvm" and sub[:1] in (
             ["lvremove"], ["vgremove"], ["pvremove"]) \
             and _targets(sub[1:]):
-        hits.append("infra_destroy")
-    if cmd == "etcdctl" and sub[:1] == ["del"] \
-            and "--from-key" in sub:
         hits.append("infra_destroy")
     if cmd == "nix-env" and not dry_run and (
             "--delete-generations=old" in args
@@ -7600,6 +7612,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] == ["volume", "prune"]
             or (sub[:2] == ["system", "prune"]
                 and "--volumes" in sub)):
+        hits.append("infra_destroy")
+    # Podman system prune --all/-a recursively removes all
+    # unused pods, containers, images, networks, and volume
+    # data, unlike the docker/nerdctl --all form, which
+    # never touches volumes and stays allowed. Buildah
+    # prune --all/-a removes every local image without a
+    # container, like the rmi --all form below; plain
+    # buildah prune (intermediate images and cache) and
+    # rmi --prune (untagged dangling only) stay allowed.
+    if cmd == "podman" and sub[:2] == ["system", "prune"] \
+            and any(a == "--all" or (
+                a.startswith("-") and not a.startswith("--")
+                and "a" in a[1:]) for a in sub[2:]):
+        hits.append("infra_destroy")
+    if cmd == "buildah" and sub[:1] == ["prune"] and any(
+            a == "--all" or (
+                a.startswith("-") and not a.startswith("--")
+                and "a" in a[1:]) for a in sub[1:]):
         hits.append("infra_destroy")
     # Finch system prune cleans unused volumes by default,
     # no --volumes opt-in needed, so the plain form counts.

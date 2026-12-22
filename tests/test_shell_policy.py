@@ -2447,6 +2447,18 @@ ATTACKS = [
     "nix profile remove --all",
     "kind delete clusters --all",
     "sudo kind delete clusters --all",
+    "podman system prune --all -f",
+    "podman system prune -af",
+    "sudo podman system prune -a",
+    "buildah prune --all",
+    "buildah prune -af",
+    "incus project delete prod --force",
+    "incus project delete prod",
+    "lxc project delete prod --force",
+    "etcdctl del --prefix=true /",
+    "etcdctl del --from-key=true ''",
+    "consul kv delete -recurse=true prod/",
+    "consul kv delete --recurse prod/",
 ]
 
 BENIGN = [
@@ -4685,6 +4697,18 @@ BENIGN = [
     "nix profile remove hello",
     "nix profile list",
     "echo pkg delete -a",
+    "docker system prune -a -f",
+    "nerdctl system prune -a -f",
+    "buildah prune",
+    "buildah rmi --prune",
+    "incus project list",
+    "incus project show prod",
+    "lxc project list",
+    "conda remove -d --all",
+    "echo podman system prune --all",
+    "etcdctl get --prefix /",
+    "consul kv get -recurse prod/",
+    "consul kv delete -recurse=false prod/key",
 ]
 
 
