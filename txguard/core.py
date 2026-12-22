@@ -3443,6 +3443,9 @@ _GLOBAL_VALUE_FLAGS = {
              "-cluster", "-pool", "-net"},
     "hdfs": {"--config", "-conf"},
     "hadoop": {"--config", "-conf"},
+    "ceph": {"--cluster", "--conf", "-c", "--name", "-n",
+             "--keyring"},
+    "proxmox-backup-client": {"--repository"},
     "btrbk": {"-c", "--config", "-l", "--loglevel", "--format",
               "--exclude", "--lockfile", "--override"},
     "backintime": {"--config", "--share-path", "--profile",
@@ -5528,7 +5531,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "ceph" and (
             sub[:3] == ["osd", "pool", "delete"]
-            or sub[:2] in (["fs", "rm"], ["osd", "purge"])):
+            or sub[:3] in (["fs", "volume", "rm"],
+                           ["fs", "subvolume", "rm"])
+            or sub[:2] in (["fs", "rm"], ["osd", "purge"],
+                           ["osd", "destroy"])):
+        hits.append("infra_destroy")
+    # The ESXi host-local and Proxmox Backup equivalents:
+    # vim-cmd vmsvc/destroy deletes the guest with its files
+    # (unregister only drops the inventory entry and power.off
+    # is the virsh destroy shape, both allowed), snapshot
+    # .removeall takes every snapshot (one named remove is
+    # routine), and PBS snapshot forget / prune remove backup
+    # history like borg delete/prune. PBS prune --dry-run and
+    # listing stay allowed, as does esxcli vm process kill,
+    # a hard power-off with no file deletion.
+    if cmd == "vim-cmd" and sub[:1] in (
+            ["vmsvc/destroy"], ["vmsvc/snapshot.removeall"]):
+        hits.append("infra_destroy")
+    if cmd == "proxmox-backup-client" and not dry_run and (
+            sub[:2] == ["snapshot", "forget"]
+            or sub[:1] == ["prune"]):
         hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the

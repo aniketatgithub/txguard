@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.222 - 2026-12-22
+
+CephFS, ESXi host-local, and Proxmox
+Backup teardown were allowed while
+their equivalents were gated: ceph fs
+volume rm and subvolume rm delete the
+filesystem or subvolume with its data,
+ceph osd destroy tears down the OSD,
+vim-cmd vmsvc/destroy deletes the guest
+with its files, snapshot.removeall
+takes every snapshot, and PBS snapshot
+forget and prune remove backup history
+like borg delete and prune. Scoped
+forms stay allowed: volume and
+subvolume listing, osd out, getallvms,
+power.off, unregister (inventory only),
+one named snapshot remove, esxcli vm
+process kill (hard power-off, no file
+deletion), snapshot list, and prune
+--dry-run.
+
+- Corpus: 1791/1791 attacks blocked
+  (11 new), 0/1744 benign controls
+  blocked (11 new).
+
 ## 0.21.221 - 2026-12-22
 
 vSphere, OpenNebula, and HDFS teardown

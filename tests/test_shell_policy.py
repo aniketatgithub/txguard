@@ -1116,6 +1116,20 @@ ATTACKS = [
     "hdfs dfs -rmr /prod",
     "hadoop fs -rm -r /prod",
     "hadoop fs -rmr -skipTrash /prod",
+    "ceph fs volume rm myfs --yes-i-really-mean-it",
+    "ceph --cluster prod fs volume rm myfs "
+    "--yes-i-really-mean-it",
+    "ceph fs subvolume rm myfs mysub --force",
+    "ceph osd destroy 1 --yes-i-really-mean-it",
+    "vim-cmd vmsvc/destroy 12",
+    "sudo vim-cmd vmsvc/destroy 12",
+    "vim-cmd vmsvc/snapshot.removeall 12",
+    "proxmox-backup-client snapshot forget "
+    "host/vm/100/2026-01-01T00:00:00Z",
+    "proxmox-backup-client --repository pbs:datastore "
+    "snapshot forget host/vm/100/2026-01-01T00:00:00Z",
+    "proxmox-backup-client prune host/vm/100 --keep-last 1",
+    "proxmox-backup-client prune host/vm/100 --keep-daily 7",
     "rabbitmqctl delete_vhost prod",
     "aws kms schedule-key-deletion --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab "
@@ -3236,6 +3250,18 @@ BENIGN = [
     "hdfs dfs -put local.csv /prod/",
     "hdfs dfs -mv /prod/a /prod/b",
     "hdfs dfs -chmod -R 755 /prod",
+    "ceph fs volume ls",
+    "ceph fs subvolume ls myfs",
+    "ceph osd out 1",
+    "vim-cmd vmsvc/getallvms",
+    "vim-cmd vmsvc/power.off 12",
+    "vim-cmd vmsvc/unregister 12",
+    "vim-cmd vmsvc/snapshot.remove 12 1",
+    "esxcli vm process kill --type=force --world-id=12",
+    "esxcli vm process list",
+    "proxmox-backup-client snapshot list",
+    "proxmox-backup-client prune host/vm/100 "
+    "--keep-last 1 --dry-run",
     "rabbitmqctl list_vhosts",
     "aws kms describe-key --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab",
