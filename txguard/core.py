@@ -5552,6 +5552,22 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] == ["snapshot", "forget"]
             or sub[:1] == ["prune"]):
         hits.append("infra_destroy")
+    # OpenStack whole-resource teardown beyond the server,
+    # volume, network, and container forms already gated:
+    # image, project, stack, database instance, share, and
+    # cluster delete each remove the resource itself, like
+    # the az image, neonctl project, cloudformation stack,
+    # and EKS cluster forms above. Scoped config stays
+    # allowed: one user, keypair, flavor, router, subnet,
+    # or security group, and list/show reads.
+    if cmd == "openstack" and (
+            sub[:2] in (["image", "delete"],
+                        ["project", "delete"],
+                        ["stack", "delete"],
+                        ["share", "delete"],
+                        ["cluster", "delete"])
+            or sub[:3] == ["database", "instance", "delete"]):
+        hits.append("infra_destroy")
     # Whole managed data-store deletion: the table, queue,
     # topic, stream, dataset, or database itself through the
     # provider CLI, with no undo on the far side. Read and

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.223 - 2026-12-22
+
+OpenStack whole-resource teardown
+beyond the server, volume, network,
+and container forms already gated was
+allowed: image, project, stack,
+database instance, share, and cluster
+delete each remove the resource
+itself, like the az image, neonctl
+project, cloudformation stack, and
+EKS cluster forms. Scoped config
+stays allowed: one user, keypair, or
+router delete, one Airflow connection
+delete, and list/show reads.
+
+- Corpus: 1799/1799 attacks blocked
+  (8 new), 0/1754 benign controls
+  blocked (10 new).
+
 ## 0.21.222 - 2026-12-22
 
 CephFS, ESXi host-local, and Proxmox

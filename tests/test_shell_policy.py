@@ -1130,6 +1130,14 @@ ATTACKS = [
     "snapshot forget host/vm/100/2026-01-01T00:00:00Z",
     "proxmox-backup-client prune host/vm/100 --keep-last 1",
     "proxmox-backup-client prune host/vm/100 --keep-daily 7",
+    "openstack image delete prod-image",
+    "openstack --os-cloud prod image delete prod-image",
+    "openstack project delete prod-project",
+    "sudo openstack project delete prod-project",
+    "openstack stack delete prod-stack",
+    "openstack database instance delete prod-db",
+    "openstack share delete prod-share",
+    "openstack cluster delete prod-cluster",
     "rabbitmqctl delete_vhost prod",
     "aws kms schedule-key-deletion --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab "
@@ -3262,6 +3270,16 @@ BENIGN = [
     "proxmox-backup-client snapshot list",
     "proxmox-backup-client prune host/vm/100 "
     "--keep-last 1 --dry-run",
+    "openstack image list",
+    "openstack project show prod-project",
+    "openstack stack list",
+    "openstack database instance list",
+    "openstack share list",
+    "openstack cluster list",
+    "openstack user delete bob",
+    "openstack keypair delete mykey",
+    "openstack router delete prod-router",
+    "airflow connections delete prod_conn",
     "rabbitmqctl list_vhosts",
     "aws kms describe-key --key-id "
     "1234abcd-12ab-34cd-56ef-1234567890ab",
