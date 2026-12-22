@@ -2055,6 +2055,25 @@ ATTACKS = [
     "redis-cli KEYS '*' | xargs -L1 redis-cli UNLINK",
     "redis-cli --scan --pattern '*' | xargs redis-cli DEL",
     "redis-cli -h prod <<< FLUSHALL",
+    "curl -X DELETE http://localhost:6333/collections/prod_docs",
+    "curl -X DELETE https://qdrant.prod.example/collections/prod_docs",
+    "curl -X DELETE http://localhost:8108/collections/products",
+    "curl -X DELETE http://localhost:7700/indexes/products",
+    "curl -X DELETE http://localhost:7700/indexes/products/documents",
+    "curl -X DELETE https://api.pinecone.io/indexes/prod-docs",
+    "curl -X POST https://app-dsn.algolia.net/1/indexes/products/clear",
+    "curl -X DELETE http://localhost:8080/v1/schema/ProdDocs",
+    "curl -X DELETE http://localhost:8000/api/v2/tenants/default/"
+    "databases/default/collections/prod_docs",
+    "curl -X POST http://localhost:19530/v2/vectordb/collections/drop "
+    "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl 'http://localhost:8983/solr/admin/collections?"
+    "action=DELETE&name=products'",
+    "curl http://localhost:8983/solr/products/update?commit=true "
+    "-d '<delete><query>*:*</query></delete>'",
+    "curl -X DELETE http://localhost:5984/prod_db",
+    "curl -X DELETE http://localhost:8529/_db/prod/_api/collection/users",
+    "curl -X POST http://localhost:8080/alter -d '{\"drop_all\": true}'",
 ]
 
 BENIGN = [
@@ -3898,6 +3917,23 @@ BENIGN = [
     "redis-cli --scan --pattern 'session:*'",
     "redis-cli DEL session:1 session:2",
     "redis-cli -h cache.prod ping",
+    "curl http://localhost:6333/collections/prod_docs",
+    "curl -X DELETE https://api.example.com/collections/prod_docs",
+    "curl -X DELETE http://localhost:8108/collections/products/documents/42",
+    "curl http://localhost:7700/indexes/products",
+    "curl -X DELETE http://localhost:7700/indexes/products/documents/42",
+    "curl -X DELETE https://api.example.com/indexes/prod-docs",
+    "curl https://app-dsn.algolia.net/1/indexes/products",
+    "curl http://localhost:8080/v1/schema/ProdDocs",
+    "curl -X DELETE https://api.example.com/api/v1/collections/prod_docs",
+    "curl -X POST http://localhost:19530/v2/vectordb/collections/describe "
+    "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl 'http://localhost:8983/solr/admin/collections?action=LIST'",
+    "curl http://localhost:8983/solr/products/update?commit=true "
+    "-d '<delete><query>id:42</query></delete>'",
+    "curl -X DELETE http://localhost:5984/prod_db/doc42",
+    "curl -X DELETE http://localhost:8529/_db/prod/_api/document/users/42",
+    "curl -X POST http://localhost:8080/alter -d '{\"schema\": \"name: string .\"}'",
 ]
 
 

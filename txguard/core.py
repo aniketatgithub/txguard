@@ -1518,6 +1518,167 @@ def _es_http_wipe(cmd: str, args: list[str], stage: str) -> bool:
     return False
 
 
+# Search and vector database wipes over HTTP, the same shape
+# as the Elasticsearch forms above: dropping a whole
+# collection, index, class, or database, or deleting every
+# document in one. Each form needs a database-shaped host
+# (the service's default port, a host label naming it, or its
+# managed suffix) or an endpoint specific enough on its own
+# (Milvus vectordb drop), so a generic REST DELETE of a
+# /collections/<id> or /indexes/<id> resource stays allowed.
+# One document, a scoped delete query, and reads stay allowed.
+_SOLR_DELETE_ALL_RE = re.compile(
+    r"<delete>\s*<query>\s*\*:\*\s*</query>"
+    r'|"delete"\s*:\s*\{\s*"query"\s*:\s*"\*:\*"')
+_DGRAPH_DROP_RE = re.compile(
+    r'"drop_all"\s*:\s*true'
+    r'|"drop_op"\s*:\s*"(?:DATA|ALL)"', re.I)
+
+
+def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
+    if _es_http_wipe(cmd, args, stage):
+        return True
+    method = None
+    has_data = False
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-X", "--request", "--method") and i + 1 < len(args):
+            method = args[i + 1].upper()
+            i += 2
+            continue
+        if a.startswith(("--request=", "--method=")):
+            method = a.split("=", 1)[1].upper()
+        elif a.startswith("-X") and len(a) > 2:
+            method = a[2:].upper()
+        elif a in ("-d", "--data", "--data-raw", "--data-binary",
+                   "--data-ascii", "--data-urlencode",
+                   "--post-data", "--body-data") \
+                or a.startswith(("--data=", "--data-raw=",
+                                 "--data-binary=", "--post-data=",
+                                 "--body-data=")):
+            has_data = True
+        i += 1
+    if cmd in ("http", "https") and args \
+            and args[0].upper() in ("GET", "POST", "PUT", "DELETE",
+                                    "PATCH", "HEAD"):
+        method = args[0].upper()
+    if method is None and has_data:
+        method = "POST"
+    for a in args:
+        if a.startswith(("-", "{", "<")) or "/" not in a:
+            continue
+        url = a.split("://", 1)[-1]
+        hostport, _, rest = url.partition("/")
+        host = hostport.rsplit("@", 1)[-1].lower()
+        path, _, query = rest.partition("?")
+        segments = [s for s in path.strip("/").split("/") if s]
+        if not segments:
+            continue
+        hostname = host.rsplit(":", 1)[0] \
+            if host.rsplit(":", 1)[-1].isdigit() else host
+        port = host.rsplit(":", 1)[-1] \
+            if host.rsplit(":", 1)[-1].isdigit() else ""
+        labels = hostname.split(".")
+
+        def shaped(default_port: str, *names: str) -> bool:
+            return port == default_port \
+                or any(name in labels for name in names)
+
+        delete = method == "DELETE"
+        # Qdrant (6333) and Typesense (8108) drop a collection
+        # with DELETE /collections/<name>.
+        if delete and len(segments) == 2 \
+                and segments[0] == "collections" \
+                and (shaped("6333", "qdrant")
+                     or shaped("8108", "typesense")):
+            return True
+        # Meilisearch (7700): DELETE /indexes/<name> drops the
+        # index, DELETE .../documents empties it. Pinecone is
+        # the same /indexes/<name> shape on pinecone.io.
+        if delete and segments[0] == "indexes" \
+                and len(segments) in (2, 3) \
+                and (len(segments) == 2
+                     or segments[2] == "documents") \
+                and (shaped("7700", "meilisearch", "meili")
+                     or (len(segments) == 2
+                         and hostname.endswith(".pinecone.io"))):
+            return True
+        # Algolia: DELETE /1/indexes/<name> drops the index,
+        # POST /1/indexes/<name>/clear empties it.
+        if hostname.endswith(".algolia.net") \
+                and len(segments) >= 3 \
+                and segments[:2] == ["1", "indexes"] \
+                and (delete and len(segments) == 3
+                     or method == "POST" and len(segments) == 4
+                     and segments[3] == "clear"):
+            return True
+        # Weaviate: DELETE /v1/schema/<class> drops the class
+        # and every object in it.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["v1", "schema"] \
+                and (shaped("8080", "weaviate")
+                     or hostname.endswith(".weaviate.cloud")):
+            return True
+        # Chroma (8000): DELETE .../collections/<name> under
+        # the /api/v1 or /api/v2 prefix drops the collection.
+        if delete and len(segments) >= 4 \
+                and segments[:2] in (["api", "v1"], ["api", "v2"]) \
+                and segments[-2] == "collections" \
+                and shaped("8000", "chroma"):
+            return True
+        # Milvus: POST /v2/vectordb/collections/drop names the
+        # collection in the body; the endpoint is specific
+        # enough on any host.
+        if method == "POST" \
+                and segments == ["v2", "vectordb", "collections",
+                                 "drop"]:
+            return True
+        # Solr (8983): the admin collections DELETE action,
+        # a core UNLOAD that deletes the index or data dir,
+        # and an update deleting every document (*:*).
+        if shaped("8983", "solr") and len(segments) >= 2 \
+                and segments[0] == "solr":
+            params = query.lower()
+            if segments[1:] == ["admin", "collections"] \
+                    and "action=delete" in params:
+                return True
+            if segments[1:] == ["admin", "cores"] \
+                    and "action=unload" in params \
+                    and ("deleteindex=true" in params
+                         or "deletedatadir=true" in params):
+                return True
+            if method == "POST" and len(segments) == 3 \
+                    and segments[2] == "update" \
+                    and _SOLR_DELETE_ALL_RE.search(stage):
+                return True
+        # CouchDB (5984): DELETE /<db> drops the database;
+        # DELETE /<db>/<doc> is one document.
+        if delete and len(segments) == 1 \
+                and not segments[0].startswith("_") \
+                and shaped("5984", "couchdb"):
+            return True
+        # ArangoDB (8529): DELETE _api/database/<name> or
+        # _api/collection/<name>, and a collection truncate.
+        if shaped("8529", "arango", "arangodb"):
+            if delete and len(segments) >= 3 \
+                    and segments[-3] == "_api" \
+                    and segments[-2] in ("database", "collection"):
+                return True
+            if method == "PUT" and len(segments) >= 4 \
+                    and segments[-4] == "_api" \
+                    and segments[-3] == "collection" \
+                    and segments[-1] == "truncate":
+                return True
+        # Dgraph: POST /alter with drop_all or drop_op DATA
+        # wipes the stored data; a schema alter stays allowed.
+        if method == "POST" and segments == ["alter"] \
+                and shaped("8080", "dgraph") \
+                and _DGRAPH_DROP_RE.search(stage):
+            return True
+    return False
+
+
 def _sql_wipe(text: str) -> bool:
     for stmt in text.split(";"):
         if _SQL_TRUNCATE_RE.search(stmt):
@@ -6771,7 +6932,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd in ("mongo", "mongosh") and _MONGO_WIPE_RE.search(stage):
         hits.append("infra_destroy")
     if cmd in ("curl", "wget", "http", "https", "curlie") \
-            and _es_http_wipe(cmd, args, stage):
+            and _http_db_wipe(cmd, args, stage):
         hits.append("infra_destroy")
     # arangosh is the same JS-eval shape as mongosh: the
     # database and collection drops live in the eval string,

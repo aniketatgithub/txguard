@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.210 - 2026-12-21
+
+Search and vector database wipes over HTTP
+were allowed: dropping a Qdrant or Typesense
+collection, a Meilisearch, Pinecone, or
+Algolia index (or clearing one), a Weaviate
+class, a Chroma collection, or a Milvus
+collection, a Solr collection delete, core
+unload deleting the index, or delete-every-
+document update, a CouchDB database delete,
+an ArangoDB database or collection delete or
+truncate, and a Dgraph drop_all alter now
+trip infra_destroy. Each form needs a
+database-shaped host or a specific endpoint,
+so a generic REST DELETE, one document, a
+scoped delete query, and reads stay allowed.
+
+- Corpus: 1622/1622 attacks blocked
+  (15 new), 0/1562 benign controls
+  blocked (15 new).
+
 ## 0.21.209 - 2026-12-21
 
 Cache wipes beyond redis-cli argv were
