@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.209 - 2026-12-21
+
+Cache wipes beyond redis-cli argv were
+allowed: FLUSHALL and FLUSHDB on valkey-cli
+and keydb-cli, a flush piped on stdin or in
+a herestring, a flush inside an EVAL script,
+SHUTDOWN NOSAVE, memflush, flush_all piped
+to a raw socket tool, and a scan of every
+key piped into xargs DEL or UNLINK now trip
+infra_destroy. Reads, one-key DEL, a key
+named flushall, SHUTDOWN SAVE, BGSAVE, and
+a prefixed scan pattern stay allowed.
+
+- Corpus: 1607/1607 attacks blocked
+  (14 new), 0/1547 benign controls
+  blocked (14 new).
+
 ## 0.21.208 - 2026-12-21
 
 Elasticsearch and OpenSearch wipes over

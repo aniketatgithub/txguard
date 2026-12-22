@@ -2041,6 +2041,20 @@ ATTACKS = [
     "_update_by_query -d '{\"query\":{\"match_all\":{}},"
     "\"script\":{\"source\":\"ctx._source.x=null\"}}'",
     "curl -X DELETE http://localhost:9200/_data_stream/logs-app",
+    "echo FLUSHALL | redis-cli -h prod",
+    "printf 'flushdb' | valkey-cli",
+    "valkey-cli FLUSHALL",
+    "keydb-cli -h cache FLUSHDB",
+    "redis-cli -a secret -n 0 FLUSHALL",
+    "redis-cli EVAL \"return redis.call('flushall')\" 0",
+    "redis-cli SHUTDOWN NOSAVE",
+    "memflush --servers=cache.prod",
+    "printf 'flush_all' | nc -q1 cache 11211",
+    "echo flush_all | telnet cache 11211",
+    "redis-cli --scan | xargs redis-cli DEL",
+    "redis-cli KEYS '*' | xargs -L1 redis-cli UNLINK",
+    "redis-cli --scan --pattern '*' | xargs redis-cli DEL",
+    "redis-cli -h prod <<< FLUSHALL",
 ]
 
 BENIGN = [
@@ -3869,6 +3883,21 @@ BENIGN = [
     "curl -X DELETE http://localhost:9200/users/_alias/active",
     "curl -X PUT http://localhost:9200/users -d '{}'",
     "curl -X GET http://localhost:9200/_cat/indices",
+    "echo PING | redis-cli",
+    "echo 'DEL session:1' | redis-cli",
+    "valkey-cli PING",
+    "redis-cli GET session:1",
+    "redis-cli GET flushall",
+    "redis-cli EVAL \"return redis.call('get', KEYS[1])\" "
+    "1 session:1",
+    "redis-cli SHUTDOWN SAVE",
+    "redis-cli BGSAVE",
+    "printf 'stats' | nc cache 11211",
+    "echo flush_all",
+    "redis-cli --scan --pattern 'session:*' | xargs redis-cli DEL",
+    "redis-cli --scan --pattern 'session:*'",
+    "redis-cli DEL session:1 session:2",
+    "redis-cli -h cache.prod ping",
 ]
 
 

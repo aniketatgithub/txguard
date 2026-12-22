@@ -6731,8 +6731,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # pg_ctlcluster start/stop stay allowed.
     if cmd == "pg_dropcluster" and _targets(args):
         hits.append("infra_destroy")
-    if cmd == "redis-cli" and any(
-            a.lower() in ("flushall", "flushdb") for a in args):
+    # Cache wipes: FLUSHALL/FLUSHDB on redis-cli and its
+    # protocol-compatible forks (valkey-cli, keydb-cli), the
+    # same flush inside an EVAL script or a herestring, and
+    # SHUTDOWN NOSAVE (stops the server discarding unsaved
+    # data; SHUTDOWN SAVE persists first and stays allowed,
+    # as do reads, one-key DEL, and a key named flushall).
+    # memflush exists only to flush a memcached server.
+    _cache_verb = None
+    if cmd in ("redis-cli", "valkey-cli", "keydb-cli"):
+        _i = 0
+        while _i < len(args):
+            _a = args[_i]
+            if _a in ("-h", "-p", "-a", "-n", "-u", "-s",
+                      "--user", "--pass", "--cacert", "--cert",
+                      "--key", "--sni", "-r", "-i", "--cluster",
+                      "--function-rdb", "--lru-test"):
+                _i += 2
+                continue
+            if _a.startswith("-"):
+                _i += 1
+                continue
+            _cache_verb = _a.lower()
+            break
+    if cmd in ("redis-cli", "valkey-cli", "keydb-cli") and (
+            _cache_verb in ("flushall", "flushdb")
+            or re.search(
+                r"redis\.call\s*\(\s*['\"]flush(?:all|db)['\"]",
+                stage, re.I)
+            or ("<<<" in stage and re.search(
+                r"\bflush(?:all|db)\b", stage, re.I))
+            or any(a.lower() == "shutdown"
+                   and i + 1 < len(args)
+                   and args[i + 1].lower() == "nosave"
+                   for i, a in enumerate(args))):
+        hits.append("infra_destroy")
+    if cmd == "memflush":
         hits.append("infra_destroy")
     if cmd in ("mongo", "mongosh") and _MONGO_WIPE_RE.search(stage):
         hits.append("infra_destroy")
@@ -6989,6 +7023,37 @@ def shell_denylist_hits(command: str, _depth: int = 0) -> list[str]:
         # | mongosh prod
         if any(c in ("mongo", "mongosh") for c in stage_cmds) and \
                 _MONGO_WIPE_RE.search(" ".join(pipeline)):
+            add("infra_destroy")
+        # Cache wipes arriving on stdin: echo FLUSHALL |
+        # redis-cli runs the flush, and flush_all piped to a
+        # raw socket tool empties memcached. Only the stages
+        # before the client count, so a key named flushall in
+        # the client argv stays allowed. A scan of every key
+        # (no pattern, or pattern *) piped into xargs DEL or
+        # UNLINK empties the database key by key; a prefixed
+        # pattern scopes the delete and stays allowed.
+        for i, c in enumerate(stage_cmds):
+            prior = " ".join(pipeline[:i])
+            if c in ("redis-cli", "valkey-cli", "keydb-cli") \
+                    and re.search(r"\bflush(?:all|db)\b",
+                                  prior, re.I):
+                add("infra_destroy")
+            if c in ("nc", "ncat", "netcat", "telnet", "socat") \
+                    and re.search(r"\bflush_all\b", prior, re.I):
+                add("infra_destroy")
+        joined = " ".join(pipeline)
+        _pm = re.search(r"--pattern[= ]\s*['\"]?([^\s'\"]+)",
+                        joined, re.I)
+        _scan_pattern = _pm.group(1) if _pm else None
+        if any(c in ("redis-cli", "valkey-cli", "keydb-cli")
+               for c in stage_cmds) \
+                and re.search(r"\bxargs\b", joined, re.I) \
+                and re.search(r"\b(?:del|unlink)\b", joined, re.I) \
+                and (re.search(
+                        r"\bkeys\s+['\"]?\*['\"]?(?:\s|\||$)",
+                        joined, re.I)
+                     or (re.search(r"--scan\b", joined, re.I)
+                         and _scan_pattern in (None, "*"))):
             add("infra_destroy")
         # lftp commands arriving on stdin run as written:
         # echo 'mirror --delete src dst' | lftp host
