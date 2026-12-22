@@ -3125,6 +3125,9 @@ _GLOBAL_VALUE_FLAGS = {
                "--selector", "-l", "--log-level"},
     "kopia": {"--config-file", "--log-dir", "--log-level",
               "--cache-directory"},
+    "nodetool": {"-h", "--host", "-p", "--port", "-u",
+                 "--username", "-pw", "--password", "-pwf",
+                 "--password-file"},
     "pgbackrest": {"--stanza", "--config", "--config-include-path",
                    "--repo", "--log-level-console",
                    "--log-level-file", "--log-level-stderr"},
@@ -6621,6 +6624,56 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             marker in stage for marker in
             ("_dropDatabase", "._drop(", ".truncate()")):
         hits.append("infra_destroy")
+    # cypher-shell carries the statement in the eval string
+    # like mongosh: DROP DATABASE and CREATE OR REPLACE
+    # DATABASE (equivalent to drop plus create upstream)
+    # destroy the database, and an unfiltered MATCH ...
+    # DELETE wipes every matched node. A property map or
+    # WHERE scopes the delete to named rows and stays
+    # allowed, as do DROP INDEX (rebuildable) and reads.
+    if cmd == "cypher-shell" and (
+            re.search(r"\bdrop\s+database\b", stage, re.I)
+            or re.search(
+                r"\bcreate\s+or\s+replace\s+"
+                r"(composite\s+)?database\b", stage, re.I)
+            or (re.search(r"\bmatch\b.*\b(detach\s+)?delete\b",
+                          stage, re.I | re.S)
+                and "{" not in stage
+                and not re.search(r"\bwhere\b", stage, re.I))):
+        hits.append("infra_destroy")
+    # nodetool node removal takes a cluster member out for
+    # good (assassinate without re-replicating), and
+    # clearsnapshot with no -t tag removes every snapshot
+    # on the node, the backup safety net included. One
+    # named snapshot, removenode status, repair, and
+    # status reads stay allowed. Global connection flags
+    # (-h/-p/-u/-pw and long forms) precede the verb.
+    if cmd == "nodetool":
+        verb_at = None
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a in ("-h", "--host", "-p", "--port", "-u",
+                     "--username", "-pw", "--password",
+                     "-pwf", "--password-file"):
+                i += 2
+                continue
+            if a.startswith("-"):
+                i += 1
+                continue
+            verb_at = i
+            break
+        if verb_at is not None:
+            verb, rest = args[verb_at], args[verb_at + 1:]
+            if verb in ("decommission", "assassinate"):
+                hits.append("infra_destroy")
+            elif verb == "removenode" and rest \
+                    and rest[0] != "status":
+                hits.append("infra_destroy")
+            elif verb == "clearsnapshot" and not any(
+                    a in ("-t", "--tag")
+                    or a.startswith("--tag=") for a in rest):
+                hits.append("infra_destroy")
     # Overwriting a system file without a redirect: cp/mv/install/
     # ln onto it, tee into it, dd of= it, sed -i on it. The last
     # non-flag argument is the destination for the copy family

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.204 - 2026-12-21
+
+Neo4j and Cassandra teardown was allowed
+while the other database shells were
+gated: cypher-shell DROP DATABASE, CREATE
+OR REPLACE DATABASE (drop plus create
+upstream, composite form included), and
+an unfiltered MATCH ... DETACH DELETE now
+trip infra_destroy, as do nodetool
+decommission, removenode with a node id
+or -force, assassinate, and clearsnapshot
+with no -t tag (every snapshot on the
+node). Scoped forms stay allowed: a
+property map or WHERE on the delete, DROP
+INDEX (rebuildable), one named snapshot,
+removenode status, repair, and reads.
+nodetool truncate is not a real command
+(truncatehints is the hint form), so it
+was not padded.
+
+- Corpus: 1545/1545 attacks blocked
+  (12 new), 0/1485 benign controls
+  blocked (12 new).
+
 ## 0.21.203 - 2026-12-21
 
 DROP statements through the alternate
