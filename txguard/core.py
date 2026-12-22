@@ -5329,6 +5329,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "render" and sub[:2] in (
             ["services", "delete"], ["service", "delete"]):
         hits.append("infra_destroy")
+    # PaaS data-service teardown the tables missed: a Railway
+    # service delete (remove/rm aliases) takes the service and
+    # its attached data, Heroku addons:destroy permanently
+    # deletes the add-on resource itself (a database or cache,
+    # unlike addons:detach, which only unlinks it) and
+    # redis:flushall empties the key-value store like FLUSHALL,
+    # a Turso group destroy deletes every database in the group
+    # (db destroy was already gated), and a recursive Supabase
+    # storage rm empties a bucket prefix like gsutil rm -r.
+    # Reads, detach, one storage object, and one Railway
+    # variable delete stay allowed.
+    if cmd == "railway" and sub[:2] in (
+            ["service", "delete"], ["service", "remove"],
+            ["service", "rm"]):
+        hits.append("infra_destroy")
+    if cmd == "heroku" and sub[:1] in (
+            ["addons:destroy"], ["redis:flushall"]):
+        hits.append("infra_destroy")
+    if cmd == "turso" and sub[:2] == ["group", "destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "supabase" and sub[:2] == ["storage", "rm"] and (
+            "-r" in sub or "--recursive" in sub):
+        hits.append("infra_destroy")
     # Managed-datastore deletion through the alternate clients
     # an agent reaches for after the provider CLI: the Firestore
     # database, Hosting site, whole Realtime Database (root

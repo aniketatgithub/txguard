@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.226 - 2026-12-22
+
+PaaS data-service teardown spellings
+the tables missed were allowed: a
+Railway service delete (remove/rm
+aliases) takes the service and its
+attached data, Heroku addons:destroy
+permanently deletes the add-on
+resource itself (a database or cache,
+unlike addons:detach, which only
+unlinks it) and redis:flushall empties
+the key-value store like FLUSHALL, a
+Turso group destroy deletes every
+database in the group (db destroy was
+already gated), and a recursive
+Supabase storage rm empties a bucket
+prefix like gsutil rm -r. Reads,
+detach, one storage object, and one
+Railway variable delete stay allowed.
+
+- Corpus: 1841/1841 attacks blocked
+  (15 new), 0/1794 benign controls
+  blocked (15 new).
+
 ## 0.21.225 - 2026-12-22
 
 PaaS and CMS teardown spellings the
