@@ -2024,6 +2024,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[1].endswith(".json") \
                 and "keycdn" in labels:
             return True
+        # Gcore CDN resource teardown is API-only: DELETE
+        # /cdn/resources/<id> on a gcore host deletes the
+        # whole CDN resource. Reads, scoped rule deletes
+        # under the resource, and the same path shape on a
+        # generic host stay allowed.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["cdn", "resources"] \
+                and "gcore" in labels:
+            return True
+        # CDN77 resource teardown is API-only: DELETE
+        # /v3/cdn/<id> on a cdn77 host deletes the whole
+        # CDN resource. Reads, cache purge jobs, and the
+        # same path shape on a generic host stay allowed.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["v3", "cdn"] \
+                and "cdn77" in labels:
+            return True
+        # Cloudflare ruleset teardown is API-only: DELETE
+        # /client/v4/accounts/<id>/rulesets/<ruleset_id>
+        # and the zones form on a cloudflare host delete
+        # every version of the ruleset, which can carry
+        # the whole zone WAF. Single-rule and
+        # single-version deletes, dry_run previews, reads,
+        # and the same shapes on a generic host stay
+        # allowed.
+        if delete and len(segments) == 6 \
+                and segments[:2] == ["client", "v4"] \
+                and segments[2] in ("accounts", "zones") \
+                and segments[4] == "rulesets" \
+                and "dry_run=true" not in query.lower() \
+                and "cloudflare" in labels:
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \

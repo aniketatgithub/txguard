@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.290 - 2026-12-23
+
+Gcore, CDN77, and Cloudflare
+ruleset teardown ran ungated:
+the Gcore CDN resource DELETE
+on gcore hosts, the CDN77
+resource DELETE on cdn77 hosts,
+and the Cloudflare account and
+zone ruleset DELETEs (every
+version of the ruleset) on
+cloudflare hosts now gate.
+Reads, cache purge jobs, scoped
+rule deletes, single-rule and
+single-version ruleset deletes,
+dry_run previews, and the same
+path shapes on generic hosts
+stay allowed.
+
+- Corpus: 2527/2527 attacks blocked
+  (4 new), 0/2488 benign controls
+  blocked (11 new).
+
 ## 0.21.289 - 2026-12-23
 
 BunnyCDN and KeyCDN teardown ran

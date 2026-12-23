@@ -1986,6 +1986,12 @@ ATTACKS = [
     "curl -X DELETE https://api.bunny.net/storagezone/123",
     "curl -X DELETE https://api.bunny.net/dnszone/123",
     "curl -X DELETE https://api.keycdn.com/zones/123.json",
+    "curl -X DELETE https://api.gcore.com/cdn/resources/123",
+    "curl -X DELETE https://api.cdn77.com/v3/cdn/123",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc/rulesets/def",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "zones/abc/rulesets/def",
     "aws iam delete-group --group-name prod",
     "aws iam delete-policy --policy-arn "
     "arn:aws:iam::123:policy/prod",
@@ -4909,6 +4915,23 @@ BENIGN = [
     "curl -X DELETE https://api.keycdn.com/"
     "zonealiases/456.json",
     "curl -X DELETE https://example.com/zones/123.json",
+    "curl https://api.gcore.com/cdn/resources/123",
+    "curl -X DELETE https://api.gcore.com/cdn/resources/"
+    "123/rules/456",
+    "curl -X DELETE https://example.com/cdn/resources/123",
+    "curl https://api.cdn77.com/v3/cdn/123",
+    "curl -X POST https://api.cdn77.com/v3/cdn/123/job/purge",
+    "curl -X DELETE https://example.com/v3/cdn/123",
+    "curl https://api.cloudflare.com/client/v4/zones/abc/"
+    "rulesets/def",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "zones/abc/rulesets/def/rules/ghi",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc/rulesets/def/versions/3",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "zones/abc/rulesets/def?dry_run=true",
+    "curl -X DELETE https://example.com/client/v4/zones/"
+    "abc/rulesets/def",
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",
