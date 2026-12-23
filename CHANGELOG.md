@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.271 - 2026-12-23
+
+Self-hosted home-server teardown
+ran ungated: yunohost app remove
+(deletes the app and its data),
+domain remove (also removes apps
+installed on the domain with
+their data), and user delete
+(--purge included), umbreld
+client apps.uninstall.mutate
+(permanently deletes all app
+data; the ssh wrapper form
+included), and the CapRover
+generic api call to the
+appDefinitions/delete path now
+gate. List and info reads, user
+permission remove, umbreld query
+and stop/restart/install calls,
+and CapRover api reads and the
+deleteImages cleanup path stay
+allowed.
+
+- Corpus: 2388/2388 attacks blocked
+  (8 new), 0/2317 benign controls
+  blocked (13 new).
+
 ## 0.21.270 - 2026-12-23
 
 OpenShift oc delete project and

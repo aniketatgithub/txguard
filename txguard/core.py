@@ -6448,6 +6448,31 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (sub[:2] == ["app", "undeploy"]
                 and "--all" in sub)):
         hits.append("infra_destroy")
+    # Self-hosted home-server teardown: yunohost app
+    # remove deletes the app and its data, domain remove
+    # also removes apps installed on the domain with their
+    # data, and user delete removes the account and
+    # mailbox (--purge also the user folder). Umbrel app
+    # uninstall permanently deletes all app data and
+    # cannot be undone (the ssh wrapper form recurses
+    # above). CapRover has no delete verb; app deletion is
+    # the generic api call to the appDefinitions/delete
+    # path (-t path, -m method in the CLI source).
+    # Scoped forms stay allowed: list/info reads, user
+    # permission remove, umbreld .query calls and
+    # stop/restart/install mutate, caprover api reads and
+    # the deleteImages cleanup path.
+    if cmd == "yunohost" and sub[:2] in (
+            ["app", "remove"], ["domain", "remove"],
+            ["user", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "umbreld" and sub[:2] == [
+            "client", "apps.uninstall.mutate"]:
+        hits.append("infra_destroy")
+    if cmd == "caprover" and sub[:1] == ["api"] and any(
+            "appDefinitions/delete" in a
+            and "deleteImages" not in a for a in sub[1:]):
+        hits.append("infra_destroy")
     if cmd == "b2" and not dry_run \
             and sub[:2] == ["bucket", "delete"]:
         hits.append("infra_destroy")
