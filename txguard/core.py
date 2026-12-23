@@ -5815,7 +5815,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Managed-datastore deletion through the alternate clients
     # an agent reaches for after the provider CLI: the Firestore
     # database, Hosting site, whole Realtime Database (root
-    # path only), Upstash Redis/vector/search index or team,
+    # path only), Upstash Redis/vector/search index, team, or
+    # blob bucket (delete takes empty buckets, rb --force
+    # empties then removes),
     # Aiven service, Render Postgres/Key Value instance, and
     # Neon database itself. Preview forms stay allowed: Render
     # pg/kv delete only previews without --confirm, Upstash
@@ -5832,7 +5834,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "upstash" and not dry_run and sub[:2] in (
             ["redis", "delete"], ["vector", "delete"],
-            ["search", "delete"], ["team", "delete"]):
+            ["search", "delete"], ["team", "delete"],
+            ["blob", "delete"], ["blob", "rb"]):
         hits.append("infra_destroy")
     if cmd == "avn" and sub[:2] == ["service", "terminate"]:
         hits.append("infra_destroy")
@@ -6458,8 +6461,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # managed platforms whose CLIs were missed: MongoDB Atlas
     # cluster and project delete (the atlas binary is shared
     # with the migration tool above; clusters/projects are
-    # the Atlas forms), Confluent topic, cluster, and
-    # environment delete (kafka-topics --delete and rpk topic
+    # the Atlas forms), Confluent topic, Kafka/ksqlDB/Schema
+    # Registry cluster, Flink compute-pool, and environment
+    # delete (kafka-topics --delete and rpk topic
     # delete were already gated), and helmfile destroy or
     # delete, which uninstalls every release in the state
     # file (helm uninstall was already gated). Skaffold
@@ -6477,7 +6481,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "confluent" and (
             sub[:3] in (["kafka", "topic", "delete"],
-                        ["kafka", "cluster", "delete"])
+                        ["kafka", "cluster", "delete"],
+                        ["ksql", "cluster", "delete"],
+                        ["schema-registry", "cluster", "delete"],
+                        ["flink", "compute-pool", "delete"])
             or sub[:2] == ["environment", "delete"]):
         hits.append("infra_destroy")
     if cmd == "helmfile" and sub[:1] in (

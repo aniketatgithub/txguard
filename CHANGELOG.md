@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.264 - 2026-12-22
+
+Confluent and Upstash teardown
+gaps ran ungated. confluent
+ksql cluster delete, schema-
+registry cluster delete, and
+flink compute-pool delete now
+gate, as do upstash blob delete
+and blob rb --force. Scoped
+forms stay allowed: connect
+cluster delete (connectors, not
+a cluster), flink statement
+delete, blob list and dry runs,
+and avn project delete (empty
+projects only).
+
+- Corpus: 2332/2332 attacks blocked
+  (6 new), 0/2248 benign controls
+  blocked (8 new).
+
 ## 0.21.263 - 2026-12-22
 
 Temporal namespace teardown
