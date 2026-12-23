@@ -6684,6 +6684,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "n8n" and sub[:1] in (
             ["user-management:reset"], ["ldap:reset"]):
         hits.append("infra_destroy")
+    # Dagu teardown: rm --definition deletes the DAG
+    # definition, rm --history without --older-than
+    # deletes all run history, logs, and artifacts, and
+    # cleanup without --retention-days does the same.
+    # Retention-scoped trims, dry runs, list, and status
+    # stay allowed.
+    if cmd == "dagu" and "dry-run" not in longs and (
+            (sub[:1] == ["rm"] and (
+                "d" in short or "definition" in longs
+                or (("H" in short or "history" in longs)
+                    and "older-than" not in longs)))
+            or (sub[:1] == ["cleanup"]
+                and "retention-days" not in longs)):
+        hits.append("infra_destroy")
+    # Airbyte local uninstall --persisted removes all
+    # data and cannot be undone; the bare uninstall
+    # keeps the data, and install and status stay
+    # allowed.
+    if cmd == "abctl" and sub[:2] == ["local", "uninstall"] \
+            and "persisted" in longs:
+        hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
     # cluster and project delete (the atlas binary is shared

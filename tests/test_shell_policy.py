@@ -1122,6 +1122,13 @@ ATTACKS = [
     "wmill workspace delete-fork prod-fork",
     "n8n user-management:reset",
     "n8n ldap:reset",
+    "dagu rm --definition my-dag",
+    "dagu rm -d my-dag",
+    "dagu rm -H -d my-dag",
+    "dagu rm --history my-dag",
+    "dagu rm -H my-dag",
+    "dagu cleanup my-dag",
+    "abctl local uninstall --persisted",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -3918,6 +3925,14 @@ BENIGN = [
     "wmill workspace list",
     "n8n export:workflow --all",
     "n8n update:workflow --all --active=false",
+    "dagu rm --history --older-than 30d my-dag",
+    "dagu rm --dry-run -d my-dag",
+    "dagu cleanup --retention-days 30 my-dag",
+    "dagu ls",
+    "dagu status my-dag",
+    "abctl local uninstall",
+    "abctl local status",
+    "abctl local install",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

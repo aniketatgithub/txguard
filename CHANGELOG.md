@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.277 - 2026-12-23
+
+Dagu and Airbyte teardown ran
+ungated: dagu rm --definition/-d
+(deletes the DAG definition), dagu
+rm --history/-H without --older-than
+(all run history, logs, and
+artifacts), dagu cleanup without
+--retention-days, and abctl local
+uninstall --persisted (removes all
+data, cannot be undone) now gate.
+Retention-scoped trims, dry runs,
+list and status, the bare abctl
+uninstall (data kept), install, and
+status stay allowed.
+
+- Corpus: 2438/2438 attacks blocked
+  (7 new), 0/2368 benign controls
+  blocked (8 new).
+
 ## 0.21.276 - 2026-12-23
 
 Kestra, Windmill, n8n, and Portainer
