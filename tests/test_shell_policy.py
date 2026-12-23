@@ -1157,6 +1157,19 @@ ATTACKS = [
     "curl -X DELETE https://api.airbyte.com/v1/destinations/abc",
     "curl -X DELETE https://api.airbyte.com/v1/workspaces/abc",
     "curl -X DELETE https://api.hightouch.com/api/v1/syncs/123",
+    "curl -X DELETE https://api.segmentapis.com/sources/abc",
+    "curl -X DELETE https://api.segmentapis.com/"
+    "destinations/abc",
+    "curl -X DELETE https://eu1.api.segmentapis.com/"
+    "warehouses/abc",
+    "curl -X DELETE https://app2.informaticacloud.com/"
+    "saas/api/v2/connection/abc",
+    "curl -X DELETE https://app2.informaticacloud.com/"
+    "saas/api/v2/mttask/abc",
+    "curl -X DELETE https://app2.informaticacloud.com/"
+    "saas/api/v2/workflow/abc",
+    "curl -X DELETE https://app2.informaticacloud.com/"
+    "saas/batch-mapping/api/v1/dynamictask/abc",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -3992,6 +4005,17 @@ BENIGN = [
     "curl -X DELETE https://api.example.com/v1/connections/abc",
     "curl https://api.hightouch.com/api/v1/syncs",
     "curl -X DELETE https://api.example.com/api/v1/syncs/123",
+    "curl https://api.segmentapis.com/sources/abc",
+    "curl -X DELETE https://api.example.com/sources/abc",
+    "curl -X DELETE https://api.segmentapis.com/"
+    "warehouses/abc/connected-sources/xyz",
+    "curl -X DELETE https://api.segmentapis.com/labels/abc",
+    "curl https://app2.informaticacloud.com/"
+    "saas/api/v2/connection/abc",
+    "curl -X DELETE https://api.example.com/"
+    "saas/api/v2/connection/abc",
+    "curl -X DELETE https://app2.informaticacloud.com/"
+    "saas/api/v2/fwConfig/abc",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

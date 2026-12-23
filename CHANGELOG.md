@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.281 - 2026-12-23
+
+Segment and Informatica IICS teardown
+ran ungated: the API-only Segment
+source, destination, and warehouse
+DELETEs on segmentapis hosts and the
+Informatica connection, mapping task,
+workflow, and dynamic task DELETEs on
+informaticacloud hosts now gate. API
+reads, disconnecting a warehouse
+source, scoped label and config
+deletes, and the same DELETE path
+shapes on generic hosts stay allowed.
+
+- Corpus: 2472/2472 attacks blocked
+  (7 new), 0/2406 benign controls
+  blocked (7 new).
+
 ## 0.21.280 - 2026-12-23
 
 Estuary, Airbyte Cloud, and Hightouch

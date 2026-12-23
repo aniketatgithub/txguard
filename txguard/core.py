@@ -1728,6 +1728,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "v1", "syncs"] \
                 and "hightouch" in labels:
             return True
+        # Segment teardown is API-only: DELETE /sources,
+        # destinations, or warehouses /<id> on a segmentapis
+        # host stops that data flow and cannot be undone from
+        # the API. Reads, disconnecting a warehouse source,
+        # scoped label deletes, and the same path shape on a
+        # generic host stay allowed.
+        if delete and len(segments) == 2 \
+                and segments[0] in ("sources", "destinations",
+                                    "warehouses") \
+                and "segmentapis" in labels:
+            return True
+        # Informatica IICS teardown is API-only: DELETE
+        # /api/v2/connection, mttask, or workflow /<id> and
+        # /batch-mapping/api/v1/dynamictask/<id> on an
+        # informaticacloud host (pod paths may carry a
+        # leading saas segment) deletes that asset. Reads,
+        # scoped config deletes, and the same path shape on
+        # a generic host stay allowed.
+        informatica = segments[1:] if segments[:1] == ["saas"] \
+            else segments
+        if delete and "informaticacloud" in labels and (
+                (len(informatica) == 4
+                 and informatica[:2] == ["api", "v2"]
+                 and informatica[2] in ("connection", "mttask",
+                                        "workflow"))
+                or (len(informatica) == 5
+                    and informatica[:4] == ["batch-mapping",
+                                            "api", "v1",
+                                            "dynamictask"])):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
