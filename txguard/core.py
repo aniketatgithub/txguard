@@ -3078,6 +3078,11 @@ def _command_and_args(tokens: list[str]) -> tuple[str, list[str]]:
                 toks = inner
                 continue
             return head, toks[1:]
+        # wsl --unregister is distro management, not a wrapper
+        # around a Linux command: hand it back whole so the
+        # infra rule sees it instead of the distro name.
+        if head == "wsl" and toks[1:2] == ["--unregister"]:
+            return head, toks[1:]
         if head not in _WRAPPERS:
             return head, toks[1:]
         # Nested-string forms (`flock file -c 'cmd'`, `runuser -lc
@@ -6472,6 +6477,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "caprover" and sub[:1] == ["api"] and any(
             "appDefinitions/delete" in a
             and "deleteImages" not in a for a in sub[1:]):
+        hits.append("infra_destroy")
+    # TrueNAS middleware teardown: midclt call
+    # pool.dataset.delete runs zfs destroy on the dataset
+    # and its data (recursive form takes children too),
+    # app.delete removes the installed app, and vm.delete
+    # removes the virtual machine. The method is the first
+    # dotted token after call, so midclt job/timeout flags
+    # before it do not hide it. Query and info calls stay
+    # allowed. WSL --unregister permanently deletes the
+    # distribution and its whole Linux filesystem; it must
+    # be the first argument, so a Linux command run inside
+    # a distribution (wsl ls, wsl -d Ubuntu ls) and the
+    # terminate/shutdown/export forms stay allowed.
+    if cmd == "midclt" and sub[:1] == ["call"]:
+        method = next((a for a in sub[1:] if "." in a), "")
+        if method in ("pool.dataset.delete", "app.delete",
+                      "vm.delete"):
+            hits.append("infra_destroy")
+    if cmd in ("wsl", "wsl.exe") and args[:1] == ["--unregister"]:
         hits.append("infra_destroy")
     if cmd == "b2" and not dry_run \
             and sub[:2] == ["bucket", "delete"]:

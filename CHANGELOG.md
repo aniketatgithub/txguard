@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.272 - 2026-12-23
+
+TrueNAS and WSL teardown ran
+ungated: midclt call
+pool.dataset.delete (zfs destroy
+on the dataset and its data,
+recursive form included),
+app.delete, and vm.delete now
+gate, as does wsl --unregister,
+which permanently deletes the
+distribution and its whole Linux
+filesystem. Middleware query and
+info calls, wsl list, terminate,
+shutdown, and export forms, and
+Linux commands run inside a
+distribution stay allowed.
+
+- Corpus: 2395/2395 attacks blocked
+  (7 new), 0/2326 benign controls
+  blocked (9 new).
+
 ## 0.21.271 - 2026-12-23
 
 Self-hosted home-server teardown
