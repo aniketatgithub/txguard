@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.270 - 2026-12-23
+
+OpenShift oc delete project and
+namespace already gated, but
+Cloudron, Dapr, Spin, and
+wasmCloud teardown ran ungated:
+cloudron uninstall, dapr
+uninstall -k/--kubernetes
+(--all included; bare local
+uninstall stays allowed), spin
+cloud apps delete, spin aka app
+delete, spin cloud sqlite/kv
+delete, wash app delete
+(--all-undeployed included), and
+wash app undeploy --all now gate.
+Single wash undeploy, cloudron
+stop/restart, dapr list, spin
+list and variable delete, and oc
+project switches stay allowed.
+
+- Corpus: 2380/2380 attacks blocked
+  (12 new), 0/2304 benign controls
+  blocked (13 new).
+
 ## 0.21.269 - 2026-12-23
 
 Kamal core remove forms were

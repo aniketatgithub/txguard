@@ -6418,6 +6418,36 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            ["proxy", "remove"],
                            ["traefik", "remove"])):
         hits.append("infra_destroy")
+    # Self-hosted app-platform and wasm teardown: cloudron
+    # uninstall removes the app from its server, dapr
+    # uninstall -k removes the control plane from the
+    # cluster (--all also deletes its CRDs and resources;
+    # bare uninstall is the local runtime and stays
+    # allowed), spin cloud/aka app delete is permanent
+    # with its default KV store and variables, spin cloud
+    # sqlite/kv delete removes the store itself, and wash
+    # app delete removes every version (--all-undeployed
+    # bulk form included) while undeploy --all takes every
+    # app down at once. Single wash undeploy is a
+    # redeployable stop and stays allowed, as do oc
+    # project context switches and single-pod deletes
+    # (oc delete project/namespace already gates above).
+    if cmd == "cloudron" and sub[:1] == ["uninstall"]:
+        hits.append("infra_destroy")
+    if cmd == "dapr" and sub[:1] == ["uninstall"] and (
+            "-k" in sub or "--kubernetes" in sub):
+        hits.append("infra_destroy")
+    if cmd == "spin" and sub[:3] in (
+            ["cloud", "apps", "delete"],
+            ["aka", "app", "delete"],
+            ["cloud", "sqlite", "delete"],
+            ["cloud", "kv", "delete"]):
+        hits.append("infra_destroy")
+    if cmd == "wash" and (
+            sub[:2] == ["app", "delete"]
+            or (sub[:2] == ["app", "undeploy"]
+                and "--all" in sub)):
+        hits.append("infra_destroy")
     if cmd == "b2" and not dry_run \
             and sub[:2] == ["bucket", "delete"]:
         hits.append("infra_destroy")
