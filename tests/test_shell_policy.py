@@ -1967,6 +1967,12 @@ ATTACKS = [
     "deletedService/prod?api-version=2024-05-01",
     "Remove-AzApiManagement -ResourceGroupName prod "
     "-Name prod -Force",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "zones/023e105f4ecef8ad9ca31a8372d0c353",
+    "apic products:delete orders:1.0.0 --catalog prod",
+    "apic products:clear --confirm prod",
+    "curl -X DELETE https://gw.example.com/api/am/"
+    "publisher/v4/apis/abc123",
     "aws iam delete-group --group-name prod",
     "aws iam delete-policy --policy-arn "
     "arn:aws:iam::123:policy/prod",
@@ -4843,6 +4849,20 @@ BENIGN = [
     "-Name prod",
     "Remove-AzApiManagement -ResourceGroupName prod "
     "-Name prod -WhatIf",
+    "curl https://api.cloudflare.com/client/v4/zones/"
+    "023e105f4ecef8ad9ca31a8372d0c353",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "zones/023e105f4ecef8ad9ca31a8372d0c353/dns_records/"
+    "372e67954025e0ba6aaa6d586b9e0b59",
+    "curl -X POST https://api.cloudflare.com/client/v4/"
+    "zones/023e105f4ecef8ad9ca31a8372d0c353/purge_cache",
+    "curl -X DELETE https://example.com/client/v4/zones/"
+    "023e105f4ecef8ad9ca31a8372d0c353",
+    "apic products:list-all --catalog prod",
+    "apic config:delete server",
+    "curl https://gw.example.com/api/am/publisher/v4/"
+    "apis/abc123",
+    "curl -X DELETE https://example.com/apis/abc123",
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",

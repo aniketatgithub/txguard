@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.287 - 2026-12-23
+
+Cloudflare, IBM API Connect, and
+WSO2 teardown ran ungated: the
+Cloudflare zone DELETE on
+cloudflare hosts, apic
+products:delete and
+products:clear, and the WSO2
+publisher API DELETE now gate.
+Wrangler whole-resource deletes
+were already gated. Reads, scoped
+DNS record deletes, cache purges,
+apic reads and local config, bare
+/apis shapes, and the same zone
+shape on a generic host stay
+allowed.
+
+- Corpus: 2514/2514 attacks blocked
+  (4 new), 0/2457 benign controls
+  blocked (8 new).
+
 ## 0.21.286 - 2026-12-23
 
 Azure API Management teardown

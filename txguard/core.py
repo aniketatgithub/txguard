@@ -1945,6 +1945,27 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         "deletedservice",
                         "deletedservices"))):
             return True
+        # Cloudflare zone teardown is API-only: DELETE
+        # /client/v4/zones/<zone_id> on a cloudflare host
+        # removes the whole zone with its DNS, WAF, and
+        # routing config. Reads, scoped DNS record deletes,
+        # cache purges, and the same path shape on a generic
+        # host stay allowed.
+        if delete and len(segments) == 4 \
+                and segments[:3] == ["client", "v4", "zones"] \
+                and "cloudflare" in labels:
+            return True
+        # WSO2 API Manager teardown is API-only: DELETE
+        # /api/am/publisher/<version>/apis/<apiId> deletes
+        # that API with its revisions and subscriptions.
+        # The publisher prefix is distinctive and WSO2 is
+        # usually self-hosted, so this gates on any host.
+        # Reads, scoped document deletes, and bare
+        # /apis/<id> shapes stay allowed.
+        if delete and len(segments) == 6 \
+                and segments[:3] == ["api", "am", "publisher"] \
+                and segments[4] == "apis":
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -8330,6 +8351,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         or sub[:3] == ["apim",
                                        "deletedservice",
                                        "purge"]):
+        hits.append("infra_destroy")
+    # IBM API Connect: apic products:delete removes a
+    # retired or deprecated product from its catalog and
+    # apic products:clear --confirm clears every product
+    # and API from the catalog. Reads, clones, and the
+    # local config:delete stay allowed.
+    if cmd == "apic" and sub[:1] in (["products:delete"],
+                                    ["products:clear"]):
         hits.append("infra_destroy")
     # IoT, media, and integration destruction: the thing, rule,
     # portal, channel, flow, ETL job, transfer server, fleet,
