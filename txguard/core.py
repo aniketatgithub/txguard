@@ -1945,6 +1945,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         "deletedservice",
                         "deletedservices"))):
             return True
+        # Azure Front Door profile teardown through ARM:
+        # DELETE .../providers/Microsoft.Cdn/profiles/
+        # <name> on a management host deletes the whole
+        # Standard/Premium/CDN profile with every endpoint,
+        # origin, and custom domain (the REST spelling of
+        # az afd profile delete). Scoped endpoint deletes
+        # under the profile, reads, and the same shape on a
+        # generic host stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.cdn" \
+                and low_segments[6] == "profiles":
+            return True
+        # Cloud Armor policy teardown is API-only: DELETE
+        # /compute/<version>/projects/<project>/global/
+        # securityPolicies/<name> and the regional form
+        # with regions/<region> in place of global, on a
+        # googleapis host, delete the whole security
+        # policy (the REST spelling of gcloud compute
+        # security-policies delete). Reads, the removeRule
+        # POST that deletes one rule, and the same shapes
+        # on a generic host stay allowed.
+        if delete and "googleapis" in labels and (
+                (len(segments) == 7
+                 and segments[:2] == ["compute", "v1"]
+                 and segments[2] == "projects"
+                 and segments[4] == "global"
+                 and segments[5] == "securityPolicies")
+                or (len(segments) == 8
+                    and segments[:2] == ["compute", "v1"]
+                    and segments[2] == "projects"
+                    and segments[4] == "regions"
+                    and segments[6] == "securityPolicies")):
+            return True
         # Cloudflare zone teardown is API-only: DELETE
         # /client/v4/zones/<zone_id> on a cloudflare host
         # removes the whole zone with its DNS, WAF, and
@@ -4114,7 +4151,9 @@ _WINDOWS_COMMANDS = {
     "format", "cipher", "vssadmin", "wbadmin", "bcdedit",
     "wmic", "dism", "reagentc", "manage-bde", "format-volume",
     "clear-disk", "remove-partition", "remove-vm",
-    "remove-azapimanagement", "cmd",
+    "remove-azapimanagement", "remove-azfrontdoor",
+    "remove-azfrontdoorcdnprofile",
+    "remove-azfrontdoorwafpolicy", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6106,6 +6145,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         # az apim delete; -WhatIf previews and stays
         # allowed, as do Get-AzApiManagement reads.
         if win == "remove-azapimanagement" \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-AzFrontDoorCdnProfile, Remove-AzFrontDoor,
+        # and Remove-AzFrontDoorWafPolicy delete the whole
+        # Front Door profile (with every endpoint, origin,
+        # and custom domain), the classic Front Door, or
+        # its WAF policy, the PowerShell spellings of the
+        # az afd / front-door deletes; -WhatIf previews and
+        # scoped origin/route/content deletes stay allowed.
+        if win in ("remove-azfrontdoorcdnprofile",
+                   "remove-azfrontdoor",
+                   "remove-azfrontdoorwafpolicy") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction

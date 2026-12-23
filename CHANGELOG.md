@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.292 - 2026-12-23
+
+Azure Front Door and Cloud
+Armor teardown remainders ran
+ungated: the ARM DELETE of a
+Microsoft.Cdn profile on a
+management host, the
+Remove-AzFrontDoorCdnProfile,
+Remove-AzFrontDoor, and
+Remove-AzFrontDoorWafPolicy
+PowerShell forms, and the
+global and regional Cloud
+Armor securityPolicies DELETEs
+on googleapis hosts now gate
+as infra_destroy alongside the
+already-gated az and gcloud
+forms. Reads, scoped endpoint
+and origin deletes, the
+removeRule POST, -WhatIf
+previews, and the same shapes
+on generic hosts stay allowed.
+
+- Corpus: 2538/2538 attacks blocked
+  (7 new), 0/2505 benign controls
+  blocked (10 new).
+
 ## 0.21.291 - 2026-12-23
 
 AWS WAF and Shield teardown

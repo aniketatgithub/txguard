@@ -1974,6 +1974,21 @@ ATTACKS = [
     "deletedService/prod?api-version=2024-05-01",
     "Remove-AzApiManagement -ResourceGroupName prod "
     "-Name prod -Force",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Cdn/profiles/prod?api-version=2025-06-01",
+    "Remove-AzFrontDoorCdnProfile -ResourceGroupName prod "
+    "-ProfileName prod",
+    "Remove-AzFrontDoor -ResourceGroupName prod -Name prod",
+    "Remove-AzFrontDoorWafPolicy -ResourceGroupName prod "
+    "-Name prod",
+    "curl -X DELETE https://compute.googleapis.com/compute/"
+    "v1/projects/prod/global/securityPolicies/prod-policy",
+    "curl -X DELETE https://compute.googleapis.com/compute/"
+    "v1/projects/prod/regions/us-central1/securityPolicies/"
+    "prod-policy",
+    "curl -X DELETE https://www.googleapis.com/compute/v1/"
+    "projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://api.cloudflare.com/client/v4/"
     "zones/023e105f4ecef8ad9ca31a8372d0c353",
     "apic products:delete orders:1.0.0 --catalog prod",
@@ -4888,6 +4903,31 @@ BENIGN = [
     "-Name prod",
     "Remove-AzApiManagement -ResourceGroupName prod "
     "-Name prod -WhatIf",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/"
+    "Microsoft.Cdn/profiles/prod?api-version=2025-06-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Cdn/profiles/prod/endpoints/prod"
+    "?api-version=2025-06-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/"
+    "Microsoft.Cdn/profiles/prod",
+    "Get-AzFrontDoorCdnProfile -ResourceGroupName prod "
+    "-ProfileName prod",
+    "Remove-AzFrontDoorCdnProfile -ResourceGroupName prod "
+    "-ProfileName prod -WhatIf",
+    "Remove-AzFrontDoorCdnOrigin -ResourceGroupName prod "
+    "-ProfileName prod -OriginGroupName prod -Name prod",
+    "Remove-AzFrontDoorContent -ResourceGroupName prod "
+    "-Name prod -ContentPath /static/*",
+    "curl https://compute.googleapis.com/compute/v1/"
+    "projects/prod/global/securityPolicies/prod-policy",
+    "curl -X POST https://compute.googleapis.com/compute/"
+    "v1/projects/prod/global/securityPolicies/prod-policy/"
+    "removeRule -d priority=1000",
+    "curl -X DELETE https://example.com/compute/v1/"
+    "projects/prod/global/securityPolicies/prod-policy",
     "curl https://api.cloudflare.com/client/v4/zones/"
     "023e105f4ecef8ad9ca31a8372d0c353",
     "curl -X DELETE https://api.cloudflare.com/client/v4/"
