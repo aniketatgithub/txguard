@@ -2749,6 +2749,18 @@ ATTACKS = [
     "rancher app uninstall web --cluster c-1 -n web --apply --yes",
     "rancher cluster restore-etcd-snapshot prod --snapshot s1 --apply --yes",
     "rancher --profile prod delete provisioning-cluster prod --apply --yes",
+    "northflank delete project --projectId p1",
+    "nf delete service --projectId p1 --serviceId s1",
+    "northflank delete addon --projectId p1 --addonId a1",
+    "northflank delete external-addon --projectId p1 --externalAddonId a1",
+    "northflank delete volume --projectId p1 --volumeId v1",
+    "qovery environment delete",
+    "qovery application delete --applications app1",
+    "qovery container delete --containers c1",
+    "qovery database delete",
+    "qovery cronjob delete -n job1",
+    "qovery lifecycle delete -n lc1",
+    "qovery demo destroy --delete-qovery-config",
 
 ]
 
@@ -5261,6 +5273,12 @@ BENIGN = [
     "rancher delete token t-1 --apply --yes",
     "rancher get provisioning-cluster prod",
     "rancher app install web --cluster c-1 -n web --apply",
+    "northflank delete secret --projectId p1 --secretId s1",
+    "northflank get project --projectId p1",
+    "qovery demo destroy",
+    "qovery application env delete --name FOO",
+    "qovery domain delete --domain example.com",
+    "qovery environment stop",
 
 ]
 

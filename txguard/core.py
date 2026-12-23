@@ -5924,6 +5924,33 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 ["app", "uninstall"],
                 ["cluster", "restore-etcd-snapshot"]):
         hits.append("infra_destroy")
+    # Northflank (nf) and Qovery whole-resource
+    # teardowns: the project, service, addon, or volume
+    # itself, and the Qovery environment or service
+    # itself. Scoped forms stay allowed: one Northflank
+    # secret/context delete, Qovery env var, domain, or
+    # external-secret delete, stop/list reads, and a
+    # plain qovery demo destroy (local k3d only; the
+    # --delete-qovery-config form removes the cloud
+    # config too and gates).
+    if cmd in ("northflank", "nf") and sub[:2] in (
+            ["delete", "project"], ["delete", "service"],
+            ["delete", "addon"],
+            ["delete", "external-addon"],
+            ["delete", "volume"]):
+        hits.append("infra_destroy")
+    if cmd == "qovery" and (
+            sub[:2] in (["environment", "delete"],
+                        ["application", "delete"],
+                        ["container", "delete"],
+                        ["database", "delete"],
+                        ["cronjob", "delete"],
+                        ["lifecycle", "delete"])
+            or (sub[:2] == ["demo", "destroy"] and any(
+                a == "--delete-qovery-config" or
+                a.startswith("--delete-qovery-config=")
+                for a in sub))):
+        hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")
     if cmd == "modal" and sub[:2] in (

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.258 - 2026-12-22
+
+Northflank and Qovery teardowns
+ran ungated. northflank (nf)
+delete project, service, addon,
+external-addon, and volume now
+gate; scoped secret and context
+deletes and reads stay allowed.
+qovery environment, application,
+container, database, cronjob, and
+lifecycle delete now gate, as
+does demo destroy with
+--delete-qovery-config; a plain
+demo destroy (local k3d only),
+env var and domain deletes, and
+stop/list forms stay allowed.
+
+- Corpus: 2287/2287 attacks blocked
+  (12 new), 0/2207 benign controls
+  blocked (6 new).
+
 ## 0.21.257 - 2026-12-22
 
 Two cluster teardowns ran ungated.
