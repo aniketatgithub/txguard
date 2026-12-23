@@ -3352,6 +3352,9 @@ _GLOBAL_VALUE_FLAGS = {
               "-p", "--password"},
     "wrangler": {"--cwd", "-c", "--config", "-e", "--env"},
     "coolify": {"--context", "--token"},
+    "werf": {"--dir", "--config", "--home-dir", "--env",
+             "--kube-context", "--kube-config",
+             "--log-color-mode", "--log-time-format"},
     "firebase": {"-P", "--project", "-c", "--config", "--account"},
     "supabase": {"--workdir", "--profile"},
     "railway": {"-p", "--project", "-e", "--environment",
@@ -5950,6 +5953,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 a == "--delete-qovery-config" or
                 a.startswith("--delete-qovery-config=")
                 for a in sub))):
+        hits.append("infra_destroy")
+    # Werf teardowns: dismiss purges the Helm release
+    # (and optionally the namespace), purge deletes all
+    # project images in the registry including in-use
+    # ones. Cleanup (unused images only), converge/build,
+    # managed-images add, and meta-repo detach/migrate
+    # stay allowed.
+    if cmd == "werf" and sub[:1] in (["dismiss"], ["purge"]):
         hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")

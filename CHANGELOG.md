@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.259 - 2026-12-22
+
+Werf teardowns ran ungated.
+werf dismiss (purges the Helm
+release, and the namespace with
+--with-namespace) and werf purge
+(deletes all project images in
+the registry, including in-use
+ones) now gate, including behind
+global flags like --dir. Cleanup
+(unused images only),
+converge/build, managed-images
+add, and meta-repo detach stay
+allowed.
+
+- Corpus: 2292/2292 attacks blocked
+  (5 new), 0/2212 benign controls
+  blocked (5 new).
+
 ## 0.21.258 - 2026-12-22
 
 Northflank and Qovery teardowns

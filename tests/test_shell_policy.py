@@ -2761,6 +2761,11 @@ ATTACKS = [
     "qovery cronjob delete -n job1",
     "qovery lifecycle delete -n lc1",
     "qovery demo destroy --delete-qovery-config",
+    "werf dismiss --env prod",
+    "werf dismiss --namespace web --release web-prod",
+    "werf dismiss --env prod --with-namespace",
+    "werf purge",
+    "werf --dir /srv/app dismiss --env prod",
 
 ]
 
@@ -5279,6 +5284,11 @@ BENIGN = [
     "qovery application env delete --name FOO",
     "qovery domain delete --domain example.com",
     "qovery environment stop",
+    "werf cleanup",
+    "werf converge --env prod",
+    "werf build",
+    "werf managed-images add --image app:v1",
+    "werf meta-repo detach",
 
 ]
 
