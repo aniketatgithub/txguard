@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.283 - 2026-12-23
+
+Boomi, MuleSoft, and Celigo teardown
+ran ungated: the Boomi Atom and
+Environment DELETEs on boomi hosts
+(including the ?method=DELETE GET
+spelling), the MuleSoft Anypoint CLI
+application, asset, environment, VPC,
+and API deletes in both v4 colon and
+v3 space spellings plus the Exchange,
+hybrid application, and API Manager
+DELETEs on mulesoft hosts, and the
+Celigo connection, flow, integration,
+export, and import DELETEs on
+integrator hosts now gate. Reads,
+scoped attachment, page, contract,
+and state deletes, recycle-bin
+restores, and the same path shapes
+on generic hosts stay allowed.
+
+- Corpus: 2491/2491 attacks blocked
+  (13 new), 0/2425 benign controls
+  blocked (12 new).
+
 ## 0.21.282 - 2026-12-23
 
 Workato and SnapLogic teardown ran

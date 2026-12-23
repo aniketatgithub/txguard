@@ -1791,6 +1791,60 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                          "public", "apim"]
                     and segments[6] == "apim")):
             return True
+        # Boomi teardown is API-only: DELETE
+        # /api/rest/v1/<accountId>/Atom/<id> or
+        # Environment/<id> on a boomi host deletes that
+        # runtime or environment; Boomi also accepts the
+        # delete as a GET with ?method=DELETE, so that
+        # spelling gates too. Component has no DELETE
+        # operation, and scoped attachment detach deletes
+        # and reads stay allowed.
+        if "boomi" in labels and len(segments) == 6 \
+                and segments[:3] == ["api", "rest", "v1"] \
+                and segments[4].lower() in ("atom",
+                                            "environment") \
+                and (delete
+                     or "method=delete" in query.lower()):
+            return True
+        # MuleSoft teardown through the Anypoint APIs:
+        # DELETE /exchange/api/v2/assets/<group>/<asset>
+        # [/version] erases that Exchange asset,
+        # /hybrid/api/v1/applications/<id> deletes the
+        # hybrid application, and /apiplatform/repository/
+        # v2/organizations/<org>/apis/<id> deletes that
+        # API, all on a mulesoft host. Scoped asset page
+        # and resource deletes, contract and tier deletes,
+        # reads, and the same shapes on a generic host
+        # stay allowed.
+        if delete and "mulesoft" in labels and (
+                (len(segments) in (6, 7)
+                 and segments[:4] == ["exchange", "api",
+                                      "v2", "assets"])
+                or (len(segments) == 5
+                    and segments[:4] == ["hybrid", "api",
+                                         "v1",
+                                         "applications"])
+                or (len(segments) == 7
+                    and segments[:4] == ["apiplatform",
+                                         "repository", "v2",
+                                         "organizations"]
+                    and segments[5] == "apis")):
+            return True
+        # Celigo integrator.io teardown is API-only:
+        # DELETE /v1/connections, flows, integrations,
+        # exports, or imports /<id> on an integrator host
+        # sends that resource to the recycle bin and stops
+        # its executions. Reads, recycle-bin restores,
+        # scoped state and lookup-cache data deletes, and
+        # the same path shape on a generic host stay
+        # allowed.
+        if delete and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("connections", "flows",
+                                    "integrations",
+                                    "exports", "imports") \
+                and "integrator" in labels:
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -6905,6 +6959,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project:delete"], ["organization:delete"]):
         hits.append("infra_destroy")
     if cmd == "terminus" and sub[:1] == ["site:delete"]:
+        hits.append("infra_destroy")
+    # MuleSoft Anypoint CLI teardown, both spellings:
+    # v4 colon forms delete a CloudHub, classic, or
+    # standalone application or an Exchange asset, and
+    # v3 space forms also delete an environment, a VPC,
+    # or an API Manager API, none with a confirmation
+    # prompt. Stop, start, list, and describe reads and
+    # scoped asset page deletes stay allowed.
+    if cmd in ("anypoint-cli-v4", "anypoint-cli") and (
+            sub[:1] in (["runtime-mgr:application:delete"],
+                        ["runtime-mgr:cloudhub-application:"
+                         "delete"],
+                        ["runtime-mgr:standalone-application:"
+                         "delete"],
+                        ["exchange:asset:delete"])
+            or sub[:3] in (
+                ["runtime-mgr", "application", "delete"],
+                ["runtime-mgr", "cloudhub-application",
+                 "delete"],
+                ["account", "environment", "delete"],
+                ["cloudhub", "vpc", "delete"],
+                ["api-mgr", "api", "delete"],
+                ["exchange", "asset", "delete"])):
         hits.append("infra_destroy")
     # ClickHouse Cloud service teardown through
     # clickhousectl (alias chctl): the ClickHouse,

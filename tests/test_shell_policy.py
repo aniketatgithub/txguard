@@ -1180,6 +1180,29 @@ ATTACKS = [
     "rest/public/assetapi/project/org/space/proj",
     "curl -X DELETE https://emea.snaplogic.com/api/1/rest/"
     "public/apim/org/apim/myapi",
+    "curl -X DELETE https://api.boomi.com/api/rest/v1/"
+    "acct1/Atom/abc",
+    "curl -X DELETE https://api.platform.gb.boomi.com/api/"
+    "rest/v1/acct1/Environment/abc",
+    "curl https://api.boomi.com/api/rest/v1/acct1/Atom/abc"
+    "?method=DELETE",
+    "anypoint-cli-v4 runtime-mgr:application:delete app1",
+    "anypoint-cli-v4 exchange:asset:delete org/asset",
+    "anypoint-cli runtime-mgr cloudhub-application delete "
+    "app1",
+    "anypoint-cli account environment delete prod",
+    "curl -X DELETE https://anypoint.mulesoft.com/exchange/"
+    "api/v2/assets/org/asset/1.0.0",
+    "curl -X DELETE https://anypoint.mulesoft.com/hybrid/"
+    "api/v1/applications/app1",
+    "curl -X DELETE https://eu1.anypoint.mulesoft.com/"
+    "apiplatform/repository/v2/organizations/org1/apis/"
+    "api1",
+    "curl -X DELETE https://api.integrator.io/v1/flows/abc",
+    "curl -X DELETE https://api.eu.integrator.io/v1/"
+    "integrations/abc",
+    "curl -X DELETE https://api.integrator.io/v1/"
+    "connections/abc",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -4037,6 +4060,24 @@ BENIGN = [
     "rest/public/groups/org/devs",
     "curl -X DELETE https://api.example.com/api/1/rest/"
     "public/assetapi/project/org/space",
+    "curl https://api.boomi.com/api/rest/v1/acct1/Atom/abc",
+    "curl -X DELETE https://api.boomi.com/api/rest/v1/"
+    "acct1/ComponentAtomAttachment/abc",
+    "curl -X DELETE https://api.example.com/api/rest/v1/"
+    "acct1/Atom/abc",
+    "anypoint-cli-v4 runtime-mgr:application:stop app1",
+    "anypoint-cli runtime-mgr application list",
+    "anypoint-cli exchange asset page delete org/asset/home",
+    "curl https://anypoint.mulesoft.com/exchange/api/v2/"
+    "assets/org/asset",
+    "curl -X DELETE https://anypoint.mulesoft.com/exchange/"
+    "api/v2/assets/org/asset/1.0.0/pages/home",
+    "curl -X DELETE https://api.example.com/exchange/api/"
+    "v2/assets/org/asset",
+    "curl https://api.integrator.io/v1/flows/abc",
+    "curl -X POST https://api.integrator.io/v1/recycleBinTTL/"
+    "connections/abc",
+    "curl -X DELETE https://api.example.com/v1/flows/abc",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",
