@@ -1758,6 +1758,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                             "api", "v1",
                                             "dynamictask"])):
             return True
+        # Workato teardown is API-only: DELETE
+        # /api/recipes/<id> (Developer API) and
+        # /api/managed_users/<id>/recipes/<id> (Embedded
+        # API) on a workato host deletes that recipe.
+        # Reads, stopping a recipe, and the same path
+        # shape on a generic host stay allowed.
+        if delete and "workato" in labels and (
+                (len(segments) == 3
+                 and segments[:2] == ["api", "recipes"])
+                or (len(segments) == 5
+                    and segments[:2] == ["api",
+                                         "managed_users"]
+                    and segments[3] == "recipes")):
+            return True
+        # SnapLogic teardown is API-only: DELETE
+        # /api/1/rest/public/assetapi/project/<org>/
+        # <space>[/<project>] sends that project or space
+        # to the Recycle Bin, disables its tasks, and
+        # permanently deletes its Snaplexes; DELETE
+        # /api/1/rest/public/apim/<org>/apim/<name>
+        # deletes that APIM API. Reads, scoped ACL and
+        # group deletes, and the same path shape on a
+        # generic host stay allowed.
+        if delete and "snaplogic" in labels and (
+                (len(segments) in (8, 9)
+                 and segments[:6] == ["api", "1", "rest",
+                                      "public", "assetapi",
+                                      "project"])
+                or (len(segments) == 8
+                    and segments[:5] == ["api", "1", "rest",
+                                         "public", "apim"]
+                    and segments[6] == "apim")):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \

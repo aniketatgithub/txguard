@@ -1170,6 +1170,16 @@ ATTACKS = [
     "saas/api/v2/workflow/abc",
     "curl -X DELETE https://app2.informaticacloud.com/"
     "saas/batch-mapping/api/v1/dynamictask/abc",
+    "curl -X DELETE https://app.workato.com/api/recipes/123",
+    "curl -X DELETE https://app.eu.workato.com/api/recipes/123",
+    "curl -X DELETE https://app.workato.com/api/"
+    "managed_users/456/recipes/123",
+    "curl -X DELETE https://elastic.snaplogic.com/api/1/"
+    "rest/public/assetapi/project/org/space",
+    "curl -X DELETE https://elastic.snaplogic.com/api/1/"
+    "rest/public/assetapi/project/org/space/proj",
+    "curl -X DELETE https://emea.snaplogic.com/api/1/rest/"
+    "public/apim/org/apim/myapi",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -4016,6 +4026,17 @@ BENIGN = [
     "saas/api/v2/connection/abc",
     "curl -X DELETE https://app2.informaticacloud.com/"
     "saas/api/v2/fwConfig/abc",
+    "curl https://app.workato.com/api/recipes/123",
+    "curl -X PUT https://app.workato.com/api/recipes/123/stop",
+    "curl -X DELETE https://api.example.com/api/recipes/123",
+    "curl https://elastic.snaplogic.com/api/1/rest/public/"
+    "assetapi/project/org/space",
+    "curl -X DELETE https://elastic.snaplogic.com/api/1/"
+    "rest/public/assetapi/acl/org/space/proj",
+    "curl -X DELETE https://elastic.snaplogic.com/api/1/"
+    "rest/public/groups/org/devs",
+    "curl -X DELETE https://api.example.com/api/1/rest/"
+    "public/assetapi/project/org/space",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

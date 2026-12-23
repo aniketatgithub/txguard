@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.282 - 2026-12-23
+
+Workato and SnapLogic teardown ran
+ungated: the API-only Workato recipe
+DELETEs (Developer and Embedded APIs)
+on workato hosts and the SnapLogic
+project, space, and APIM API DELETEs
+on snaplogic hosts now gate. API
+reads, stopping a recipe, scoped ACL
+and group deletes, and the same DELETE
+path shapes on generic hosts stay
+allowed.
+
+- Corpus: 2478/2478 attacks blocked
+  (6 new), 0/2413 benign controls
+  blocked (7 new).
+
 ## 0.21.281 - 2026-12-23
 
 Segment and Informatica IICS teardown
