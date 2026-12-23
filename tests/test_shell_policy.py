@@ -2774,6 +2774,17 @@ ATTACKS = [
     "porter uninstall web --delete",
     "porter uninstall --force-delete",
     "porter installations uninstall web",
+    "sevalla apps delete app1 --confirm",
+    "sevalla databases delete db1 --confirm",
+    "sevalla static-sites delete site1 --confirm",
+    "sevalla load-balancers delete lb1 --confirm",
+    "sevalla object-storage delete bucket1 --confirm",
+    "sevalla pipelines delete pipe1 --confirm",
+    "sevalla --json apps delete app1 --confirm",
+    "sevalla --api-url https://api.example databases delete db1 --confirm",
+    "zeabur project delete --id proj1 -y",
+    "zeabur service delete --id svc1 -y",
+    "npx zeabur@latest project delete --id proj1 -y",
 
 ]
 
@@ -5304,6 +5315,14 @@ BENIGN = [
     "porter installations list",
     "porter installations delete web",
     "porter credentials delete azure",
+    "sevalla apps delete app1 --confirm --dry-run",
+    "sevalla projects delete proj1 --confirm",
+    "sevalla webhooks delete hook1 --confirm",
+    "sevalla api-keys delete key1 --confirm",
+    "sevalla apps suspend app1",
+    "sevalla apps list",
+    "zeabur project list",
+    "zeabur service restart --id svc1",
 
 ]
 

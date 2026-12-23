@@ -3261,6 +3261,7 @@ _GLOBAL_VALUE_FLAGS = {
            "--token", "--as", "--as-group", "--config"},
     "kubeadm": {"--kubeconfig", "--rootfs", "-v", "--v"},
     "rancher": {"--profile"},
+    "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
     "openshift-install": {"--dir", "--log-level"},
     "linode-cli": {"--as-user", "--config", "--token"},
@@ -3625,6 +3626,7 @@ _GLOBAL_BOOLEAN_FLAGS = {
     # a short cluster ending in the -l value flag.
     "ip": {"-all", "-j", "-br", "-d", "-s", "-o", "-h"},
     "kapp": {"--json"},
+    "sevalla": {"--json"},
 }
 
 
@@ -5983,6 +5985,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "porter" and (
             sub[:1] == ["uninstall"]
             or sub[:2] == ["installations", "uninstall"]):
+        hits.append("infra_destroy")
+    # Sevalla and Zeabur whole-resource teardowns: the
+    # app, database (data and snapshot backups),
+    # static site, load balancer, object-storage
+    # bucket, or pipeline (with its preview apps)
+    # itself, and the Zeabur project or service
+    # itself, bare or through the npx zeabur@latest
+    # runner. Scoped forms stay allowed: Sevalla
+    # project grouping, webhook, api-key, registry,
+    # global-env-var, and usage-alert deletes, app
+    # suspend, --dry-run forms, and list reads.
+    if cmd == "sevalla" and not dry_run and sub[:2] in (
+            ["apps", "delete"], ["databases", "delete"],
+            ["static-sites", "delete"],
+            ["load-balancers", "delete"],
+            ["object-storage", "delete"],
+            ["pipelines", "delete"]):
+        hits.append("infra_destroy")
+    if db_cmd == "zeabur" and db_sub[:2] in (
+            ["project", "delete"], ["service", "delete"]):
         hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")

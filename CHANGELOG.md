@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.261 - 2026-12-22
+
+Sevalla and Zeabur teardowns
+ran ungated. sevalla apps,
+databases, static-sites,
+load-balancers, object-storage,
+and pipelines delete now gate,
+including behind the global
+--json and --api-url flags, as
+do zeabur project and service
+delete, bare or through the
+npx zeabur@latest runner.
+Scoped project-grouping,
+webhook, and api-key deletes,
+app suspend, --dry-run forms,
+and list reads stay allowed.
+
+- Corpus: 2311/2311 attacks blocked
+  (11 new), 0/2227 benign controls
+  blocked (8 new).
+
 ## 0.21.260 - 2026-12-22
 
 HCP Waypoint, legacy Waypoint,
