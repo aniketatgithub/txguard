@@ -3414,6 +3414,9 @@ _GLOBAL_VALUE_FLAGS = {
     "clickhousectl": {"--org", "--organization"},
     "chctl": {"--org", "--organization"},
     "tb": {"--token", "--host"},
+    "xata": {"--profile", "--organization", "--project"},
+    "fauna": {"-d", "--database", "--secret", "--account-key",
+              "--user"},
     "rake": {"-f", "--rakefile", "-I", "--libdir", "-r",
              "--require", "-C", "--directory"},
     "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
@@ -6534,6 +6537,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] == ["workspace", "delete"]
             or (sub[:2] == ["workspace", "clear"]
                 and "--cloud" in sub[2:])):
+        hits.append("infra_destroy")
+    # Xata whole-project and whole-organization
+    # teardown: project delete removes the project and
+    # its associated resources, organization delete is
+    # the immediate destructive variant. Branch delete
+    # is the preview-branch precedent and stays allowed,
+    # as do list reads and scoped invitation deletes.
+    if cmd == "xata" and sub[:2] in (
+            ["project", "delete"],
+            ["organization", "delete"]):
+        hits.append("infra_destroy")
+    # Fauna database teardown: database delete (alias
+    # db) makes the data inaccessible and recursively
+    # deletes scoped keys and child databases; the
+    # legacy delete-database form is still in the wild.
+    # List and create reads and scoped key deletes stay
+    # allowed.
+    if cmd == "fauna" and (
+            sub[:2] in (["database", "delete"],
+                        ["db", "delete"])
+            or sub[:1] == ["delete-database"]):
         hits.append("infra_destroy")
     if cmd == "helmfile" and sub[:1] in (
             ["destroy"], ["delete"]) and not dry_run:

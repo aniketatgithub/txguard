@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.267 - 2026-12-23
+
+Xata and Fauna whole-database
+teardown ran ungated. xata
+project delete and organization
+delete now gate, as do fauna
+database delete (alias db) and
+the legacy delete-database form.
+Scoped forms stay allowed: list
+reads, branch delete, invitation
+deletes, database create, and
+scoped key deletes.
+
+- Corpus: 2352/2352 attacks blocked
+  (6 new), 0/2275 benign controls
+  blocked (8 new).
+
 ## 0.21.266 - 2026-12-23
 
 ClickHouse Cloud and Tinybird
