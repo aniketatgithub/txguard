@@ -1982,6 +1982,14 @@ ATTACKS = [
     "Remove-AzFrontDoor -ResourceGroupName prod -Name prod",
     "Remove-AzFrontDoorWafPolicy -ResourceGroupName prod "
     "-Name prod",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/applicationGateways/prod"
+    "?api-version=2024-05-01",
+    "Remove-AzApplicationGateway -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzApplicationGatewayFirewallPolicy "
+    "-ResourceGroupName prod -Name prod",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -4921,6 +4929,28 @@ BENIGN = [
     "-ProfileName prod -OriginGroupName prod -Name prod",
     "Remove-AzFrontDoorContent -ResourceGroupName prod "
     "-Name prod -ContentPath /static/*",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "applicationGateways/prod?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/applicationGateways/prod/"
+    "httpListeners/prod?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "applicationGateways/prod?api-version=2024-05-01",
+    "Get-AzApplicationGateway -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzApplicationGateway -ResourceGroupName prod "
+    "-Name prod -WhatIf",
+    "Get-AzApplicationGatewayFirewallPolicy "
+    "-ResourceGroupName prod -Name prod",
+    "Remove-AzApplicationGatewayFirewallPolicy "
+    "-ResourceGroupName prod -Name prod -WhatIf",
+    "az network application-gateway http-listener delete "
+    "--gateway-name prod --resource-group prod --name prod",
+    "gcloud compute forwarding-rules list",
+    "gcloud compute forwarding-rules describe prod --global",
     "curl https://compute.googleapis.com/compute/v1/"
     "projects/prod/global/securityPolicies/prod-policy",
     "curl -X POST https://compute.googleapis.com/compute/"

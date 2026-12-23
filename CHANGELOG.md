@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.293 - 2026-12-23
+
+Azure Application Gateway
+teardown remainders ran
+ungated: the ARM DELETE of a
+Microsoft.Network
+applicationGateways resource
+on a management host and the
+Remove-AzApplicationGateway
+and
+Remove-AzApplicationGatewayFirewallPolicy
+PowerShell forms now gate as
+infra_destroy alongside the
+already-gated az and gcloud
+forms. Reads, scoped listener
+deletes, -WhatIf previews, and
+the same shape on a generic
+host stay allowed.
+
+- Corpus: 2541/2541 attacks blocked
+  (3 new), 0/2515 benign controls
+  blocked (10 new).
+
 ## 0.21.292 - 2026-12-23
 
 Azure Front Door and Cloud

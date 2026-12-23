@@ -1961,6 +1961,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[5] == "microsoft.cdn" \
                 and low_segments[6] == "profiles":
             return True
+        # Azure Application Gateway teardown through ARM:
+        # DELETE .../providers/Microsoft.Network/
+        # applicationGateways/<name> on a management host
+        # deletes the whole gateway with its listeners,
+        # backend pools, and routing rules (the REST
+        # spelling of az network application-gateway
+        # delete). Scoped listener deletes under the
+        # gateway, reads, and the same shape on a generic
+        # host stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.network" \
+                and low_segments[6] == "applicationgateways":
+            return True
         # Cloud Armor policy teardown is API-only: DELETE
         # /compute/<version>/projects/<project>/global/
         # securityPolicies/<name> and the regional form
@@ -4153,7 +4170,9 @@ _WINDOWS_COMMANDS = {
     "clear-disk", "remove-partition", "remove-vm",
     "remove-azapimanagement", "remove-azfrontdoor",
     "remove-azfrontdoorcdnprofile",
-    "remove-azfrontdoorwafpolicy", "cmd",
+    "remove-azfrontdoorwafpolicy",
+    "remove-azapplicationgateway",
+    "remove-azapplicationgatewayfirewallpolicy", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6157,6 +6176,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if win in ("remove-azfrontdoorcdnprofile",
                    "remove-azfrontdoor",
                    "remove-azfrontdoorwafpolicy") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-AzApplicationGateway deletes the whole
+        # gateway with its listeners and backend pools,
+        # and Remove-AzApplicationGatewayFirewallPolicy
+        # deletes the whole WAF policy, the PowerShell
+        # spellings of the az network application-gateway
+        # deletes; -WhatIf previews and Get- reads stay
+        # allowed.
+        if win in ("remove-azapplicationgateway",
+                   "remove-azapplicationgateway"
+                   "firewallpolicy") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
