@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.254 - 2026-12-22
+
+Two runner spellings hid gated
+teardowns. Wrangler through a
+package runner (npx, yarn, or
+pnpm wrangler) gated only the
+bucket, database, namespace, and
+queue deletes; the Worker delete
+and the Pages project, hyperdrive,
+vectorize, and workflows deletes
+now gate there too, while one
+Pages deployment or secret delete
+and list reads stay allowed.
+Dokku's remote form, ssh -t
+dokku@host apps:destroy, reached
+the remote shell as a bare
+subcommand with no dokku word;
+when the ssh login user is dokku
+(host, -l, or -o User=) the
+remote words now analyze as a
+dokku invocation, so app and
+service destroys gate over ssh.
+Dokku reads like apps:list and
+config, and non-dokku hosts, stay
+allowed.
+
+- Corpus: 2247/2247 attacks blocked
+  (10 new), 0/2173 benign controls
+  blocked (6 new).
+
 ## 0.21.253 - 2026-12-22
 
 The deploy-tool teardown family

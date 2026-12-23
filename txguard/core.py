@@ -4529,11 +4529,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (db_sub[:1] == ["firestore:delete"]
                 and "--all-collections" in db_sub)):
         hits.append("infra_destroy")
-    if db_cmd == "wrangler" and db_sub[:3] in (
-            ["r2", "bucket", "delete"],
-            ["kv", "namespace", "delete"]) or (
-            db_cmd == "wrangler" and db_sub[:2] in (
-                ["d1", "delete"], ["queues", "delete"])):
+    # Wrangler through a package runner (npx/yarn/pnpm
+    # wrangler ...) carries the same whole-resource deletes
+    # as the bare binary: the Worker itself, a Pages
+    # project, and the hyperdrive, vectorize, and
+    # workflows resources, next to the bucket, database,
+    # namespace, and queue forms. One Pages deployment or
+    # secret delete and list reads stay allowed.
+    if db_cmd == "wrangler" and (
+            db_sub[:1] == ["delete"]
+            or db_sub[:3] in (
+                ["r2", "bucket", "delete"],
+                ["kv", "namespace", "delete"],
+                ["pages", "project", "delete"])
+            or db_sub[:2] in (
+                ["d1", "delete"], ["queues", "delete"],
+                ["hyperdrive", "delete"],
+                ["vectorize", "delete"],
+                ["workflows", "delete"])):
         hits.append("infra_destroy")
     if db_cmd == "surge" and db_sub[:1] == ["teardown"]:
         hits.append("infra_destroy")
@@ -8592,20 +8605,43 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if inner:
             hits.extend(shell_denylist_hits(inner, depth + 1))
     # ssh host 'cmd' runs the trailing words on the remote shell.
+    # Dokku's documented remote form, ssh -t dokku@host
+    # apps:destroy <app> (the --force flag rides after --),
+    # reaches the remote shell as a bare subcommand with no
+    # dokku word, so when the login user is dokku (in the
+    # host, -l, or -o User=) the remote words are analyzed
+    # as a dokku invocation. Reads like apps:list and
+    # config, and non-dokku hosts, stay allowed.
     if depth < 3 and cmd == "ssh":
         rest = list(args)
         ssh_value_flags = {"-b", "-c", "-D", "-E", "-e", "-F", "-I",
                            "-i", "-J", "-L", "-l", "-m", "-O", "-o",
                            "-p", "-Q", "-R", "-S", "-W", "-w"}
+        login_user = ""
         while rest and rest[0].startswith("-") and rest[0] != "-":
             flag = rest.pop(0)
             if flag in ssh_value_flags and rest:
-                rest.pop(0)
+                value = rest.pop(0)
+                if flag == "-l":
+                    login_user = value
+                elif flag == "-o" and value.lower().startswith(
+                        "user="):
+                    login_user = value[5:]
+            elif flag.startswith("-l") and len(flag) > 2:
+                login_user = flag[2:]
+            elif flag.startswith("-o") and flag[2:].lower(
+                    ).startswith("user="):
+                login_user = flag[7:]
         if rest:
+            host = rest[0]
+            if "@" in host:
+                login_user = host.split("@", 1)[0]
             remote = rest[1:]  # drop the host
             if remote and remote[0] == "--":
                 remote = remote[1:]
             if remote:
+                if login_user == "dokku":
+                    remote = ["dokku"] + remote
                 hits.extend(shell_denylist_hits(
                     " ".join(remote), depth + 1))
     # Interpreter one-liners that delete trees by API name, or a

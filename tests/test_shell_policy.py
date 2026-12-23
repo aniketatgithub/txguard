@@ -2711,6 +2711,16 @@ ATTACKS = [
     "cf delete-service mydb -f",
     "cf zones delete abc123 --force",
     "cf accounts delete abc123 --force",
+    "npx wrangler delete prod-worker",
+    "npx wrangler pages project delete prod",
+    "yarn wrangler hyperdrive delete abc123",
+    "pnpm wrangler vectorize delete prod-index",
+    "npx wrangler workflows delete prod",
+    "ssh -t dokku@host apps:destroy prod --force",
+    "ssh dokku@host postgres:destroy prod-db",
+    "ssh dokku@host -- apps:destroy prod -- --force",
+    "ssh -l dokku host apps:destroy prod",
+    "ssh -o User=dokku host redis:destroy prod-cache",
 
 ]
 
@@ -3546,6 +3556,13 @@ BENIGN = [
     "wrangler secret delete OLD_KEY",
     "wrangler pages deployment delete abc123 "
     "--project-name prod",
+    "npx wrangler pages project list",
+    "npx wrangler secret delete OLD_KEY",
+    "npx wrangler pages deployment delete abc123 "
+    "--project-name prod",
+    "ssh dokku@host apps:list",
+    "ssh dokku@host config prod",
+    "ssh user@host apps:destroy prod",
     "nats stream ls",
     "nats kv ls",
     "nats kv del CONFIG old_key -f",
