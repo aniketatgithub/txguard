@@ -1990,6 +1990,28 @@ ATTACKS = [
     "-Name prod",
     "Remove-AzApplicationGatewayFirewallPolicy "
     "-ResourceGroupName prod -Name prod",
+    "az network firewall policy delete --resource-group prod-rg "
+    "--name prod",
+    "gcloud compute network-firewall-policies delete prod-policy "
+    "--global",
+    "gcloud beta compute network-firewall-policies delete "
+    "prod-policy --region=us-central1",
+    "Remove-AzFirewall -ResourceGroupName prod -Name prod -Force",
+    "Remove-AzFirewallPolicy -ResourceGroupName prod -Name prod "
+    "-Force",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/azureFirewalls/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/firewallPolicies/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://compute.googleapis.com/compute/"
+    "v1/projects/prod/global/firewallPolicies/prod-policy",
+    "curl -X DELETE https://compute.googleapis.com/compute/"
+    "v1/projects/prod/regions/us-central1/firewallPolicies/"
+    "prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -4947,6 +4969,37 @@ BENIGN = [
     "-ResourceGroupName prod -Name prod",
     "Remove-AzApplicationGatewayFirewallPolicy "
     "-ResourceGroupName prod -Name prod -WhatIf",
+    "az network firewall policy show --resource-group prod-rg "
+    "--name prod",
+    "az network firewall application-rule delete "
+    "--resource-group prod-rg --firewall-name prod "
+    "--collection-name c1 --name r1",
+    "gcloud compute network-firewall-policies describe "
+    "prod-policy --global",
+    "gcloud compute network-firewall-policies rules delete 10 "
+    "--firewall-policy=prod-policy --global-firewall-policy",
+    "gcloud compute network-firewall-policies associations "
+    "delete --firewall-policy=prod-policy --name=assoc1",
+    "Get-AzFirewall -ResourceGroupName prod -Name prod",
+    "Remove-AzFirewall -ResourceGroupName prod -Name prod "
+    "-WhatIf",
+    "Get-AzFirewallPolicy -ResourceGroupName prod -Name prod",
+    "Remove-AzFirewallPolicy -ResourceGroupName prod -Name prod "
+    "-WhatIf",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "azureFirewalls/prod?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/firewallPolicies/prod/"
+    "ruleCollectionGroups/prod?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "azureFirewalls/prod?api-version=2024-05-01",
+    "curl https://compute.googleapis.com/compute/v1/"
+    "projects/prod/global/firewallPolicies/prod-policy",
+    "curl -X DELETE https://example.com/compute/v1/"
+    "projects/prod/global/firewallPolicies/prod-policy",
     "az network application-gateway http-listener delete "
     "--gateway-name prod --resource-group prod --name prod",
     "gcloud compute forwarding-rules list",

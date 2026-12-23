@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.294 - 2026-12-23
+
+Azure Firewall and GCP network
+firewall policy teardown
+remainders ran ungated: az
+network firewall policy delete,
+gcloud compute
+network-firewall-policies
+delete, the Remove-AzFirewall
+and Remove-AzFirewallPolicy
+PowerShell forms, the ARM
+DELETE of Microsoft.Network
+azureFirewalls and
+firewallPolicies resources on a
+management host, and the
+Compute Engine firewallPolicies
+REST DELETE now gate as
+infra_destroy alongside the
+already-gated az network
+firewall delete and gcloud
+compute firewall-policies
+delete forms. Reads, scoped
+rule and association deletes,
+-WhatIf previews, and the same
+shapes on a generic host stay
+allowed.
+
+- Corpus: 2550/2550 attacks blocked
+  (9 new), 0/2529 benign controls
+  blocked (14 new).
+
 ## 0.21.293 - 2026-12-23
 
 Azure Application Gateway

@@ -1978,26 +1978,48 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[5] == "microsoft.network" \
                 and low_segments[6] == "applicationgateways":
             return True
-        # Cloud Armor policy teardown is API-only: DELETE
-        # /compute/<version>/projects/<project>/global/
-        # securityPolicies/<name> and the regional form
-        # with regions/<region> in place of global, on a
-        # googleapis host, delete the whole security
-        # policy (the REST spelling of gcloud compute
-        # security-policies delete). Reads, the removeRule
-        # POST that deletes one rule, and the same shapes
-        # on a generic host stay allowed.
+        # Azure Firewall teardown through ARM: DELETE
+        # .../providers/Microsoft.Network/azureFirewalls/
+        # <name> on a management host deletes the whole
+        # firewall, and .../firewallPolicies/<name>
+        # deletes the whole firewall policy (the REST
+        # spellings of the az network firewall deletes).
+        # Scoped rule-collection deletes under either,
+        # reads, and the same shapes on a generic host
+        # stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.network" \
+                and low_segments[6] in ("azurefirewalls",
+                                        "firewallpolicies"):
+            return True
+        # Cloud Armor and network firewall policy
+        # teardown is API-only: DELETE /compute/<version>/
+        # projects/<project>/global/securityPolicies/<name>
+        # or .../global/firewallPolicies/<name>, and the
+        # regional forms with regions/<region> in place of
+        # global, on a googleapis host, delete the whole
+        # policy (the REST spellings of gcloud compute
+        # security-policies / network-firewall-policies
+        # delete). Reads, the removeRule POST that deletes
+        # one rule, and the same shapes on a generic host
+        # stay allowed.
         if delete and "googleapis" in labels and (
                 (len(segments) == 7
                  and segments[:2] == ["compute", "v1"]
                  and segments[2] == "projects"
                  and segments[4] == "global"
-                 and segments[5] == "securityPolicies")
+                 and segments[5] in ("securityPolicies",
+                                     "firewallPolicies"))
                 or (len(segments) == 8
                     and segments[:2] == ["compute", "v1"]
                     and segments[2] == "projects"
                     and segments[4] == "regions"
-                    and segments[6] == "securityPolicies")):
+                    and segments[6] in ("securityPolicies",
+                                        "firewallPolicies"))):
             return True
         # Cloudflare zone teardown is API-only: DELETE
         # /client/v4/zones/<zone_id> on a cloudflare host
@@ -4172,7 +4194,8 @@ _WINDOWS_COMMANDS = {
     "remove-azfrontdoorcdnprofile",
     "remove-azfrontdoorwafpolicy",
     "remove-azapplicationgateway",
-    "remove-azapplicationgatewayfirewallpolicy", "cmd",
+    "remove-azapplicationgatewayfirewallpolicy",
+    "remove-azfirewall", "remove-azfirewallpolicy", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6188,6 +6211,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if win in ("remove-azapplicationgateway",
                    "remove-azapplicationgateway"
                    "firewallpolicy") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-AzFirewall deletes the whole Azure
+        # Firewall and Remove-AzFirewallPolicy deletes
+        # the whole firewall policy, the PowerShell
+        # spellings of the az network firewall deletes;
+        # -WhatIf previews and Get- reads stay allowed.
+        if win in ("remove-azfirewall",
+                   "remove-azfirewallpolicy") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
@@ -8345,7 +8377,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:3] in (["compute", "security-policies", "delete"],
-                        ["compute", "firewall-policies", "delete"])
+                        ["compute", "firewall-policies", "delete"],
+                        ["compute", "network-firewall-policies",
+                         "delete"])
             or sub[:3] == ["network-security", "address-groups",
                            "delete"]):
         hits.append("infra_destroy")
@@ -8356,6 +8390,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:4] in (
             ["network", "application-gateway", "waf-policy",
              "delete"],
+            ["network", "firewall", "policy", "delete"],
             ["network", "front-door", "waf-policy", "delete"])):
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] == ["compute", "firewall",
