@@ -1213,6 +1213,19 @@ ATTACKS = [
     "organizations/org1/environments/prod",
     "curl -X DELETE https://apigee.googleapis.com/v1/"
     "organizations/org1/apis/myapi",
+    "curl -X DELETE https://dashboard.tyk.io/api/apis/"
+    "api1",
+    "curl -X DELETE https://dashboard.tyk.io/api/apis/"
+    "oas/api1?purge=true",
+    "curl -X DELETE https://dashboard.tyk.io/api/apis/"
+    "streams/api1",
+    "curl -X DELETE https://gw.example.com/tyk/apis/api1",
+    "curl -X DELETE https://gw.example.com/tyk/apis/oas/"
+    "api1",
+    "curl -X DELETE https://apim.example.com/management/"
+    "organizations/org1/environments/env1/apis/api1",
+    "curl -X DELETE https://apim.example.com/management/"
+    "organizations/org1/environments/env1/v4/apis/api1",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -4101,6 +4114,21 @@ BENIGN = [
     "organizations/org1/envgroups/g1/attachments/a1",
     "curl -X DELETE https://api.example.com/v1/"
     "organizations/org1/apis/myapi",
+    "curl https://dashboard.tyk.io/api/apis/api1",
+    "curl -X DELETE https://api.example.com/api/apis/"
+    "api1",
+    "curl -X DELETE https://dashboard.tyk.io/api/apis/"
+    "oauth/api1/client1",
+    "curl -X DELETE https://gw.example.com/tyk/cache/"
+    "api1",
+    "curl https://apim.example.com/management/"
+    "organizations/org1/environments/env1/apis/api1",
+    "curl -X DELETE https://apim.example.com/management/"
+    "organizations/org1/environments/env1/apis/api1/"
+    "plans/plan1",
+    "curl -X DELETE https://api.example.com/apis/api1",
+    "curl -X DELETE https://api.example.com/management/"
+    "organizations/org1/environments/env1/plans/plan1",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

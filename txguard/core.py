@@ -1873,6 +1873,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[3] in ("environments", "apis") \
                 and any("apigee" in label for label in labels):
             return True
+        # Tyk teardown is API-only: DELETE /api/apis/<id>,
+        # /api/apis/oas/<id>, and /api/apis/streams/<id> on
+        # a tyk host (Dashboard) deletes that API, and the
+        # Gateway forms DELETE /tyk/apis/<id> and
+        # /tyk/apis/oas/<id> carry a distinctive prefix, so
+        # they gate on any host. Reads, scoped OAuth client
+        # and cache deletes, and the bare Dashboard shape
+        # on a generic host stay allowed.
+        if delete and (
+                ("tyk" in labels and (
+                    (len(segments) == 3
+                     and segments[:2] == ["api", "apis"])
+                    or (len(segments) == 4
+                        and segments[:2] == ["api", "apis"]
+                        and segments[2] in ("oas", "streams"))))
+                or (len(segments) == 3
+                    and segments[:2] == ["tyk", "apis"])
+                or (len(segments) == 4
+                    and segments[:3] == ["tyk", "apis",
+                                         "oas"])):
+            return True
+        # Gravitee APIM teardown is API-only: DELETE
+        # /management/organizations/<org>/environments/
+        # <env>/apis/<api> and the v4 form with /v4/ before
+        # apis delete that API. The management prefix is
+        # distinctive and APIM is usually self-hosted, so
+        # this gates on any host. Reads, scoped plan
+        # deletes, and bare /apis/<id> shapes stay allowed.
+        if delete and (
+                (len(segments) == 7
+                 and segments[0] == "management"
+                 and segments[1] == "organizations"
+                 and segments[3] == "environments"
+                 and segments[5] == "apis")
+                or (len(segments) == 8
+                    and segments[0] == "management"
+                    and segments[1] == "organizations"
+                    and segments[3] == "environments"
+                    and segments[5] == "v4"
+                    and segments[6] == "apis")):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \

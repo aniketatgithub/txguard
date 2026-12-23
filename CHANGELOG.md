@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.285 - 2026-12-23
+
+Tyk and Gravitee teardown ran
+ungated: the Tyk Dashboard API,
+OAS API, and streams API DELETEs
+on tyk hosts, the Tyk Gateway
+/tyk/apis DELETEs on any host, and
+the Gravitee APIM management API
+deletes in both the plain and v4
+forms now gate. Reads, scoped OAuth
+client, cache, and plan deletes,
+and the bare Dashboard shape on a
+generic host stay allowed.
+
+- Corpus: 2504/2504 attacks blocked
+  (7 new), 0/2441 benign controls
+  blocked (8 new).
+
 ## 0.21.284 - 2026-12-23
 
 Kong and Apigee teardown ran
