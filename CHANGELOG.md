@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.288 - 2026-12-23
+
+Fastly, Akamai, and Imperva
+teardown ran ungated: the Fastly
+service DELETE on fastly hosts,
+the Akamai /papi/v1/ property and
+include DELETEs, and the Imperva
+site delete forms (v1 POST and
+sites-mgmt v3 DELETE) on imperva
+hosts now gate. Reads, cache
+purges, version-scoped config
+deletes, cancelling a pending
+activation, site config, scoped
+domain deletes, and the same path
+shapes on generic hosts stay
+allowed.
+
+- Corpus: 2519/2519 attacks blocked
+  (5 new), 0/2467 benign controls
+  blocked (10 new).
+
 ## 0.21.287 - 2026-12-23
 
 Cloudflare, IBM API Connect, and

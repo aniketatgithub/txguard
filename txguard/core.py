@@ -1966,6 +1966,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "am", "publisher"] \
                 and segments[4] == "apis":
             return True
+        # Fastly service teardown is API-only: DELETE
+        # /service/<service_id> on a fastly host deletes the
+        # whole service with all its versions. Reads, cache
+        # purges, version-scoped config deletes, and the same
+        # path shape on a generic host stay allowed.
+        if delete and len(segments) == 2 \
+                and segments[0] == "service" \
+                and "fastly" in labels:
+            return True
+        # Akamai property teardown is API-only: DELETE
+        # /papi/v1/properties/<propertyId> or
+        # /papi/v1/includes/<includeId> deletes the whole
+        # property or include. The EdgeGrid hostname is
+        # per-account, so the distinctive /papi/v1/ prefix
+        # carries the check on any host. Reads and cancelling
+        # a pending activation stay allowed.
+        if delete and len(segments) == 4 \
+                and segments[:2] == ["papi", "v1"] \
+                and segments[2] in ("properties", "includes"):
+            return True
+        # Imperva site teardown is API-only: POST
+        # /api/prov/v1/sites/delete (v1 form, site_id in the
+        # body) and DELETE /sites-mgmt/v3/sites/<siteId> on
+        # an imperva host remove the site from protection.
+        # Reads, site config, scoped domain deletes, and the
+        # bare /v3/sites shape on a generic host stay allowed.
+        if "imperva" in labels and (
+                (method == "POST" and segments == ["api", "prov",
+                                                   "v1", "sites",
+                                                   "delete"])
+                or (delete and len(segments) == 4
+                    and segments[:3] == ["sites-mgmt", "v3",
+                                         "sites"])):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \

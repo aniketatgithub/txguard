@@ -1973,6 +1973,15 @@ ATTACKS = [
     "apic products:clear --confirm prod",
     "curl -X DELETE https://gw.example.com/api/am/"
     "publisher/v4/apis/abc123",
+    "curl -X DELETE https://api.fastly.com/service/abc123",
+    "curl -X DELETE https://akab-x.luna.akamaiapis.net/"
+    "papi/v1/properties/prp_123",
+    "curl -X DELETE https://akab-x.luna.akamaiapis.net/"
+    "papi/v1/includes/inc_123",
+    "curl -X POST https://my.imperva.com/api/prov/v1/"
+    "sites/delete -d site_id=123",
+    "curl -X DELETE https://api.imperva.com/sites-mgmt/"
+    "v3/sites/123",
     "aws iam delete-group --group-name prod",
     "aws iam delete-policy --policy-arn "
     "arn:aws:iam::123:policy/prod",
@@ -4863,6 +4872,23 @@ BENIGN = [
     "curl https://gw.example.com/api/am/publisher/v4/"
     "apis/abc123",
     "curl -X DELETE https://example.com/apis/abc123",
+    "curl https://api.fastly.com/service/abc123",
+    "curl -X POST https://api.fastly.com/service/abc123/"
+    "purge_all",
+    "curl -X DELETE https://api.fastly.com/service/abc123/"
+    "version/3/backend/origin1",
+    "curl -X DELETE https://example.com/service/abc123",
+    "curl https://akab-x.luna.akamaiapis.net/papi/v1/"
+    "properties/prp_123",
+    "curl -X DELETE https://akab-x.luna.akamaiapis.net/"
+    "papi/v1/properties/prp_123/activations/atv_1",
+    "curl -X POST https://my.imperva.com/api/prov/v1/"
+    "sites/list",
+    "curl -X POST https://my.imperva.com/api/prov/v1/"
+    "sites/configure -d site_id=123",
+    "curl -X DELETE https://api.imperva.com/sites-mgmt/"
+    "v3/sites/123/domains/456",
+    "curl -X DELETE https://example.com/v3/sites/123",
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",
