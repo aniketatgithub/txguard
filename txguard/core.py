@@ -3591,6 +3591,7 @@ _GLOBAL_VALUE_FLAGS = {
     "temporal": {"--address", "-n", "--namespace",
                  "--profile", "--api-key", "--identity"},
     "tctl": {"--address", "--namespace", "--ns"},
+    "tcld": {"--api-key", "--server", "--config-dir"},
     "rq": {"-u", "--url", "-c", "--config"},
     "confluent": {"--context", "--environment", "--cluster"},
     "helmfile": {"-f", "--file", "-e", "--environment",
@@ -6466,7 +6467,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Reads, pause, sync, diff, run, and dev stay allowed, as
     # does a skaffold delete dry run.
     if cmd in ("atlas", "mongodb-atlas") and sub[:2] in (
-            ["clusters", "delete"], ["projects", "delete"]):
+            ["clusters", "delete"], ["cluster", "delete"],
+            ["projects", "delete"]):
         hits.append("infra_destroy")
     # Whole-repository delete through Gitea's tea CLI, like
     # the gh/glab repo delete forms already gated. Listing
@@ -6719,6 +6721,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["workflow", "delete"]) and any(
             a in ("--query", "-q")
             or a.startswith("--query=") for a in sub):
+        hits.append("infra_destroy")
+    # Temporal namespace teardown deletes the namespace with
+    # its task queues and executions, no undo: tcld namespace
+    # delete (n and d aliases), the temporal cloud spelling,
+    # and self-hosted temporal operator namespace delete.
+    # Scoped forms stay allowed: namespace get and list,
+    # lifecycle delete-protection, delete-region (one region),
+    # and export s3 delete (one sink).
+    if cmd == "tcld" and sub[:2] in (
+            ["namespace", "delete"], ["namespace", "d"],
+            ["n", "delete"], ["n", "d"]):
+        hits.append("infra_destroy")
+    if cmd == "temporal" and sub[:3] in (
+            ["cloud", "namespace", "delete"],
+            ["operator", "namespace", "delete"]):
         hits.append("infra_destroy")
     if cmd == "tctl" and sub[:2] == ["batch", "start"] \
             and any(a in ("--batch_type=terminate",

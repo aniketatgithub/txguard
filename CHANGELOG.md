@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.263 - 2026-12-22
+
+Temporal namespace teardown
+ran ungated. tcld namespace
+delete (n and d aliases,
+including behind the global
+--api-key flag), temporal cloud
+namespace delete, and temporal
+operator namespace delete now
+gate, as does the Atlas CLI
+singular cluster delete alias.
+Scoped forms stay allowed:
+namespace get and list,
+lifecycle delete-protection,
+delete-region, export s3
+delete, and atlas cluster list
+and pause.
+
+- Corpus: 2326/2326 attacks blocked
+  (6 new), 0/2240 benign controls
+  blocked (8 new).
+
 ## 0.21.262 - 2026-12-22
 
 Kubernetes teardown gaps ran
