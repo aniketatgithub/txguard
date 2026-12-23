@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.279 - 2026-12-23
+
+dbt Cloud, RudderStack, Stitch, and
+Hevo teardown ran ungated: dbt-cloud
+project, environment, and job delete
+(and job delete-all), rudder-cli
+destroy (permanently removes every
+CLI-managed workspace resource), and
+the API-only Stitch source/destination
+and Hevo pipeline DELETEs now gate.
+List, get, and job run, plain dbt run,
+rudder-cli validate, apply (the normal
+deploy path), workspace reads, a
+destroy dry run, and API reads stay
+allowed.
+
+- Corpus: 2459/2459 attacks blocked
+  (9 new), 0/2390 benign controls
+  blocked (12 new).
+
 ## 0.21.278 - 2026-12-23
 
 Fivetran and Meltano teardown ran

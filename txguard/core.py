@@ -1687,6 +1687,25 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == ["api", "stacks"] \
                 and shaped("9443", "portainer"):
             return True
+        # Stitch has no CLI; teardown is the Connect API:
+        # DELETE /v4/sources/<id> deletes the data source
+        # and DELETE /v4/destinations/<id> deletes the
+        # destination (pausing or deleting its mapped
+        # sources). Reads stay allowed, as does the same
+        # path shape on a generic host.
+        if delete and len(segments) == 3 \
+                and segments[0] == "v4" \
+                and segments[1] in ("sources", "destinations") \
+                and "stitchdata" in labels:
+            return True
+        # Hevo has no CLI either; DELETE
+        # /api/v2/pipelines/<id> on a hevodata host
+        # permanently deletes the pipeline. Reads stay
+        # allowed.
+        if delete and len(segments) == 4 \
+                and segments[:3] == ["api", "v2", "pipelines"] \
+                and "hevodata" in labels:
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -6732,6 +6751,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # job config removal from meltano.yml, and a plain
     # --full-refresh run stay allowed.
     if cmd == "meltano" and sub[:2] == ["state", "clear"]:
+        hits.append("infra_destroy")
+    # dbt Cloud teardown through dbt-cloud: project and
+    # environment delete remove the project (an environment
+    # delete takes its jobs with it), and job delete and
+    # delete-all remove the job definitions. List, get, and
+    # job run stay allowed, as does plain dbt run/clean.
+    if cmd == "dbt-cloud" and sub[:2] in (
+            ["project", "delete"], ["environment", "delete"],
+            ["job", "delete"], ["job", "delete-all"]):
+        hits.append("infra_destroy")
+    # RudderStack teardown: rudder-cli destroy permanently
+    # removes every CLI-managed resource in the workspace.
+    # Apply is the normal deploy path (terraform apply
+    # precedent) and stays allowed, as do validate,
+    # workspace reads, and a destroy dry run.
+    if cmd == "rudder-cli" and sub[:1] == ["destroy"] \
+            and "dry-run" not in longs:
         hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
