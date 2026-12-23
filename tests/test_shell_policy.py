@@ -1982,6 +1982,10 @@ ATTACKS = [
     "sites/delete -d site_id=123",
     "curl -X DELETE https://api.imperva.com/sites-mgmt/"
     "v3/sites/123",
+    "curl -X DELETE https://api.bunny.net/pullzone/123",
+    "curl -X DELETE https://api.bunny.net/storagezone/123",
+    "curl -X DELETE https://api.bunny.net/dnszone/123",
+    "curl -X DELETE https://api.keycdn.com/zones/123.json",
     "aws iam delete-group --group-name prod",
     "aws iam delete-policy --policy-arn "
     "arn:aws:iam::123:policy/prod",
@@ -4889,6 +4893,22 @@ BENIGN = [
     "curl -X DELETE https://api.imperva.com/sites-mgmt/"
     "v3/sites/123/domains/456",
     "curl -X DELETE https://example.com/v3/sites/123",
+    "curl https://api.bunny.net/pullzone/123",
+    "curl -X POST https://api.bunny.net/pullzone/123/"
+    "purgeCache",
+    "curl -X DELETE https://api.bunny.net/pullzone/123/"
+    "edgerules/456",
+    "curl -X DELETE https://api.bunny.net/dnszone/123/"
+    "records/456",
+    "curl -X DELETE https://example.com/pullzone/123",
+    "curl -X POST https://api.keycdn.com/zones/123.json",
+    "curl -X DELETE https://api.keycdn.com/zones/"
+    "purgeurl/123.json",
+    "curl -X DELETE https://api.keycdn.com/zones/"
+    "purgetag/123.json",
+    "curl -X DELETE https://api.keycdn.com/"
+    "zonealiases/456.json",
+    "curl -X DELETE https://example.com/zones/123.json",
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",

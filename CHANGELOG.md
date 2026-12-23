@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.289 - 2026-12-23
+
+BunnyCDN and KeyCDN teardown ran
+ungated: the Bunny pull zone,
+storage zone, and DNS zone
+DELETEs on bunny hosts and the
+KeyCDN zone DELETE on keycdn
+hosts now gate. Reads, cache
+purges (including the KeyCDN
+DELETE purge forms), scoped
+edge-rule, record, and alias
+deletes, and the same path shapes
+on generic hosts stay allowed.
+
+- Corpus: 2523/2523 attacks blocked
+  (4 new), 0/2477 benign controls
+  blocked (10 new).
+
 ## 0.21.288 - 2026-12-23
 
 Fastly, Akamai, and Imperva

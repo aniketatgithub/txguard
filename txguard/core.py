@@ -2000,6 +2000,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:3] == ["sites-mgmt", "v3",
                                          "sites"])):
             return True
+        # BunnyCDN zone teardown is API-only: DELETE
+        # /pullzone/<id>, /storagezone/<id> (linked pull
+        # zones go too by default), and /dnszone/<id> on a
+        # bunny host delete the whole zone. Reads, cache
+        # purges, scoped edge-rule/record deletes, storage
+        # file deletes, and the same path shapes on a
+        # generic host stay allowed.
+        if delete and len(segments) == 2 \
+                and segments[0] in ("pullzone", "storagezone",
+                                    "dnszone") \
+                and "bunny" in labels:
+            return True
+        # KeyCDN zone teardown is API-only: DELETE
+        # /zones/<zone_id>.json on a keycdn host deletes
+        # the whole zone. Cache purges use DELETE too
+        # (/zones/purgeurl/<id>.json and the purgetag
+        # form) and stay allowed, as do reads, scoped
+        # alias deletes, and the same shape on a generic
+        # host.
+        if delete and len(segments) == 2 \
+                and segments[0] == "zones" \
+                and segments[1].endswith(".json") \
+                and "keycdn" in labels:
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
