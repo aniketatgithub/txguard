@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.274 - 2026-12-23
+
+Local-dev VM and cluster teardown
+leftovers ran ungated: limactl
+factory-reset (guest disk wiped
+back to a fresh image), the k3d
+cluster rm alias, k3d node delete
+--all (every node, registries
+included with -r), and podman
+machine reset (every machine plus
+its config and disk images) now
+gate. The rest of that family was
+already gated. One named k3d node,
+limactl snapshot delete and
+protect, and machine inspect stay
+allowed.
+
+- Corpus: 2412/2412 attacks blocked
+  (6 new), 0/2341 benign controls
+  blocked (4 new).
+
 ## 0.21.273 - 2026-12-23
 
 OpenNebula, UTM, CasaOS, and

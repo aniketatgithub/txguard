@@ -4138,7 +4138,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "minikube" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
-    if cmd == "k3d" and sub[:2] == ["cluster", "delete"]:
+    if cmd == "k3d" and sub[:2] in (
+            ["cluster", "delete"], ["cluster", "rm"]):
+        hits.append("infra_destroy")
+    # k3d node delete --all removes every node (registries
+    # included with -r), which is the whole cluster set;
+    # one named node is a scoped removal and stays allowed.
+    if cmd == "k3d" and sub[:2] == ["node", "delete"] and (
+            "--all" in sub[2:] or any(
+                a.startswith("-") and not a.startswith("--")
+                and "a" in a[1:] for a in sub[2:])):
         hits.append("infra_destroy")
     # Whole-machine deletion on the local hypervisors and VM
     # managers: the guest and its disks, not a power action.
@@ -4157,6 +4166,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("prlctl", "tart", "limactl", "colima",
                "utmctl") and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    # limactl factory-reset wipes the instance disk back to a
+    # fresh image (config kept, guest data gone, no undo);
+    # snapshot delete and protect stay allowed.
+    if cmd == "limactl" and sub[:1] == ["factory-reset"]:
         hits.append("infra_destroy")
     if cmd in ("orb", "orbctl") and sub[:1] in (
             ["delete"], ["reset"]):
@@ -4209,6 +4223,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             hits.append("infra_destroy")
     if cmd in ("podman", "docker") and sub[:2] in (
             ["machine", "rm"], ["machine", "remove"]):
+        hits.append("infra_destroy")
+    # podman machine reset stops and removes every machine
+    # plus its config and disk images, not one named guest.
+    if cmd == "podman" and sub[:2] == ["machine", "reset"]:
         hits.append("infra_destroy")
     # Docker Swarm teardown: stack rm (remove/down) takes
     # every service, network, and secret the stack owns,
