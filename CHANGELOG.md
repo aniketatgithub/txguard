@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.284 - 2026-12-23
+
+Kong and Apigee teardown ran
+ungated: the Kong Konnect gateway
+and mesh control-plane DELETEs on
+konghq hosts and the kongctl
+declarative delete from a config
+file or saved plan, plus the Apigee
+environment and API proxy DELETEs
+on apigee hosts, now gate. Reads,
+the kongctl --dry-run form, scoped
+token, revision, and
+envgroup-attachment deletes, and
+the same path shapes on generic
+hosts stay allowed.
+
+- Corpus: 2497/2497 attacks blocked
+  (6 new), 0/2433 benign controls
+  blocked (8 new).
+
 ## 0.21.283 - 2026-12-23
 
 Boomi, MuleSoft, and Celigo teardown

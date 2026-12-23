@@ -1203,6 +1203,16 @@ ATTACKS = [
     "integrations/abc",
     "curl -X DELETE https://api.integrator.io/v1/"
     "connections/abc",
+    "curl -X DELETE https://us.api.konghq.com/v2/"
+    "control-planes/cp1",
+    "curl -X DELETE https://eu.api.konghq.com/v1/mesh/"
+    "control-planes/cp1",
+    "kongctl delete -f config.yaml",
+    "kongctl delete --plan plan.json --auto-approve",
+    "curl -X DELETE https://apigee.googleapis.com/v1/"
+    "organizations/org1/environments/prod",
+    "curl -X DELETE https://apigee.googleapis.com/v1/"
+    "organizations/org1/apis/myapi",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -4078,6 +4088,19 @@ BENIGN = [
     "curl -X POST https://api.integrator.io/v1/recycleBinTTL/"
     "connections/abc",
     "curl -X DELETE https://api.example.com/v1/flows/abc",
+    "curl https://us.api.konghq.com/v2/control-planes/cp1",
+    "curl -X DELETE https://api.example.com/v2/"
+    "control-planes/cp1",
+    "kongctl delete --dry-run -f config.yaml",
+    "kongctl delete pat token1",
+    "curl https://apigee.googleapis.com/v1/organizations/"
+    "org1/apis/myapi",
+    "curl -X DELETE https://apigee.googleapis.com/v1/"
+    "organizations/org1/apis/myapi/revisions/1",
+    "curl -X DELETE https://apigee.googleapis.com/v1/"
+    "organizations/org1/envgroups/g1/attachments/a1",
+    "curl -X DELETE https://api.example.com/v1/"
+    "organizations/org1/apis/myapi",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

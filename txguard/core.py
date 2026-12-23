@@ -1845,6 +1845,34 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                     "exports", "imports") \
                 and "integrator" in labels:
             return True
+        # Kong Konnect teardown is API-only: DELETE
+        # /v2/control-planes/<id> removes that gateway
+        # control plane and DELETE /v1/mesh/control-planes/
+        # <id> removes the mesh global control plane with
+        # its zones, both on a konghq host. Reads, scoped
+        # system-account deletes, and the same path shapes
+        # on a generic host stay allowed.
+        if delete and "konghq" in labels and (
+                (len(segments) == 3
+                 and segments[:2] == ["v2", "control-planes"])
+                or (len(segments) == 4
+                    and segments[:3] == ["v1", "mesh",
+                                         "control-planes"])):
+            return True
+        # Apigee teardown is API-only: DELETE
+        # /v1/organizations/<org>/environments/<env>
+        # removes that environment and DELETE
+        # /v1/organizations/<org>/apis/<api> removes the
+        # API proxy with every endpoint, policy, and
+        # revision, both on an apigee host. Reads, scoped
+        # revision and envgroup-attachment deletes, and
+        # the same path shapes on a generic host stay
+        # allowed.
+        if delete and len(segments) == 5 \
+                and segments[:2] == ["v1", "organizations"] \
+                and segments[3] in ("environments", "apis") \
+                and any("apigee" in label for label in labels):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -6982,6 +7010,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 ["cloudhub", "vpc", "delete"],
                 ["api-mgr", "api", "delete"],
                 ["exchange", "asset", "delete"])):
+        hits.append("infra_destroy")
+    # Kong Konnect declarative teardown: kongctl delete
+    # with a config file or a saved plan deletes every
+    # Konnect resource in it. The --dry-run form, scoped
+    # token and mesh-resource deletes, and reads stay
+    # allowed.
+    if cmd == "kongctl" and sub[:1] == ["delete"] \
+            and (len(sub) == 1 or sub[1].startswith("-")) \
+            and "--dry-run" not in args \
+            and any(a in ("-f", "--filename", "--plan")
+                    or a.startswith(("--filename=", "--plan="))
+                    for a in args):
         hits.append("infra_destroy")
     # ClickHouse Cloud service teardown through
     # clickhousectl (alias chctl): the ClickHouse,
