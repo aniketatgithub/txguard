@@ -3417,6 +3417,7 @@ _GLOBAL_VALUE_FLAGS = {
     "xata": {"--profile", "--organization", "--project"},
     "fauna": {"-d", "--database", "--secret", "--account-key",
               "--user"},
+    "scalingo": {"-a", "--app"},
     "rake": {"-f", "--rakefile", "-I", "--libdir", "-r",
              "--require", "-C", "--directory"},
     "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
@@ -6558,6 +6559,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:2] in (["database", "delete"],
                         ["db", "delete"])
             or sub[:1] == ["delete-database"]):
+        hits.append("infra_destroy")
+    # Clever Cloud application and add-on teardown:
+    # clever delete removes the application itself and
+    # addon delete deprovisions its database or storage
+    # add-on. List reads, restart, and scoped env-var
+    # deletes stay allowed. Koyeb apps/services delete
+    # is gated with the other PaaS deletes above.
+    if cmd == "clever" and (
+            sub[:1] == ["delete"]
+            or sub[:2] == ["addon", "delete"]):
+        hits.append("infra_destroy")
+    # Scalingo application teardown: destroy (alias d)
+    # irreversibly deletes the app, with the global
+    # --app/-a flag able to precede the verb, and
+    # addons-remove deprovisions a database or cache
+    # add-on. App list, ps, addons list, and logs
+    # stay allowed.
+    if cmd == "scalingo" and sub[:1] in (
+            ["destroy"], ["d"], ["addons-remove"]):
         hits.append("infra_destroy")
     if cmd == "helmfile" and sub[:1] in (
             ["destroy"], ["delete"]) and not dry_run:

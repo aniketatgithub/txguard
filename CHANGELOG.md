@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.268 - 2026-12-23
+
+Clever Cloud and Scalingo
+teardown ran ungated. clever
+delete and addon delete now
+gate, as do scalingo destroy
+(alias d, global --app/-a can
+precede the verb) and
+addons-remove. Koyeb apps and
+services delete were already
+gated. Scoped forms stay
+allowed: list reads, restart,
+env-var deletes, ps, and logs.
+
+- Corpus: 2360/2360 attacks blocked
+  (8 new), 0/2283 benign controls
+  blocked (8 new).
+
 ## 0.21.267 - 2026-12-23
 
 Xata and Fauna whole-database
