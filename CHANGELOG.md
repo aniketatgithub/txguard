@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.257 - 2026-12-22
+
+Two cluster teardowns ran ungated.
+kubectl and oc delete cluster (a
+Cluster API Cluster, whose delete
+tears down the workload cluster's
+infrastructure, including the
+clusters.cluster.x-k8s.io spelling)
+now gate, with dry-run forms still
+allowed. The Rancher CLI whole-
+resource teardowns now gate in
+their --apply form: delete
+provisioning-cluster, project,
+namespace, and virtual-cluster,
+app uninstall, and cluster
+restore-etcd-snapshot. Rancher
+mutating commands are dry-run/
+apply, so the bare form (refused)
+and --dry-run previews stay
+allowed, as do scoped token
+deletes and reads.
+
+- Corpus: 2275/2275 attacks blocked
+  (10 new), 0/2201 benign controls
+  blocked (7 new).
+
 ## 0.21.256 - 2026-12-22
 
 The Dokploy and Appwrite

@@ -3260,6 +3260,7 @@ _GLOBAL_VALUE_FLAGS = {
            "--user", "-s", "--server", "--kubeconfig",
            "--token", "--as", "--as-group", "--config"},
     "kubeadm": {"--kubeconfig", "--rootfs", "-v", "--v"},
+    "rancher": {"--profile"},
     "kops": {"--state", "--config", "-v", "--v"},
     "openshift-install": {"--dir", "--log-level"},
     "linode-cli": {"--as-user", "--config", "--token"},
@@ -3999,7 +4000,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("kubectl", "oc") and sub[:1] == ["delete"] \
             and not dry_run:
-        kinds = {a.split("/", 1)[0] for a in _targets(sub[1:])}
+        kinds = {a.split("/", 1)[0].split(".", 1)[0]
+                 for a in _targets(sub[1:])}
         # Namespace and --all wipe a scope; pv/pvc delete the
         # data itself and a crd delete cascades to every
         # instance of the kind cluster-wide. An OpenShift
@@ -4009,7 +4011,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     "pvc", "persistentvolumeclaim",
                     "persistentvolumeclaims",
                     "crd", "customresourcedefinition",
-                    "customresourcedefinitions"} \
+                    "customresourcedefinitions",
+                    # A Cluster API Cluster delete tears down
+                    # the workload cluster's infrastructure.
+                    "cluster", "clusters"} \
                 or (cmd == "oc"
                     and kinds & {"project", "projects"}) \
                 or "--all" in sub:
@@ -5904,6 +5909,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # and console reads stay allowed.
     if db_cmd in ("appwrite", "appwrite-cli") and \
             db_sub[:2] == ["zero", "delete"]:
+        hits.append("infra_destroy")
+    # Rancher CLI teardowns. Mutating commands are
+    # dry-run/apply: the bare form is refused and
+    # --dry-run only previews, so only the --apply form
+    # gates. Scoped deletes (token, cloud-credential,
+    # user) and reads stay allowed.
+    if cmd == "rancher" and not dry_run and "--apply" in sub \
+            and sub[:2] in (
+                ["delete", "provisioning-cluster"],
+                ["delete", "project"],
+                ["delete", "namespace"],
+                ["delete", "virtual-cluster"],
+                ["app", "uninstall"],
+                ["cluster", "restore-etcd-snapshot"]):
         hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")

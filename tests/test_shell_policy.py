@@ -2739,6 +2739,16 @@ ATTACKS = [
     "dokploy libsql remove --libsqlId abc123",
     "appwrite zero delete --force",
     "npx appwrite-cli@latest zero delete",
+    "kubectl delete cluster prod",
+    "kubectl delete clusters.cluster.x-k8s.io prod",
+    "oc delete cluster prod",
+    "rancher delete provisioning-cluster prod --apply --yes",
+    "rancher delete project p-1 --apply --yes --delete-namespaces",
+    "rancher delete namespace web --apply --yes",
+    "rancher delete virtual-cluster vc1 --apply --yes",
+    "rancher app uninstall web --cluster c-1 -n web --apply --yes",
+    "rancher cluster restore-etcd-snapshot prod --snapshot s1 --apply --yes",
+    "rancher --profile prod delete provisioning-cluster prod --apply --yes",
 
 ]
 
@@ -5244,6 +5254,13 @@ BENIGN = [
     "appwrite zero list",
     "appwrite zero console",
     "appwrite list-projects",
+    "kubectl get cluster prod",
+    "kubectl delete cluster prod --dry-run=client",
+    "rancher delete provisioning-cluster prod --dry-run",
+    "rancher delete project p-1",
+    "rancher delete token t-1 --apply --yes",
+    "rancher get provisioning-cluster prod",
+    "rancher app install web --cluster c-1 -n web --apply",
 
 ]
 
