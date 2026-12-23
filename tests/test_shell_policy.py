@@ -1949,6 +1949,24 @@ ATTACKS = [
     "--profile-name prod --resource-group prod",
     "az --subscription prod apim delete --name prod "
     "--resource-group prod",
+    "az apim deletedservice purge --location eastus "
+    "--service-name prod",
+    "az --subscription prod apim deletedservice purge "
+    "--location eastus --service-name prod",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.ApiManagement/service/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/providers/"
+    "Microsoft.ApiManagement/locations/eastus/"
+    "deletedservices/prod?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/providers/"
+    "Microsoft.ApiManagement/locations/eastus/"
+    "deletedService/prod?api-version=2024-05-01",
+    "Remove-AzApiManagement -ResourceGroupName prod "
+    "-Name prod -Force",
     "aws iam delete-group --group-name prod",
     "aws iam delete-policy --policy-arn "
     "arn:aws:iam::123:policy/prod",
@@ -4804,6 +4822,27 @@ BENIGN = [
     "az apim show --name prod --resource-group prod",
     "az apim api delete --api-id orders --service-name prod "
     "--resource-group prod",
+    "az apim deletedservice list --location eastus",
+    "az apim api operation delete --api-id orders "
+    "--operation-id get --service-name prod "
+    "--resource-group prod",
+    "az apim product delete --product-id starter "
+    "--service-name prod --resource-group prod",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/"
+    "Microsoft.ApiManagement/service/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.ApiManagement/service/prod/apis/orders"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/"
+    "Microsoft.ApiManagement/service/prod",
+    "Get-AzApiManagement -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzApiManagement -ResourceGroupName prod "
+    "-Name prod -WhatIf",
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",

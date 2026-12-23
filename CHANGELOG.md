@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.286 - 2026-12-23
+
+Azure API Management teardown
+ran ungated past the CLI delete:
+az apim deletedservice purge,
+the ARM REST service DELETE and
+deleted-service purge DELETE on
+management hosts, and the
+PowerShell Remove-AzApiManagement
+cmdlet now gate. Reads, scoped
+api, operation, and product
+deletes, the -WhatIf preview, and
+the same REST shape on a generic
+host stay allowed.
+
+- Corpus: 2510/2510 attacks blocked
+  (6 new), 0/2449 benign controls
+  blocked (8 new).
+
 ## 0.21.285 - 2026-12-23
 
 Tyk and Gravitee teardown ran

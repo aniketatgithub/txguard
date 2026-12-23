@@ -1914,6 +1914,37 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[5] == "v4"
                     and segments[6] == "apis")):
             return True
+        # Azure API Management teardown through ARM:
+        # DELETE .../providers/Microsoft.ApiManagement/
+        # service/<name> on a management host deletes the
+        # whole service (the REST spelling of az apim
+        # delete), and DELETE .../Microsoft.ApiManagement/
+        # locations/<loc>/deletedservices/<name> purges a
+        # soft-deleted service for good. The provider
+        # segment is distinctive; the management host
+        # check keeps the same shape on a generic host
+        # allowed. Scoped apis/<api> deletes under the
+        # service and reads stay allowed, matching the
+        # az apim api delete control.
+        low_segments = [seg.lower() for seg in segments]
+        if delete and labels[:1] == ["management"] and (
+                (len(segments) == 8
+                 and low_segments[0] == "subscriptions"
+                 and low_segments[2] == "resourcegroups"
+                 and low_segments[4] == "providers"
+                 and low_segments[5]
+                 == "microsoft.apimanagement"
+                 and low_segments[6] == "service")
+                or (len(segments) == 8
+                    and low_segments[0] == "subscriptions"
+                    and low_segments[2] == "providers"
+                    and low_segments[3]
+                    == "microsoft.apimanagement"
+                    and low_segments[4] == "locations"
+                    and low_segments[6] in (
+                        "deletedservice",
+                        "deletedservices"))):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -3971,7 +4002,8 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
 _WINDOWS_COMMANDS = {
     "format", "cipher", "vssadmin", "wbadmin", "bcdedit",
     "wmic", "dism", "reagentc", "manage-bde", "format-volume",
-    "clear-disk", "remove-partition", "remove-vm", "cmd",
+    "clear-disk", "remove-partition", "remove-vm",
+    "remove-azapimanagement", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -5957,6 +5989,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         # -WhatIf preview deletes nothing and stays allowed,
         # as do Get-VM reads.
         if win == "remove-vm" and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-AzApiManagement deletes the whole API
+        # Management service, the PowerShell spelling of
+        # az apim delete; -WhatIf previews and stays
+        # allowed, as do Get-AzApiManagement reads.
+        if win == "remove-azapimanagement" \
+                and "-whatif" not in low:
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
@@ -8282,7 +8321,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:4] == ["network", "traffic-manager",
                            "profile", "delete"]):
         hits.append("infra_destroy")
-    if cmd == "az" and sub[:2] in (["apim", "delete"],):
+    # az apim delete takes the whole API Management
+    # service; az apim deletedservice purge permanently
+    # purges a soft-deleted service inside its recovery
+    # window, so the restore path goes with it. Scoped
+    # api/operation/product deletes and reads stay allowed.
+    if cmd == "az" and (sub[:2] in (["apim", "delete"],)
+                        or sub[:3] == ["apim",
+                                       "deletedservice",
+                                       "purge"]):
         hits.append("infra_destroy")
     # IoT, media, and integration destruction: the thing, rule,
     # portal, channel, flow, ETL job, transfer server, fleet,
