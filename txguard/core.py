@@ -6521,6 +6521,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                                  "--dependencies="))
                 for a in sub[2:]))):
         hits.append("infra_destroy")
+    # Okteto namespace delete removes the whole
+    # namespace and everything in it, the kubectl
+    # delete namespace form already gated. Namespace
+    # list and plain okteto down stay allowed.
+    if cmd == "okteto" and sub[:2] == ["namespace", "delete"]:
+        hits.append("infra_destroy")
     if cmd == "kapp" and sub[:1] == ["delete"] \
             and not dry_run:
         hits.append("infra_destroy")
@@ -7492,12 +7498,38 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "jenkins-cli" and sub[:1] == ["delete-job"]:
         hits.append("infra_destroy")
-    if cmd == "argocd" and sub[:2] in (["app", "delete"],
-                                       ["proj", "delete"]):
+    # Argo CD app delete cascades by default: the app
+    # plus every managed resource. The record-only
+    # --cascade=false form (last flag wins) stays
+    # allowed; proj delete always gates. Flux delete
+    # helmrelease uninstalls the release the way helm
+    # uninstall does, and source deletes gate for
+    # every source kind, not only git. Suspend,
+    # resume, reconcile, and get stay allowed.
+    if cmd == "argocd" and sub[:2] == ["proj", "delete"]:
         hits.append("infra_destroy")
+    if cmd == "argocd" and sub[:2] == ["app", "delete"]:
+        cascade = True
+        rest = sub[2:]
+        for a in rest:
+            # pflag bool flags take no separate value, so
+            # only the =false form is record-only; a bare
+            # --cascade (or a stray false positional) is
+            # still a cascading delete.
+            if a == "--cascade":
+                cascade = True
+            elif a.startswith("--cascade="):
+                cascade = a.split("=", 1)[1] not in ("false", "0")
+        if cascade:
+            hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
-                          or sub[:2] == ["delete", "kustomization"]
-                          or sub[:3] == ["delete", "source", "git"]):
+                          or sub[:2] in (["delete", "kustomization"],
+                                         ["delete", "helmrelease"])
+                          or sub[:3] in (["delete", "source", "git"],
+                                         ["delete", "source", "helm"],
+                                         ["delete", "source", "oci"],
+                                         ["delete", "source",
+                                          "bucket"])):
         hits.append("infra_destroy")
     # Org/account/billing destruction: deleting or leaving the
     # organization, closing the account, cancelling the

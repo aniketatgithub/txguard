@@ -2785,6 +2785,15 @@ ATTACKS = [
     "zeabur project delete --id proj1 -y",
     "zeabur service delete --id svc1 -y",
     "npx zeabur@latest project delete --id proj1 -y",
+    "okteto namespace delete prod",
+    "okteto -n prod namespace delete prod",
+    "flux delete helmrelease web -n prod",
+    "flux delete source helm charts -n flux-system",
+    "flux delete source oci charts -n flux-system",
+    "flux delete source bucket charts -n flux-system",
+    "argocd app delete web --cascade",
+    "argocd app delete web --cascade false",
+    "argocd app delete web --cascade=false --cascade=true",
 
 ]
 
@@ -4261,7 +4270,6 @@ BENIGN = [
     "argocd app sync prod",
     "flux get kustomizations",
     "flux reconcile kustomization prod",
-    "flux delete helmrelease stale",
     "aws organizations describe-organization",
     "aws organizations list-accounts",
     "aws organizations list-organizational-units-for-parent "
@@ -5323,6 +5331,12 @@ BENIGN = [
     "sevalla apps list",
     "zeabur project list",
     "zeabur service restart --id svc1",
+    "okteto namespace list",
+    "okteto down",
+    "flux get helmreleases",
+    "flux suspend helmrelease web",
+    "argocd app delete web --cascade=false",
+    "argocd app get web",
 
 ]
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.262 - 2026-12-22
+
+Kubernetes teardown gaps ran
+ungated. okteto namespace
+delete now gates, as do flux
+delete helmrelease (the helm
+uninstall form) and flux delete
+source helm, oci, and bucket
+(git already gated). Argo CD
+app delete --cascade=false is
+record-only and now stays
+allowed; a bare --cascade, a
+stray false positional, or a
+later --cascade=true still
+gates. Namespace list, okteto
+down, flux get and suspend,
+and argocd app get stay
+allowed.
+
+- Corpus: 2320/2320 attacks blocked
+  (9 new), 0/2232 benign controls
+  blocked (5 net new).
+
 ## 0.21.261 - 2026-12-22
 
 Sevalla and Zeabur teardowns
