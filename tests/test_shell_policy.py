@@ -1151,6 +1151,12 @@ ATTACKS = [
     "curl -X DELETE https://api.stitchdata.com/"
     "v4/destinations/123",
     "curl -X DELETE https://us.hevodata.com/api/v2/pipelines/352",
+    "flowctl catalog delete --name acme/orders-cdc",
+    "curl -X DELETE https://api.airbyte.com/v1/connections/abc",
+    "curl -X DELETE https://api.airbyte.com/v1/sources/abc",
+    "curl -X DELETE https://api.airbyte.com/v1/destinations/abc",
+    "curl -X DELETE https://api.airbyte.com/v1/workspaces/abc",
+    "curl -X DELETE https://api.hightouch.com/api/v1/syncs/123",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
@@ -3977,6 +3983,15 @@ BENIGN = [
     "curl https://api.stitchdata.com/v4/sources/123",
     "curl -X DELETE https://api.example.com/v4/sources/123",
     "curl https://us.hevodata.com/api/v2/pipelines/352",
+    "flowctl catalog list --prefix acme/sales/",
+    "flowctl catalog pull-specs --name acme/orders",
+    "flowctl catalog test --source flow.yaml",
+    "flowctl catalog publish --source flow.yaml",
+    "flowctl collections read --collection acme/shop/orders",
+    "curl https://api.airbyte.com/v1/connections/abc",
+    "curl -X DELETE https://api.example.com/v1/connections/abc",
+    "curl https://api.hightouch.com/api/v1/syncs",
+    "curl -X DELETE https://api.example.com/api/v1/syncs/123",
     "curl https://portainer.example.com:9443/api/stacks",
     "curl -X DELETE https://portainer.example.com:9443/"
     "api/endpoints/1",

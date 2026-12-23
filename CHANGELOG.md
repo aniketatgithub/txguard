@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.280 - 2026-12-23
+
+Estuary, Airbyte Cloud, and Hightouch
+teardown ran ungated: flowctl catalog
+delete (removes a live capture,
+collection, or materialization spec,
+cannot be undone) and the API-only
+Airbyte Cloud connection, source,
+destination, and workspace DELETEs and
+Hightouch sync DELETE now gate. Catalog
+list, pull-specs, test, and publish,
+reading a collection, API reads, and
+the same DELETE path shapes on generic
+hosts stay allowed.
+
+- Corpus: 2465/2465 attacks blocked
+  (6 new), 0/2399 benign controls
+  blocked (9 new).
+
 ## 0.21.279 - 2026-12-23
 
 dbt Cloud, RudderStack, Stitch, and

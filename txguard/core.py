@@ -1706,6 +1706,28 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "v2", "pipelines"] \
                 and "hevodata" in labels:
             return True
+        # Airbyte Cloud teardown is API-only (abctl covers
+        # the local install): DELETE /v1/connections,
+        # sources, destinations, or workspaces /<id> on an
+        # airbyte host permanently deletes that resource
+        # (a workspace delete takes the rest with it).
+        # Reads stay allowed, as does the same path shape
+        # on a generic host.
+        if delete and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("connections", "sources",
+                                    "destinations",
+                                    "workspaces") \
+                and "airbyte" in labels:
+            return True
+        # Hightouch has no delete CLI either; DELETE
+        # /api/v1/syncs/<id> on a hightouch host deletes
+        # the sync. Reads and the same shape on a generic
+        # host stay allowed.
+        if delete and len(segments) == 4 \
+                and segments[:3] == ["api", "v1", "syncs"] \
+                and "hightouch" in labels:
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -6768,6 +6790,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # workspace reads, and a destroy dry run.
     if cmd == "rudder-cli" and sub[:1] == ["destroy"] \
             and "dry-run" not in longs:
+        hits.append("infra_destroy")
+    # Estuary teardown: flowctl catalog delete removes a
+    # live capture, collection, or materialization spec
+    # from the catalog and cannot be undone. Catalog
+    # list, pull-specs, test, and publish, and reading a
+    # collection, stay allowed.
+    if cmd == "flowctl" and sub[:2] == ["catalog", "delete"]:
         hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
