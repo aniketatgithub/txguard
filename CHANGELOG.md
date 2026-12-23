@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.275 - 2026-12-23
+
+Spacelift, Prefect, and PlanetScale
+teardown leftovers ran ungated:
+spacectl stack delete (stack and
+state, plus everything it manages
+with --destroy-resources), prefect
+deployment delete (including the
+--no-prompt form), pscale database
+restore-dump --overwrite-tables,
+the pscale api DELETE form of
+whole-database delete, and pscale
+branch delete --delete-descendants
+now gate. Stack list/cancel,
+deployment ls/inspect, one scoped
+flow-run delete, plain preview
+branch delete, api reads and scoped
+api deletes, and restore without
+the overwrite flag stay allowed.
+
+- Corpus: 2419/2419 attacks blocked
+  (7 new), 0/2349 benign controls
+  blocked (8 new).
+
 ## 0.21.274 - 2026-12-23
 
 Local-dev VM and cluster teardown

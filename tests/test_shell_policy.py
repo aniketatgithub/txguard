@@ -1098,6 +1098,18 @@ ATTACKS = [
     "turso db destroy prod-db",
     "neonctl projects delete prod-project",
     "pscale database delete prod-db --org prod-org",
+    "spacectl stack delete --id prod-stack "
+    "--destroy-resources",
+    "spacectl stack delete --id prod-stack",
+    "prefect deployment delete prod-flow/prod-deployment",
+    "prefect --no-prompt deployment delete "
+    "prod-flow/prod-deployment",
+    "pscale database restore-dump prod-db --org prod-org "
+    "--overwrite-tables dump.sql",
+    "pscale api DELETE "
+    "organizations/prod-org/databases/prod-db",
+    "pscale branch delete prod-db preview-1 "
+    "--delete-descendants --force",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
     "--delete --topic prod-events",
     "kafka-delete-records.sh --bootstrap-server localhost:9092 "
@@ -3874,6 +3886,16 @@ BENIGN = [
     "turso db list",
     "neonctl projects list",
     "pscale database list --org prod-org",
+    "spacectl stack list",
+    "spacectl stack cancel --id prod-stack",
+    "prefect deployment ls",
+    "prefect deployment inspect prod-flow/prod-deployment",
+    "prefect flow-run delete abc-123",
+    "pscale api GET organizations/prod-org/databases/prod-db",
+    "pscale api DELETE organizations/prod-org/databases/"
+    "prod-db/branches/preview-1",
+    "pscale database restore-dump prod-db --org prod-org "
+    "dump.sql",
     "kafka-topics.sh --bootstrap-server localhost:9092 --list",
     "kafka-delete-records.sh --help",
     "kafka-consumer-groups.sh --bootstrap-server kafka.prod:9092 "

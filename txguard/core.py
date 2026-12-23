@@ -6607,6 +6607,39 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "pscale" and sub[:2] == ["database", "delete"]:
         hits.append("infra_destroy")
+    # PlanetScale leftovers: restore-dump with
+    # --overwrite-tables drops each table before restoring
+    # over it, the generic api DELETE on the database
+    # resource is the same whole-database delete in API
+    # form, and branch delete --delete-descendants takes
+    # every descendant branch with it. Plain preview-branch
+    # delete, api reads, scoped api deletes below the
+    # database resource, and restore without the overwrite
+    # flag stay allowed.
+    if cmd == "pscale" and (
+            (sub[:2] == ["database", "restore-dump"]
+             and any(a == "--overwrite-tables"
+                     or a.startswith("--overwrite-tables=")
+                     for a in sub[2:]))
+            or (sub[:2] == ["branch", "delete"]
+                and "--delete-descendants" in sub[2:])
+            or (sub[:2] == ["api", "DELETE"] and len(sub) > 2
+                and re.fullmatch(
+                    r"/?organizations/[^/]+/databases/[^/]+",
+                    sub[2]))):
+        hits.append("infra_destroy")
+    # Spacelift stack delete removes the stack and its
+    # state; --destroy-resources also destroys everything
+    # the stack manages. List, show, and cancel stay
+    # allowed.
+    if cmd == "spacectl" and sub[:2] == ["stack", "delete"]:
+        hits.append("infra_destroy")
+    # Prefect deployment delete removes the deployment
+    # (the top-level --no-prompt form skips confirmation).
+    # Listing, inspecting, running, schedule pause/resume,
+    # and one scoped flow-run delete stay allowed.
+    if cmd == "prefect" and sub[:2] == ["deployment", "delete"]:
+        hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
     # cluster and project delete (the atlas binary is shared
