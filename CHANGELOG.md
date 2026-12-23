@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.276 - 2026-12-23
+
+Kestra, Windmill, n8n, and Portainer
+teardown ran ungated: kestractl
+namespace and flow delete, flows
+delete-by-query, executions
+delete-by-query --delete-storage,
+the flows bulk-update and
+namespace-sync --delete sync forms,
+legacy kestra flow delete and flow
+namespace update without --no-delete,
+wmill workspace delete-fork, n8n
+user-management:reset and ldap:reset,
+and Portainer DELETE /api/stacks/<id>
+now gate. Flow listing, one scoped
+execution delete, plain executions
+delete-by-query, namespace update
+--no-delete, wmill workspace remove
+(local profile only), n8n export and
+deactivate, Portainer reads and
+endpoint-connection delete stay
+allowed.
+
+- Corpus: 2431/2431 attacks blocked
+  (12 new), 0/2360 benign controls
+  blocked (11 new).
+
 ## 0.21.275 - 2026-12-23
 
 Spacelift, Prefect, and PlanetScale

@@ -1110,6 +1110,20 @@ ATTACKS = [
     "organizations/prod-org/databases/prod-db",
     "pscale branch delete prod-db preview-1 "
     "--delete-descendants --force",
+    "kestractl namespaces delete prod",
+    "kestractl flows delete-by-query --namespace prod",
+    "kestractl executions delete-by-query "
+    "--namespace prod --delete-storage",
+    "kestractl flows bulk-update --delete flows.yml",
+    "kestractl flows namespace-sync prod ./flows --delete",
+    "kestra flow namespace update prod ./flows",
+    "kestractl flows delete prod my-flow",
+    "kestra flow delete prod my-flow",
+    "wmill workspace delete-fork prod-fork",
+    "n8n user-management:reset",
+    "n8n ldap:reset",
+    "curl -X DELETE https://portainer.example.com:9443/"
+    "api/stacks/12?endpointId=1",
     "kafka-topics.sh --bootstrap-server localhost:9092 "
     "--delete --topic prod-events",
     "kafka-delete-records.sh --bootstrap-server localhost:9092 "
@@ -3896,6 +3910,18 @@ BENIGN = [
     "prod-db/branches/preview-1",
     "pscale database restore-dump prod-db --org prod-org "
     "dump.sql",
+    "kestractl flows list --namespace prod",
+    "kestractl executions delete abc-123",
+    "kestractl executions delete-by-query --namespace prod",
+    "kestra flow namespace update prod ./flows --no-delete",
+    "wmill workspace remove prod",
+    "wmill workspace list",
+    "n8n export:workflow --all",
+    "n8n update:workflow --all --active=false",
+    "curl https://portainer.example.com:9443/api/stacks",
+    "curl -X DELETE https://portainer.example.com:9443/"
+    "api/endpoints/1",
+    "curl -X DELETE https://api.example.com/api/stacks/12",
     "kafka-topics.sh --bootstrap-server localhost:9092 --list",
     "kafka-delete-records.sh --help",
     "kafka-consumer-groups.sh --bootstrap-server kafka.prod:9092 "

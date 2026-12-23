@@ -1679,6 +1679,14 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[-3] == "collection" \
                     and segments[-1] == "truncate":
                 return True
+        # Portainer (9443): DELETE /api/stacks/<id> removes
+        # the stack with its containers and networks.
+        # Reads and deleting an endpoint connection (the
+        # workloads keep running) stay allowed.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["api", "stacks"] \
+                and shaped("9443", "portainer"):
+            return True
         # Dgraph: POST /alter with drop_all or drop_op DATA
         # wipes the stored data; a schema alter stays allowed.
         if method == "POST" and segments == ["alter"] \
@@ -6639,6 +6647,42 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # Listing, inspecting, running, schedule pause/resume,
     # and one scoped flow-run delete stay allowed.
     if cmd == "prefect" and sub[:2] == ["deployment", "delete"]:
+        hits.append("infra_destroy")
+    # Kestra teardown: deleting a namespace or a flow,
+    # bulk-deleting flows or executions (with storage)
+    # by query, and the sync forms whose --delete flag
+    # removes flows absent from the source (the legacy
+    # namespace update does that unless --no-delete).
+    # Listing, one scoped execution delete, and a plain
+    # executions delete-by-query without storage stay
+    # allowed.
+    if cmd == "kestractl" and (
+            sub[:2] in (["namespaces", "delete"],
+                        ["flows", "delete"],
+                        ["flows", "delete-by-query"])
+            or (sub[:2] == ["executions", "delete-by-query"]
+                and "--delete-storage" in sub[2:])
+            or (sub[:2] in (["flows", "bulk-update"],
+                            ["flows", "namespace-sync"])
+                and "--delete" in sub[2:])):
+        hits.append("infra_destroy")
+    if cmd == "kestra" and (
+            sub[:2] == ["flow", "delete"]
+            or (sub[:3] == ["flow", "namespace", "update"]
+                and "--no-delete" not in sub[3:])):
+        hits.append("infra_destroy")
+    # Windmill fork-workspace delete removes the whole
+    # fork workspace; workspace remove only drops the
+    # local CLI profile and stays allowed, as do list
+    # and switch.
+    if cmd == "wmill" and sub[:2] == ["workspace",
+                                      "delete-fork"]:
+        hits.append("infra_destroy")
+    # n8n account resets delete every non-owner (or
+    # every LDAP) user account. Export and deactivate
+    # stay allowed.
+    if cmd == "n8n" and sub[:1] in (
+            ["user-management:reset"], ["ldap:reset"]):
         hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
