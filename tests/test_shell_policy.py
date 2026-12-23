@@ -1806,6 +1806,13 @@ ATTACKS = [
     "aws shield delete-protection --protection-id abc123",
     "aws shield delete-protection-group "
     "--protection-group-id abc123",
+    "aws shield delete-subscription",
+    "aws wafv2 delete-regex-pattern-set --name prod "
+    "--scope REGIONAL --id abc123 --lock-token token",
+    "aws wafv2 disassociate-web-acl --resource-arn "
+    "arn:aws:elasticloadbalancing:us-east-1:123:"
+    "loadbalancer/app/prod/abc",
+    "aws waf-regional delete-web-acl --web-acl-id abc123",
     "aws network-firewall delete-firewall --firewall-name prod",
     "aws network-firewall delete-firewall-policy "
     "--firewall-policy-name prod",
@@ -4728,6 +4735,19 @@ BENIGN = [
     "--id abc123",
     "aws shield list-protections",
     "aws shield describe-protection --protection-id abc123",
+    "aws shield get-subscription-state",
+    "aws shield describe-subscription",
+    "aws shield create-protection --name prod --resource-arn "
+    "arn:aws:elasticloadbalancing:us-east-1:123:"
+    "loadbalancer/app/prod/abc",
+    "aws wafv2 associate-web-acl --web-acl-arn "
+    "arn:aws:wafv2:us-east-1:123:regional/webacl/prod/abc "
+    "--resource-arn arn:aws:elasticloadbalancing:us-east-1:123:"
+    "loadbalancer/app/prod/abc",
+    "aws wafv2 delete-logging-configuration --resource-arn "
+    "arn:aws:wafv2:us-east-1:123:regional/webacl/prod/abc",
+    "aws wafv2 delete-api-key --api-key abc123",
+    "aws wafv2 list-regex-pattern-sets --scope REGIONAL",
     "aws network-firewall list-firewalls",
     "aws ec2 delete-security-group --group-id sg-123",
     "aws ec2 delete-network-acl-entry --network-acl-id acl-123 "

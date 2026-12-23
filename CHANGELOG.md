@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.291 - 2026-12-23
+
+AWS WAF and Shield teardown
+gaps ran ungated: Shield
+delete-subscription (removes
+Shield Advanced from the whole
+account), WAFv2
+delete-regex-pattern-set and
+disassociate-web-acl (leaves the
+resource unprotected), and the
+classic waf-regional
+delete-web-acl now gate as
+infra_destroy alongside the
+already-gated web ACL, IP set,
+rule group, and protection
+deletes. Reads, create-protection,
+associate-web-acl, and scoped
+logging/API-key deletes stay
+allowed.
+
+- Corpus: 2531/2531 attacks blocked
+  (4 new), 0/2495 benign controls
+  blocked (7 new).
+
 ## 0.21.290 - 2026-12-23
 
 Gcore, CDN77, and Cloudflare

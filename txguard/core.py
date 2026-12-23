@@ -8243,8 +8243,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["wafv2", "delete-web-acl"],
             ["waf", "delete-web-acl"],
+            ["waf-regional", "delete-web-acl"],
             ["wafv2", "delete-ip-set"],
+            ["wafv2", "delete-regex-pattern-set"],
             ["wafv2", "delete-rule-group"],
+            ["wafv2", "disassociate-web-acl"],
+            ["shield", "delete-subscription"],
             ["shield", "delete-protection"],
             ["shield", "delete-protection-group"],
             ["network-firewall", "delete-firewall"],
