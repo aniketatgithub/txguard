@@ -5962,6 +5962,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # stay allowed.
     if cmd == "werf" and sub[:1] in (["dismiss"], ["purge"]):
         hits.append("infra_destroy")
+    # HCP Waypoint, legacy Waypoint, and Porter
+    # teardowns: destroying the application/add-on and
+    # its infrastructure, every resource created for an
+    # app or project, uninstalling the Waypoint server,
+    # and running a Porter bundle uninstall action
+    # against real infrastructure. Scoped forms stay
+    # allowed: one HCP action delete, a Porter
+    # credential/parameter set or installation record
+    # delete, and list/up/deploy/logs reads.
+    if cmd == "hcp" and sub[:3] in (
+            ["waypoint", "applications", "destroy"],
+            ["waypoint", "add-ons", "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "waypoint" and (
+            sub[:1] == ["destroy"]
+            or sub[:2] in (["project", "destroy"],
+                           ["server", "uninstall"])):
+        hits.append("infra_destroy")
+    if cmd == "porter" and (
+            sub[:1] == ["uninstall"]
+            or sub[:2] == ["installations", "uninstall"]):
+        hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")
     if cmd == "modal" and sub[:2] in (

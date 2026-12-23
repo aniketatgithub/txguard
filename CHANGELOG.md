@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.260 - 2026-12-22
+
+HCP Waypoint, legacy Waypoint,
+and Porter teardowns ran
+ungated. hcp waypoint
+applications/add-ons destroy,
+waypoint destroy, waypoint
+project destroy, waypoint
+server uninstall, and porter
+uninstall (including the
+installations form) now gate.
+Scoped action, credential, and
+installation-record deletes and
+list/up/logs reads stay allowed.
+
+- Corpus: 2300/2300 attacks blocked
+  (8 new), 0/2219 benign controls
+  blocked (7 new).
+
 ## 0.21.259 - 2026-12-22
 
 Werf teardowns ran ungated.

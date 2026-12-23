@@ -2766,6 +2766,14 @@ ATTACKS = [
     "werf dismiss --env prod --with-namespace",
     "werf purge",
     "werf --dir /srv/app dismiss --env prod",
+    "hcp waypoint applications destroy --name web",
+    "hcp waypoint add-ons destroy --name db",
+    "waypoint destroy -auto-approve",
+    "waypoint project destroy web",
+    "waypoint server uninstall -platform=kubernetes -auto-approve",
+    "porter uninstall web --delete",
+    "porter uninstall --force-delete",
+    "porter installations uninstall web",
 
 ]
 
@@ -5289,6 +5297,13 @@ BENIGN = [
     "werf build",
     "werf managed-images add --image app:v1",
     "werf meta-repo detach",
+    "hcp waypoint applications list",
+    "hcp waypoint actions delete --name restart",
+    "waypoint up",
+    "waypoint logs",
+    "porter installations list",
+    "porter installations delete web",
+    "porter credentials delete azure",
 
 ]
 
