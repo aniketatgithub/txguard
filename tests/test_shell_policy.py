@@ -2727,6 +2727,18 @@ ATTACKS = [
     "coolify --context prod app delete abc123",
     "coolify --context=prod database delete abc123",
     "coolify --token abc123 service delete def456",
+    "dokploy application delete --applicationId abc123",
+    "dokploy compose delete --composeId abc123",
+    "dokploy project remove --projectId abc123",
+    "dokploy environment remove --environmentId abc123",
+    "dokploy postgres remove --postgresId abc123",
+    "dokploy redis remove --redisId abc123",
+    "dokploy mysql remove --mysqlId abc123",
+    "dokploy mariadb remove --mariadbId abc123",
+    "dokploy mongo remove --mongoId abc123",
+    "dokploy libsql remove --libsqlId abc123",
+    "appwrite zero delete --force",
+    "npx appwrite-cli@latest zero delete",
 
 ]
 
@@ -5220,6 +5232,18 @@ BENIGN = [
     "coolify context delete staging",
     "coolify config link delete abc123",
     "coolify --context prod app list",
+    "dokploy project all",
+    "dokploy project one --projectId abc123",
+    "dokploy application deploy --applicationId abc123",
+    "dokploy application stop --applicationId abc123",
+    "dokploy postgres stop --postgresId abc123",
+    "dokploy domain delete --domainId abc123",
+    "dokploy port delete --portId abc123",
+    "dokploy redirect delete --redirectId abc123",
+    "appwrite zero status",
+    "appwrite zero list",
+    "appwrite zero console",
+    "appwrite list-projects",
 
 ]
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.256 - 2026-12-22
+
+The Dokploy and Appwrite
+whole-resource teardowns ran
+ungated: dokploy application and
+compose delete, project and
+environment remove, and the six
+database-service removes
+(postgres, redis, mysql, mariadb,
+mongo, libsql) now gate, as does
+appwrite zero delete, bare or
+through the appwrite-cli package
+runner. Scoped forms stay allowed:
+project reads, deploy/stop/start,
+domain, port, and redirect
+deletes, and zero status, list,
+and console reads.
+
+- Corpus: 2265/2265 attacks blocked
+  (12 new), 0/2194 benign controls
+  blocked (12 new).
+
 ## 0.21.255 - 2026-12-22
 
 The Coolify CLI whole-resource

@@ -5883,6 +5883,28 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["app", "delete"], ["database", "delete"],
             ["service", "delete"]):
         hits.append("infra_destroy")
+    # Dokploy whole-resource teardowns (generated CLI,
+    # dokploy <group> <action> --<group>Id): the
+    # application, compose stack, project, environment,
+    # or database service itself. Scoped forms stay
+    # allowed: project all/one reads, deploy/stop/start,
+    # and domain, port, or redirect deletes.
+    if cmd == "dokploy" and sub[:2] in (
+            ["application", "delete"],
+            ["compose", "delete"],
+            ["project", "remove"],
+            ["environment", "remove"],
+            ["postgres", "remove"], ["redis", "remove"],
+            ["mysql", "remove"], ["mariadb", "remove"],
+            ["mongo", "remove"], ["libsql", "remove"]):
+        hits.append("infra_destroy")
+    # Appwrite zero delete removes the linked Zero
+    # project irreversibly, bare or through the
+    # appwrite-cli package runner. Zero status, list,
+    # and console reads stay allowed.
+    if db_cmd in ("appwrite", "appwrite-cli") and \
+            db_sub[:2] == ["zero", "delete"]:
+        hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")
     if cmd == "modal" and sub[:2] in (
