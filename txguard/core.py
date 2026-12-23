@@ -3350,6 +3350,7 @@ _GLOBAL_VALUE_FLAGS = {
               "--repository-url", "-u", "--username",
               "-p", "--password"},
     "wrangler": {"--cwd", "-c", "--config", "-e", "--env"},
+    "coolify": {"--context", "--token"},
     "firebase": {"-P", "--project", "-c", "--config", "--account"},
     "supabase": {"--workdir", "--profile"},
     "railway": {"-p", "--project", "-e", "--environment",
@@ -5872,6 +5873,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "koyeb" and sub[:2] in (
             ["apps", "delete"], ["services", "delete"]):
+        hits.append("infra_destroy")
+    # Coolify whole-resource deletes: the app, database
+    # (configurations, volumes, and networks go by
+    # default), or service itself. Scoped forms stay
+    # allowed: one preview, env var, storage, or backup
+    # delete, context and config-link deletes, and reads.
+    if cmd == "coolify" and sub[:2] in (
+            ["app", "delete"], ["database", "delete"],
+            ["service", "delete"]):
         hits.append("infra_destroy")
     if cmd == "surge" and sub[:1] == ["teardown"]:
         hits.append("infra_destroy")

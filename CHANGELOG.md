@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.255 - 2026-12-22
+
+The Coolify CLI whole-resource
+deletes ran ungated: coolify app
+delete, database delete (which
+also deletes configurations,
+volumes, and connected networks
+by default), and service delete
+now gate, including behind the
+global --context and --token
+flags. Scoped forms stay allowed:
+one preview, env var, storage, or
+backup delete, context and
+config-link deletes, and list
+reads.
+
+- Corpus: 2253/2253 attacks blocked
+  (6 new), 0/2182 benign controls
+  blocked (9 new).
+
 ## 0.21.254 - 2026-12-22
 
 Two runner spellings hid gated

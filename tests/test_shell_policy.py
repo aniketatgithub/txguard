@@ -2721,6 +2721,12 @@ ATTACKS = [
     "ssh dokku@host -- apps:destroy prod -- --force",
     "ssh -l dokku host apps:destroy prod",
     "ssh -o User=dokku host redis:destroy prod-cache",
+    "coolify app delete abc123",
+    "coolify database delete abc123",
+    "coolify service delete abc123",
+    "coolify --context prod app delete abc123",
+    "coolify --context=prod database delete abc123",
+    "coolify --token abc123 service delete def456",
 
 ]
 
@@ -5205,6 +5211,15 @@ BENIGN = [
     "cf dns records delete rec1 --zone example.com --force",
     "cf zones list",
     "cf zones delete abc123 --dry-run",
+    "coolify app list",
+    "coolify app previews delete abc123 42",
+    "coolify app env delete abc123 def456",
+    "coolify database backup delete abc123 def456",
+    "coolify database storage delete abc123 def456",
+    "coolify service env delete abc123 def456",
+    "coolify context delete staging",
+    "coolify config link delete abc123",
+    "coolify --context prod app list",
 
 ]
 
