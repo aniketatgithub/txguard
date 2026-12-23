@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.269 - 2026-12-23
+
+Kamal core remove forms were
+already gated, but the legacy
+mrsk binary (pre-rename, Traefik
+instead of proxy) ran ungated:
+mrsk remove, app remove,
+accessory remove, and traefik
+remove now gate, as does
+accessory remove_service_directory
+on both binaries, which deletes
+the accessory data directory.
+Deploy, boot, reboot, prune,
+registry logout, containers, and
+details stay allowed.
+
+- Corpus: 2368/2368 attacks blocked
+  (8 new), 0/2291 benign controls
+  blocked (8 new).
+
 ## 0.21.268 - 2026-12-23
 
 Clever Cloud and Scalingo

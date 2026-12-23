@@ -3539,6 +3539,8 @@ _GLOBAL_VALUE_FLAGS = {
                 "--output", "-o", "--plugin"},
     "kamal": {"-d", "--destination", "-c", "--config-file",
               "-r", "--roles", "-h", "--hosts"},
+    "mrsk": {"-d", "--destination", "-c", "--config-file",
+             "-r", "--roles", "-h", "--hosts"},
     "sam": {"--profile", "--region", "--config-file",
             "--config-env"},
     "argocd": {"--server", "--auth-token", "--config",
@@ -6402,10 +6404,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # b2 file or wp post delete, and sql dump stay allowed.
     if cmd == "dokku" and sub[:1] and sub[0].endswith(":destroy"):
         hits.append("infra_destroy")
-    if cmd == "kamal" and (sub[:1] == ["remove"]
+    # Kamal remove tears the deployment off its servers;
+    # mrsk is the pre-rename binary (Traefik, not proxy)
+    # with the same remove forms, and accessory
+    # remove_service_directory deletes the accessory
+    # data directory. Boot, reboot, prune, deploy, and
+    # registry logout stay allowed.
+    if cmd in ("kamal", "mrsk") and (sub[:1] == ["remove"]
             or sub[:2] in (["app", "remove"],
                            ["accessory", "remove"],
-                           ["proxy", "remove"])):
+                           ["accessory",
+                            "remove_service_directory"],
+                           ["proxy", "remove"],
+                           ["traefik", "remove"])):
         hits.append("infra_destroy")
     if cmd == "b2" and not dry_run \
             and sub[:2] == ["bucket", "delete"]:
