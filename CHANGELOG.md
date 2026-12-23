@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.278 - 2026-12-23
+
+Fivetran and Meltano teardown ran
+ungated: the fivetran beta delete
+family (connection, destination,
+group, transformation-project,
+transformation, connector-sdk-package,
+hybrid-deployment-agent, proxy-agent,
+private-link, team, user, webhook,
+system-key, and log-service account
+and group delete) and meltano state
+clear (wipes incremental replication
+state, next run full-refreshes) now
+gate. List, get, sync, and test,
+state reads, plugin and job config
+removal, and a plain --full-refresh
+run stay allowed.
+
+- Corpus: 2450/2450 attacks blocked
+  (12 new), 0/2378 benign controls
+  blocked (10 new).
+
 ## 0.21.277 - 2026-12-23
 
 Dagu and Airbyte teardown ran

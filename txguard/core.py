@@ -3692,8 +3692,9 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
     track_stripped = False
     while i < len(args):
         arg = args[i]
-        if cmd == "gcloud" and not track_stripped \
-                and arg in ("alpha", "beta"):
+        if not track_stripped and (
+                (cmd == "gcloud" and arg in ("alpha", "beta"))
+                or (cmd == "fivetran" and arg == "beta")):
             track_stripped = True
             i += 1
             continue
@@ -6704,6 +6705,33 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # allowed.
     if cmd == "abctl" and sub[:2] == ["local", "uninstall"] \
             and "persisted" in longs:
+        hits.append("infra_destroy")
+    # Fivetran beta delete family: connection, destination,
+    # and group deletes tear down the sync pipeline (a group
+    # delete takes its connectors and destination config
+    # with it), and the transformation, agent, private-link,
+    # team, user, webhook, system-key, and log-service
+    # deletes are the same whole-resource teardown. List,
+    # get, sync, and test stay allowed. The beta track word
+    # is stripped in _subcommand_args, so the GA spelling
+    # gates the same way.
+    if cmd == "fivetran" and (
+            (len(sub) >= 2 and sub[1] == "delete" and sub[0] in (
+                "connection", "destination", "group",
+                "transformation-project", "transformation",
+                "connector-sdk-package",
+                "hybrid-deployment-agent", "proxy-agent",
+                "private-link", "team", "user", "webhook",
+                "system-key"))
+            or sub[:3] in (["log-service", "account", "delete"],
+                           ["log-service", "group", "delete"])):
+        hits.append("infra_destroy")
+    # Meltano state clear wipes the incremental replication
+    # state for a job, so the next run full-refreshes over
+    # the destination. State reads and copies, plugin and
+    # job config removal from meltano.yml, and a plain
+    # --full-refresh run stay allowed.
+    if cmd == "meltano" and sub[:2] == ["state", "clear"]:
         hits.append("infra_destroy")
     # The same whole-database / whole-topic teardown on the
     # managed platforms whose CLIs were missed: MongoDB Atlas
