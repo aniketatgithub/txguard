@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.273 - 2026-12-23
+
+OpenNebula, UTM, CasaOS, and
+Hyper-V teardown ran ungated:
+onevm terminate (graceful or
+--hard, the VM is deleted either
+way) and recover --delete,
+oneimage delete, utmctl delete
+(no confirmation), casaos-cli
+app-management uninstall/down
+without the keep-data -n flag,
+casaos-uninstall, and Hyper-V
+Remove-VM (configuration deleted,
+checkpoints merged) now gate.
+Poweroff, snapshot deletes, the
+-n keep-data uninstall, list and
+stop forms, and the Remove-VM
+-WhatIf preview stay allowed.
+govc datastore.rm of one object
+stays allowed as before.
+
+- Corpus: 2406/2406 attacks blocked
+  (11 new), 0/2337 benign controls
+  blocked (11 new).
+
 ## 0.21.272 - 2026-12-23
 
 TrueNAS and WSL teardown ran

@@ -3576,6 +3576,7 @@ _GLOBAL_VALUE_FLAGS = {
     "radosgw-admin": {"-c", "--conf", "-m", "--cluster",
                       "--id", "--keyring", "--name"},
     "virsh": {"-c", "--connect"},
+    "casaos-cli": {"-u"},
     "vmrun": {"-T", "-h", "-P", "-u", "-p", "-gu", "-gp"},
     "pulsar-admin": {"--admin-url", "--auth-plugin",
                      "--auth-params"},
@@ -3734,7 +3735,8 @@ def _subcommand_args(cmd: str, args: list[str]) -> list[str]:
 _WINDOWS_COMMANDS = {
     "format", "cipher", "vssadmin", "wbadmin", "bcdedit",
     "wmic", "dism", "reagentc", "manage-bde", "format-volume",
-    "clear-disk", "remove-partition", "cmd", "powershell",
+    "clear-disk", "remove-partition", "remove-vm", "cmd",
+    "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
 
@@ -4153,8 +4155,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and sub[:1] == ["unregistervm"] \
             and "--delete" in sub:
         hits.append("infra_destroy")
-    if cmd in ("prlctl", "tart", "limactl", "colima") \
-            and sub[:1] == ["delete"]:
+    if cmd in ("prlctl", "tart", "limactl", "colima",
+               "utmctl") and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     if cmd in ("orb", "orbctl") and sub[:1] in (
             ["delete"], ["reset"]):
@@ -4172,6 +4174,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # removes every snapshot (one named snapshot is routine,
     # as is vm.power -off, the virsh destroy shape). A single
     # datastore.rm object stays allowed, like one object key.
+    # onevm terminate is the modern delete (graceful or
+    # --hard, the VM is deleted either way, unlike a plain
+    # poweroff) and recover --delete removes a stuck VM at
+    # once; oneimage delete removes the image from its
+    # datastore (snapshot-delete is one snapshot).
     if cmd == "govc" and (
             sub[:1] in (["vm.destroy"], ["object.destroy"],
                         ["pool.destroy"], ["host.remove"],
@@ -4180,6 +4187,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 and "*" in sub[1:])):
         hits.append("infra_destroy")
     if cmd in ("onevm", "onehost") and sub[:1] == ["delete"]:
+        hits.append("infra_destroy")
+    if cmd == "onevm" and (sub[:1] == ["terminate"]
+            or (sub[:1] == ["recover"]
+                and "--delete" in sub[1:])):
+        hits.append("infra_destroy")
+    if cmd == "oneimage" and sub[:1] == ["delete"]:
         hits.append("infra_destroy")
     # Recursive HDFS delete: -rm -r/-R and the deprecated
     # -rmr walk the whole tree, and trash is off by default
@@ -5685,6 +5698,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 ["user"], ["localgroup"], ["group"]) \
                 and "/delete" in low:
             hits.append("infra_destroy")
+        # Hyper-V Remove-VM deletes the VM configuration
+        # and merges its checkpoints into the disks; the
+        # -WhatIf preview deletes nothing and stays allowed,
+        # as do Get-VM reads.
+        if win == "remove-vm" and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -6477,6 +6496,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "caprover" and sub[:1] == ["api"] and any(
             "appDefinitions/delete" in a
             and "deleteImages" not in a for a in sub[1:]):
+        hits.append("infra_destroy")
+    # CasaOS app uninstall (alias down) deletes the app
+    # data folder unless -n keeps it, so the -n form stays
+    # allowed like other keep-data forms; casaos-uninstall
+    # removes the platform itself. List, stop, and start
+    # forms stay allowed.
+    if cmd == "casaos-cli" and sub[:2] in (
+            ["app-management", "uninstall"],
+            ["app-management", "down"]) \
+            and "-n" not in sub[2:]:
+        hits.append("infra_destroy")
+    if cmd == "casaos-uninstall":
         hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset
