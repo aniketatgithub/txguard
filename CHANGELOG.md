@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.266 - 2026-12-23
+
+ClickHouse Cloud and Tinybird
+teardown ran ungated.
+clickhousectl (alias chctl)
+cloud clickhouse, ch, postgres,
+and service delete now gate, as
+do tb workspace delete and the
+cloud form of the deprecated
+workspace clear alias. Scoped
+forms stay allowed: list reads,
+stop, the deletion-protection
+update, scoped key deletes,
+plain local workspace clear,
+branch clear and rm, and
+workspace members rm. Appwrite
+zero delete was already gated.
+
+- Corpus: 2346/2346 attacks blocked
+  (8 new), 0/2267 benign controls
+  blocked (12 new).
+
 ## 0.21.265 - 2026-12-23
 
 Platform.sh, Upsun, and

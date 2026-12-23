@@ -3411,6 +3411,9 @@ _GLOBAL_VALUE_FLAGS = {
                  "--host"},
     "upsun": {"-p", "--project", "-e", "--environment",
               "--host"},
+    "clickhousectl": {"--org", "--organization"},
+    "chctl": {"--org", "--organization"},
+    "tb": {"--token", "--host"},
     "rake": {"-f", "--rakefile", "-I", "--libdir", "-r",
              "--require", "-C", "--directory"},
     "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
@@ -6505,6 +6508,32 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project:delete"], ["organization:delete"]):
         hits.append("infra_destroy")
     if cmd == "terminus" and sub[:1] == ["site:delete"]:
+        hits.append("infra_destroy")
+    # ClickHouse Cloud service teardown through
+    # clickhousectl (alias chctl): the ClickHouse,
+    # managed Postgres, or older generic service delete
+    # removes the whole cloud service and its data.
+    # List reads, stop, the deletion-protection update
+    # (an enabling step, not the delete), and scoped
+    # key or ClickPipe deletes stay allowed.
+    if cmd in ("clickhousectl", "chctl") and sub[:3] in (
+            ["cloud", "clickhouse", "delete"],
+            ["cloud", "ch", "delete"],
+            ["cloud", "postgres", "delete"],
+            ["cloud", "service", "delete"]):
+        hits.append("infra_destroy")
+    # Tinybird workspace teardown: workspace delete
+    # removes the workspace with every data source,
+    # pipe, and endpoint, unrecoverable; the deprecated
+    # workspace clear alias drops every resource in the
+    # cloud workspace the same way. Plain local clear,
+    # branch clear/rm (preview-branch precedent),
+    # workspace list/current, and members rm stay
+    # allowed.
+    if cmd == "tb" and (
+            sub[:2] == ["workspace", "delete"]
+            or (sub[:2] == ["workspace", "clear"]
+                and "--cloud" in sub[2:])):
         hits.append("infra_destroy")
     if cmd == "helmfile" and sub[:1] in (
             ["destroy"], ["delete"]) and not dry_run:
