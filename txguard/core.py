@@ -3407,6 +3407,10 @@ _GLOBAL_VALUE_FLAGS = {
     "linode-cli": {"--profile", "--as-user"},
     "vultr-cli": {"--api-key", "-o", "--output"},
     "heroku": {"-a", "--app", "-r", "--remote", "--team"},
+    "platform": {"-p", "--project", "-e", "--environment",
+                 "--host"},
+    "upsun": {"-p", "--project", "-e", "--environment",
+              "--host"},
     "rake": {"-f", "--rakefile", "-I", "--libdir", "-r",
              "--require", "-C", "--directory"},
     "mysqladmin": {"-u", "--user", "-h", "--host", "-P",
@@ -6486,6 +6490,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         ["schema-registry", "cluster", "delete"],
                         ["flink", "compute-pool", "delete"])
             or sub[:2] == ["environment", "delete"]):
+        hits.append("infra_destroy")
+    # Whole-project teardown on the Platform.sh/Upsun and
+    # Pantheon CLIs: project:delete irreversibly deletes the
+    # project with all its data including backups, and
+    # organization:delete takes the org with it; terminus
+    # site:delete permanently deletes the Pantheon site.
+    # Branch-environment deactivation (environment:delete,
+    # multidev:delete) is the preview-branch precedent and
+    # stays allowed, as do list reads and scoped domain and
+    # variable deletes. The generic platform binary name is
+    # gated only on these distinctive colon verbs.
+    if cmd in ("platform", "upsun") and sub[:1] in (
+            ["project:delete"], ["organization:delete"]):
+        hits.append("infra_destroy")
+    if cmd == "terminus" and sub[:1] == ["site:delete"]:
         hits.append("infra_destroy")
     if cmd == "helmfile" and sub[:1] in (
             ["destroy"], ["delete"]) and not dry_run:

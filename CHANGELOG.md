@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.265 - 2026-12-23
+
+Platform.sh, Upsun, and
+Pantheon whole-project teardown
+ran ungated. platform and upsun
+project:delete (including
+behind the global --project/-p
+flag) and organization:delete
+now gate, as does terminus
+site:delete. Branch-environment
+deactivation stays allowed:
+environment:delete and
+multidev:delete are the
+preview-branch precedent, as do
+list reads and scoped domain
+deletes.
+
+- Corpus: 2338/2338 attacks blocked
+  (6 new), 0/2255 benign controls
+  blocked (7 new).
+
 ## 0.21.264 - 2026-12-22
 
 Confluent and Upstash teardown
