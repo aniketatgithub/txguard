@@ -1927,6 +1927,9 @@ ATTACKS = [
     "aws --profile prod globalaccelerator delete-accelerator "
     "--accelerator-arn arn:aws:globalaccelerator::123:"
     "accelerator/abc",
+    "aws globalaccelerator delete-custom-routing-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
     "gcloud compute url-maps delete prod",
     "gcloud compute backend-services delete prod",
     "gcloud compute backend-buckets delete prod",
@@ -1950,6 +1953,12 @@ ATTACKS = [
     "--resource-group prod",
     "az network traffic-manager profile delete --name prod "
     "--resource-group prod",
+    "Remove-AzTrafficManagerProfile -Name prod "
+    "-ResourceGroupName prod",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/trafficmanagerprofiles/prod"
+    "?api-version=2018-08-01",
     "az afd profile delete --profile-name prod "
     "--resource-group prod",
     "az afd endpoint delete --endpoint-name prod "
@@ -4990,6 +4999,14 @@ BENIGN = [
     "aws --dry-run globalaccelerator delete-accelerator "
     "--accelerator-arn arn:aws:globalaccelerator::123:"
     "accelerator/abc",
+    "aws globalaccelerator list-custom-routing-accelerators",
+    "aws globalaccelerator describe-custom-routing-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
+    "aws --dry-run globalaccelerator "
+    "delete-custom-routing-accelerator "
+    "--accelerator-arn arn:aws:globalaccelerator::123:"
+    "accelerator/abc",
     "gcloud compute url-maps list",
     "gcloud compute url-maps describe prod",
     "gcloud compute backend-services list",
@@ -5302,6 +5319,19 @@ BENIGN = [
     "az network front-door list --resource-group prod",
     "az network traffic-manager profile show --name prod "
     "--resource-group prod",
+    "az network traffic-manager endpoint delete "
+    "--name prod-ep --profile-name prod "
+    "--resource-group prod --type azureEndpoints",
+    "Get-AzTrafficManagerProfile -Name prod "
+    "-ResourceGroupName prod",
+    "Remove-AzTrafficManagerProfile -Name prod "
+    "-ResourceGroupName prod -WhatIf",
+    "curl https://management.azure.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "trafficmanagerprofiles/prod?api-version=2018-08-01",
+    "curl -X DELETE https://example.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "trafficmanagerprofiles/prod?api-version=2018-08-01",
     "az afd profile list --resource-group prod",
     "az afd endpoint show --endpoint-name prod "
     "--profile-name prod --resource-group prod",

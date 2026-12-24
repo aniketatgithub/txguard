@@ -1998,7 +1998,8 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
             return True
         # Azure Bastion, NAT gateway, virtual network
         # gateway, ExpressRoute circuit, Virtual WAN,
-        # virtual hub, and hub gateway teardown through
+        # virtual hub, hub gateway, and Traffic Manager
+        # profile teardown through
         # ARM: DELETE .../providers/Microsoft.Network/
         # bastionHosts/<name> on a management host deletes
         # the whole Bastion host, .../natGateways/<name>
@@ -2010,9 +2011,11 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # Virtual WAN, .../virtualHubs/<name> the whole
         # virtual hub, and .../vpnGateways/<name> or
         # .../expressRouteGateways/<name> the whole hub
-        # gateway (the REST spellings of the az network
-        # bastion / nat gateway / vnet-gateway /
-        # express-route / vwan / vhub / vpn-gateway
+        # gateway, and .../trafficmanagerprofiles/<name>
+        # the whole Traffic Manager profile (the REST
+        # spellings of the az network bastion / nat
+        # gateway / vnet-gateway / express-route / vwan /
+        # vhub / vpn-gateway / traffic-manager profile
         # deletes). Scoped subresource deletes under any
         # of them, reads, and the same shapes on a generic
         # host stay allowed.
@@ -2032,7 +2035,9 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "virtualhubs",
                                         "vpngateways",
                                         "expressroute"
-                                        "gateways"):
+                                        "gateways",
+                                        "trafficmanager"
+                                        "profiles"):
             return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
@@ -4239,7 +4244,8 @@ _WINDOWS_COMMANDS = {
     "remove-azexpressroutecircuit",
     "remove-azvpngateway",
     "remove-azexpressroutegateway",
-    "remove-azrouteserver", "cmd",
+    "remove-azrouteserver",
+    "remove-aztrafficmanagerprofile", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6303,6 +6309,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         # delete; -WhatIf previews, single peering
         # deletes, and Get- reads stay allowed.
         if win == "remove-azrouteserver" \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-AzTrafficManagerProfile deletes the
+        # whole Traffic Manager profile, so its DNS name
+        # stops resolving to every endpoint, the
+        # PowerShell spelling of az network
+        # traffic-manager profile delete; -WhatIf
+        # previews, single endpoint deletes, and Get-
+        # reads stay allowed.
+        if win == "remove-aztrafficmanagerprofile" \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
@@ -8644,7 +8660,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # list/describe/show/get, plus dry runs and one scoped
     # address or API inside a surviving gateway.
     if cmd == "aws" and not dry_run and sub[:2] in (
-            ["globalaccelerator", "delete-accelerator"],):
+            ["globalaccelerator", "delete-accelerator"],
+            ["globalaccelerator",
+             "delete-custom-routing-accelerator"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and sub[:3] in (
             ["compute", "url-maps", "delete"],

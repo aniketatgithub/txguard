@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.299 - 2026-12-24
+
+AWS Global Accelerator custom-
+routing and Azure Traffic
+Manager profile teardown
+remainders ran ungated: aws
+globalaccelerator delete-
+custom-routing-accelerator,
+the Remove-AzTrafficManager-
+Profile PowerShell form, and
+the ARM DELETE of Microsoft.
+Network trafficmanagerprofiles
+now gate as infra_destroy.
+Reads, --dry-run previews,
+scoped Traffic Manager
+endpoint deletes, and -WhatIf
+previews stay allowed.
+
+- Corpus: 2592/2592 attacks blocked
+  (3 new), 0/2598 benign controls
+  blocked (8 new).
+
 ## 0.21.298 - 2026-12-24
 
 AWS Transit Gateway and Azure
