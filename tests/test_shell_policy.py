@@ -2012,6 +2012,31 @@ ATTACKS = [
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/regions/us-central1/firewallPolicies/"
     "prod-policy",
+    "az network bastion delete --name prod "
+    "--resource-group prod-rg",
+    "az network bastion delete --ids /subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "bastionHosts/prod",
+    "az network nat gateway delete --name prod "
+    "--resource-group prod-rg",
+    "gcloud compute routers nats delete prod-nat "
+    "--router=prod-router --region=us-central1",
+    "gcloud beta compute routers nats delete prod-nat "
+    "--router=prod-router --region=us-central1",
+    "gcloud compute routers delete prod-router "
+    "--region=us-central1",
+    "Remove-AzBastion -ResourceGroupName prod -Name prod "
+    "-Force",
+    "Remove-AzNatGateway -ResourceGroupName prod -Name prod "
+    "-Force",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/bastionHosts/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/natGateways/prod"
+    "?api-version=2024-05-01",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -4996,6 +5021,40 @@ BENIGN = [
     "curl -X DELETE https://example.com/subscriptions/"
     "sub1/resourceGroups/prod/providers/Microsoft.Network/"
     "azureFirewalls/prod?api-version=2024-05-01",
+    "az network bastion show --name prod "
+    "--resource-group prod-rg",
+    "az network bastion list --resource-group prod-rg",
+    "az network bastion tunnel --name prod "
+    "--resource-group prod-rg --target-resource-id "
+    "/subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Compute/virtualMachines/prod "
+    "--resource-port 22 --port 50022",
+    "az network nat gateway show --name prod "
+    "--resource-group prod-rg",
+    "az network vnet subnet update --name prod-subnet "
+    "--vnet-name prod-vnet --resource-group prod-rg "
+    "--remove natGateway",
+    "gcloud compute routers describe prod-router "
+    "--region=us-central1",
+    "gcloud compute routers list --regions=us-central1",
+    "gcloud compute routers nats describe prod-nat "
+    "--router=prod-router --region=us-central1",
+    "gcloud compute routers nats list --router=prod-router "
+    "--region=us-central1",
+    "gcloud compute routers remove-bgp-peer prod-router "
+    "--peer-name=peer1 --region=us-central1",
+    "Get-AzBastion -ResourceGroupName prod -Name prod",
+    "Remove-AzBastion -ResourceGroupName prod -Name prod "
+    "-WhatIf",
+    "Get-AzNatGateway -ResourceGroupName prod -Name prod",
+    "Remove-AzNatGateway -ResourceGroupName prod -Name prod "
+    "-WhatIf",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "bastionHosts/prod?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "natGateways/prod?api-version=2024-05-01",
     "curl https://compute.googleapis.com/compute/v1/"
     "projects/prod/global/firewallPolicies/prod-policy",
     "curl -X DELETE https://example.com/compute/v1/"

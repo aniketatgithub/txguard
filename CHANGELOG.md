@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.295 - 2026-12-23
+
+Azure Bastion, Azure NAT
+gateway, and GCP Cloud NAT /
+Cloud Router teardown ran
+ungated: az network bastion
+delete (including the --ids
+form), az network nat gateway
+delete, gcloud compute routers
+nats delete, gcloud compute
+routers delete, the
+Remove-AzBastion and
+Remove-AzNatGateway PowerShell
+forms, and the ARM DELETE of
+Microsoft.Network bastionHosts
+and natGateways resources on a
+management host now gate as
+infra_destroy. Reads, Bastion
+session connects, subnet NAT
+detach updates, one BGP peer
+removal, -WhatIf previews, and
+the same shapes on a generic
+host stay allowed.
+
+- Corpus: 2560/2560 attacks blocked
+  (10 new), 0/2545 benign controls
+  blocked (16 new).
+
 ## 0.21.294 - 2026-12-23
 
 Azure Firewall and GCP network

@@ -1996,6 +1996,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[6] in ("azurefirewalls",
                                         "firewallpolicies"):
             return True
+        # Azure Bastion and NAT gateway teardown through
+        # ARM: DELETE .../providers/Microsoft.Network/
+        # bastionHosts/<name> on a management host deletes
+        # the whole Bastion host, and .../natGateways/
+        # <name> deletes the whole NAT gateway (the REST
+        # spellings of the az network bastion / nat
+        # gateway deletes). Reads and the same shapes on
+        # a generic host stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.network" \
+                and low_segments[6] in ("bastionhosts",
+                                        "natgateways"):
+            return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
         # projects/<project>/global/securityPolicies/<name>
@@ -4195,7 +4212,8 @@ _WINDOWS_COMMANDS = {
     "remove-azfrontdoorwafpolicy",
     "remove-azapplicationgateway",
     "remove-azapplicationgatewayfirewallpolicy",
-    "remove-azfirewall", "remove-azfirewallpolicy", "cmd",
+    "remove-azfirewall", "remove-azfirewallpolicy",
+    "remove-azbastion", "remove-aznatgateway", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6222,6 +6240,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-azfirewallpolicy") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Remove-AzBastion deletes the whole Bastion host
+        # and Remove-AzNatGateway deletes the whole NAT
+        # gateway, the PowerShell spellings of the az
+        # network bastion / nat gateway deletes; -WhatIf
+        # previews and Get- reads stay allowed.
+        if win in ("remove-azbastion",
+                   "remove-aznatgateway") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -7982,11 +8009,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             and any(a.startswith("realms/") for a in sub[1:]):
         hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
-    # load balancer, API, distribution, or tunnel every
-    # workload is reached through, with no undo on the far
+    # load balancer, API, distribution, tunnel, Bastion host,
+    # NAT gateway, or Cloud Router every workload is reached
+    # through (or egresses through), with no undo on the far
     # side. Scoped forms stay allowed: deleting one record,
-    # subnet, security group, listener, or firewall rule, and
-    # read forms.
+    # subnet, security group, listener, or firewall rule,
+    # Bastion session connects, one BGP peer, and read forms.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["route53", "delete-hosted-zone"],
             ["route53domains", "delete-domain"],
@@ -8001,12 +8029,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             sub[:3] == ["dns", "managed-zones", "delete"]
             or sub[:3] == ["compute", "networks", "delete"]
             or sub[:3] == ["compute", "forwarding-rules",
+                           "delete"]
+            or sub[:3] == ["compute", "routers", "delete"]
+            or sub[:4] == ["compute", "routers", "nats",
                            "delete"]):
         hits.append("infra_destroy")
-    if cmd == "az" and sub[:3] in (
+    if cmd == "az" and (sub[:3] in (
             ["network", "vnet", "delete"],
             ["network", "dns", "zone"],
-            ["network", "application-gateway", "delete"]) \
+            ["network", "bastion", "delete"],
+            ["network", "application-gateway", "delete"])
+            or sub[:4] == ["network", "nat", "gateway",
+                           "delete"]) \
             and (sub[:3] != ["network", "dns", "zone"]
                  or sub[3:4] == ["delete"]):
         hits.append("infra_destroy")
