@@ -4238,7 +4238,8 @@ _WINDOWS_COMMANDS = {
     "remove-azvirtualnetworkgateway",
     "remove-azexpressroutecircuit",
     "remove-azvpngateway",
-    "remove-azexpressroutegateway", "cmd",
+    "remove-azexpressroutegateway",
+    "remove-azrouteserver", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6296,6 +6297,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-azexpressroutegateway") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Remove-AzRouteServer deletes the whole Azure
+        # Route Server with all its BGP peerings, the
+        # PowerShell spelling of az network routeserver
+        # delete; -WhatIf previews, single peering
+        # deletes, and Get- reads stay allowed.
+        if win == "remove-azrouteserver" \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -8059,14 +8068,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # load balancer, API, distribution, tunnel, Bastion host,
     # NAT gateway, Cloud Router, VPN gateway, ExpressRoute
     # circuit, Interconnect connection, Direct Connect
-    # connection or gateway, Virtual WAN, or virtual hub
-    # every workload is reached through (or egresses
-    # through), with no undo on the far side. Scoped forms
-    # stay allowed: deleting one record, subnet, security
+    # connection or gateway, Virtual WAN, virtual hub,
+    # Transit Gateway hub, or Route Server every
+    # workload is reached through (or egresses through),
+    # with no undo on the far side. Scoped forms stay
+    # allowed: deleting one record, subnet, security
     # group, listener, firewall rule, VPN connection or
-    # tunnel, VLAN attachment, virtual interface, or hub
-    # connection, Bastion session connects, one BGP peer,
-    # and read forms.
+    # tunnel, VLAN attachment, virtual interface, hub
+    # connection, Transit Gateway attachment or route
+    # table, or Route Server peering, Bastion session
+    # connects, one BGP peer, and read forms.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["route53", "delete-hosted-zone"],
             ["route53domains", "delete-domain"],
@@ -8080,7 +8091,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["directconnect",
              "delete-direct-connect-gateway"],
             ["directconnect", "delete-lag"],
-            ["directconnect", "delete-interconnect"]):
+            ["directconnect", "delete-interconnect"],
+            ["ec2", "delete-transit-gateway"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:3] == ["dns", "managed-zones", "delete"]
@@ -8106,6 +8118,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["network", "vwan", "delete"],
             ["network", "vhub", "delete"],
             ["network", "vpn-gateway", "delete"],
+            ["network", "routeserver", "delete"],
             ["network", "application-gateway", "delete"])
             or sub[:4] == ["network", "nat", "gateway",
                            "delete"]) \

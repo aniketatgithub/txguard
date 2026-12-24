@@ -2099,6 +2099,15 @@ ATTACKS = [
     "subscriptions/sub1/resourceGroups/prod/providers/"
     "Microsoft.Network/expressRouteGateways/prod"
     "?api-version=2024-05-01",
+    "aws ec2 delete-transit-gateway "
+    "--transit-gateway-id tgw-prod",
+    "az network routeserver delete --name prod "
+    "--resource-group prod-rg",
+    "az network routeserver delete --ids "
+    "/subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/virtualHubs/prod",
+    "Remove-AzRouteServer -ResourceGroupName prod "
+    "-RouteServerName prod",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -5195,6 +5204,22 @@ BENIGN = [
     "Microsoft.Network/virtualHubs/prod/"
     "hubVirtualNetworkConnections/prod-conn"
     "?api-version=2024-05-01",
+    "aws ec2 describe-transit-gateways",
+    "aws ec2 delete-transit-gateway "
+    "--transit-gateway-id tgw-prod --dry-run",
+    "aws ec2 delete-transit-gateway-vpc-attachment "
+    "--transit-gateway-attachment-id tgw-attach-prod",
+    "aws ec2 delete-transit-gateway-route-table "
+    "--transit-gateway-route-table-id tgw-rtb-prod",
+    "az network routeserver show --name prod "
+    "--resource-group prod-rg",
+    "az network routeserver peering delete "
+    "--name prod-peer --resource-group prod-rg "
+    "--routeserver prod",
+    "Get-AzRouteServer -ResourceGroupName prod "
+    "-RouteServerName prod",
+    "Remove-AzRouteServer -ResourceGroupName prod "
+    "-RouteServerName prod -WhatIf",
     "curl https://compute.googleapis.com/compute/v1/"
     "projects/prod/global/firewallPolicies/prod-policy",
     "curl -X DELETE https://example.com/compute/v1/"

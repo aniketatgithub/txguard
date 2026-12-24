@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.298 - 2026-12-24
+
+AWS Transit Gateway and Azure
+Route Server teardown ran
+ungated: aws ec2 delete-transit-
+gateway, az network routeserver
+delete (including the --ids
+form), and the Remove-
+AzRouteServer PowerShell form
+now gate as infra_destroy.
+Reads, --dry-run previews,
+scoped Transit Gateway
+attachment and route-table
+deletes, Route Server peering
+deletes, and -WhatIf previews
+stay allowed.
+
+- Corpus: 2589/2589 attacks blocked
+  (4 new), 0/2590 benign controls
+  blocked (8 new).
+
 ## 0.21.297 - 2026-12-23
 
 AWS Direct Connect and Azure
