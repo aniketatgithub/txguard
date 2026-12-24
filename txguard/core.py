@@ -1996,14 +1996,20 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[6] in ("azurefirewalls",
                                         "firewallpolicies"):
             return True
-        # Azure Bastion and NAT gateway teardown through
-        # ARM: DELETE .../providers/Microsoft.Network/
-        # bastionHosts/<name> on a management host deletes
-        # the whole Bastion host, and .../natGateways/
-        # <name> deletes the whole NAT gateway (the REST
-        # spellings of the az network bastion / nat
-        # gateway deletes). Reads and the same shapes on
-        # a generic host stay allowed.
+        # Azure Bastion, NAT gateway, virtual network
+        # gateway, and ExpressRoute circuit teardown
+        # through ARM: DELETE .../providers/
+        # Microsoft.Network/bastionHosts/<name> on a
+        # management host deletes the whole Bastion host,
+        # .../natGateways/<name> the whole NAT gateway,
+        # .../virtualNetworkGateways/<name> the whole
+        # VPN/ExpressRoute gateway, and
+        # .../expressRouteCircuits/<name> the whole
+        # circuit (the REST spellings of the az network
+        # bastion / nat gateway / vnet-gateway /
+        # express-route deletes). Scoped subresource
+        # deletes under either, reads, and the same shapes
+        # on a generic host stay allowed.
         if delete and labels[:1] == ["management"] \
                 and len(segments) == 8 \
                 and low_segments[0] == "subscriptions" \
@@ -2011,7 +2017,11 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[4] == "providers" \
                 and low_segments[5] == "microsoft.network" \
                 and low_segments[6] in ("bastionhosts",
-                                        "natgateways"):
+                                        "natgateways",
+                                        "virtualnetwork"
+                                        "gateways",
+                                        "expressroute"
+                                        "circuits"):
             return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
@@ -4213,7 +4223,9 @@ _WINDOWS_COMMANDS = {
     "remove-azapplicationgateway",
     "remove-azapplicationgatewayfirewallpolicy",
     "remove-azfirewall", "remove-azfirewallpolicy",
-    "remove-azbastion", "remove-aznatgateway", "cmd",
+    "remove-azbastion", "remove-aznatgateway",
+    "remove-azvirtualnetworkgateway",
+    "remove-azexpressroutecircuit", "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6249,6 +6261,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-aznatgateway") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Remove-AzVirtualNetworkGateway deletes the
+        # whole VPN/ExpressRoute virtual network gateway
+        # and Remove-AzExpressRouteCircuit deletes the
+        # whole ExpressRoute circuit, the PowerShell
+        # spellings of the az network vnet-gateway /
+        # express-route deletes; -WhatIf previews, scoped
+        # connection deletes, and Get- reads stay allowed.
+        if win in ("remove-azvirtualnetworkgateway",
+                   "remove-azexpressroutecircuit") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -8010,10 +8033,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
     # load balancer, API, distribution, tunnel, Bastion host,
-    # NAT gateway, or Cloud Router every workload is reached
-    # through (or egresses through), with no undo on the far
-    # side. Scoped forms stay allowed: deleting one record,
-    # subnet, security group, listener, or firewall rule,
+    # NAT gateway, Cloud Router, VPN gateway, ExpressRoute
+    # circuit, or Interconnect connection every workload is
+    # reached through (or egresses through), with no undo on
+    # the far side. Scoped forms stay allowed: deleting one
+    # record, subnet, security group, listener, firewall
+    # rule, VPN connection or tunnel, or VLAN attachment,
     # Bastion session connects, one BGP peer, and read forms.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["route53", "delete-hosted-zone"],
@@ -8031,6 +8056,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:3] == ["compute", "forwarding-rules",
                            "delete"]
             or sub[:3] == ["compute", "routers", "delete"]
+            or sub[:3] == ["compute", "vpn-gateways",
+                           "delete"]
+            or sub[:3] == ["compute", "target-vpn-gateways",
+                           "delete"]
+            or sub[:3] == ["compute", "interconnects",
+                           "delete"]
             or sub[:4] == ["compute", "routers", "nats",
                            "delete"]):
         hits.append("infra_destroy")
@@ -8038,6 +8069,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["network", "vnet", "delete"],
             ["network", "dns", "zone"],
             ["network", "bastion", "delete"],
+            ["network", "vnet-gateway", "delete"],
+            ["network", "express-route", "delete"],
             ["network", "application-gateway", "delete"])
             or sub[:4] == ["network", "nat", "gateway",
                            "delete"]) \

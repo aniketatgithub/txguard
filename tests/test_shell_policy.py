@@ -2037,6 +2037,32 @@ ATTACKS = [
     "subscriptions/sub1/resourceGroups/prod/providers/"
     "Microsoft.Network/natGateways/prod"
     "?api-version=2024-05-01",
+    "az network vnet-gateway delete --name prod "
+    "--resource-group prod-rg",
+    "az network vnet-gateway delete --ids /subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "virtualNetworkGateways/prod",
+    "az network express-route delete --name prod "
+    "--resource-group prod-rg",
+    "gcloud compute vpn-gateways delete prod "
+    "--region=us-central1",
+    "gcloud beta compute vpn-gateways delete prod "
+    "--region=us-central1",
+    "gcloud compute target-vpn-gateways delete prod "
+    "--region=us-central1",
+    "gcloud compute interconnects delete prod",
+    "Remove-AzVirtualNetworkGateway -ResourceGroupName prod "
+    "-Name prod -Force",
+    "Remove-AzExpressRouteCircuit -ResourceGroupName prod "
+    "-Name prod -Force",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/virtualNetworkGateways/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/expressRouteCircuits/prod"
+    "?api-version=2024-05-01",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -5055,6 +5081,44 @@ BENIGN = [
     "curl -X DELETE https://example.com/subscriptions/"
     "sub1/resourceGroups/prod/providers/Microsoft.Network/"
     "natGateways/prod?api-version=2024-05-01",
+    "az network vnet-gateway show --name prod "
+    "--resource-group prod-rg",
+    "az network vnet-gateway list --resource-group prod-rg",
+    "az network vnet-gateway reset --name prod "
+    "--resource-group prod-rg",
+    "az network vpn-connection delete --name prod-conn "
+    "--resource-group prod-rg",
+    "az network local-gateway delete --name prod "
+    "--resource-group prod-rg",
+    "az network express-route show --name prod "
+    "--resource-group prod-rg",
+    "az network express-route update --name prod "
+    "--resource-group prod-rg --bandwidth 1000",
+    "az network express-route peering delete --circuit-name prod "
+    "--resource-group prod-rg --name AzurePrivatePeering",
+    "gcloud compute vpn-gateways describe prod "
+    "--region=us-central1",
+    "gcloud compute vpn-gateways list --regions=us-central1",
+    "gcloud compute vpn-tunnels delete prod-tunnel "
+    "--region=us-central1",
+    "gcloud compute interconnects describe prod",
+    "gcloud compute interconnects list",
+    "gcloud compute interconnects attachments delete prod-att "
+    "--region=us-central1",
+    "Get-AzVirtualNetworkGateway -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzVirtualNetworkGateway -ResourceGroupName prod "
+    "-Name prod -WhatIf",
+    "Get-AzExpressRouteCircuit -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzExpressRouteCircuit -ResourceGroupName prod "
+    "-Name prod -WhatIf",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "virtualNetworkGateways/prod?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "expressRouteCircuits/prod?api-version=2024-05-01",
     "curl https://compute.googleapis.com/compute/v1/"
     "projects/prod/global/firewallPolicies/prod-policy",
     "curl -X DELETE https://example.com/compute/v1/"

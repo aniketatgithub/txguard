@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.296 - 2026-12-23
+
+Azure VPN gateway,
+ExpressRoute circuit, GCP
+Cloud VPN gateway, and Cloud
+Interconnect teardown ran
+ungated: az network vnet-
+gateway delete (including the
+--ids form), az network
+express-route delete, gcloud
+compute vpn-gateways delete,
+gcloud compute target-vpn-
+gateways delete, gcloud
+compute interconnects delete,
+the Remove-
+AzVirtualNetworkGateway and
+Remove-AzExpressRouteCircuit
+PowerShell forms, and the ARM
+DELETE of Microsoft.Network
+virtualNetworkGateways and
+expressRouteCircuits resources
+on a management host now gate
+as infra_destroy. Reads,
+gateway resets, scoped VPN
+connection, local gateway,
+peering, tunnel, and VLAN
+attachment deletes, -WhatIf
+previews, and the same shapes
+on a generic host stay
+allowed.
+
+- Corpus: 2571/2571 attacks blocked
+  (11 new), 0/2565 benign controls
+  blocked (20 new).
+
 ## 0.21.295 - 2026-12-23
 
 Azure Bastion, Azure NAT
