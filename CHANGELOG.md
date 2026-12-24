@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.297 - 2026-12-23
+
+AWS Direct Connect and Azure
+Virtual WAN teardown ran
+ungated: aws directconnect
+delete-connection, delete-
+direct-connect-gateway, delete-
+lag, and delete-interconnect, az
+network vwan delete, az network
+vhub delete (including the --ids
+form), and az network vpn-
+gateway delete, the Remove-
+AzVpnGateway and Remove-
+AzExpressRouteGateway PowerShell
+forms, and the ARM DELETE of
+Microsoft.Network virtualWans,
+virtualHubs, vpnGateways, and
+expressRouteGateways resources
+on a management host now gate as
+infra_destroy. Reads, scoped
+virtual interface, BGP peer,
+gateway association, and hub
+connection deletes, -WhatIf
+previews, and the same shapes on
+a generic host stay allowed.
+
+- Corpus: 2585/2585 attacks blocked
+  (14 new), 0/2582 benign controls
+  blocked (17 new).
+
 ## 0.21.296 - 2026-12-23
 
 Azure VPN gateway,

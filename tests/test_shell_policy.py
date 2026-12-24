@@ -2063,6 +2063,42 @@ ATTACKS = [
     "subscriptions/sub1/resourceGroups/prod/providers/"
     "Microsoft.Network/expressRouteCircuits/prod"
     "?api-version=2024-05-01",
+    "aws directconnect delete-connection "
+    "--connection-id dxcon-prod",
+    "aws directconnect delete-direct-connect-gateway "
+    "--direct-connect-gateway-id prod",
+    "aws directconnect delete-lag --lag-id dxlag-prod",
+    "aws directconnect delete-interconnect "
+    "--interconnect-id dxcon-prod",
+    "az network vwan delete --name prod "
+    "--resource-group prod-rg",
+    "az network vhub delete --name prod "
+    "--resource-group prod-rg",
+    "az network vhub delete --ids /subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "virtualHubs/prod",
+    "az network vpn-gateway delete --name prod "
+    "--resource-group prod-rg",
+    "Remove-AzVpnGateway -ResourceGroupName prod "
+    "-Name prod -Force",
+    "Remove-AzExpressRouteGateway "
+    "-ResourceGroupName prod -Name prod -Force",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/virtualWans/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/virtualHubs/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/vpnGateways/prod"
+    "?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/expressRouteGateways/prod"
+    "?api-version=2024-05-01",
     "curl -X DELETE https://compute.googleapis.com/compute/"
     "v1/projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://compute.googleapis.com/compute/"
@@ -5119,6 +5155,46 @@ BENIGN = [
     "curl -X DELETE https://example.com/subscriptions/"
     "sub1/resourceGroups/prod/providers/Microsoft.Network/"
     "expressRouteCircuits/prod?api-version=2024-05-01",
+    "aws directconnect describe-connections",
+    "aws directconnect describe-direct-connect-gateways",
+    "aws directconnect delete-virtual-interface "
+    "--virtual-interface-id dxvif-prod",
+    "aws directconnect delete-bgp-peer "
+    "--virtual-interface-id dxvif-prod "
+    "--asn 65000 --address-family ipv4",
+    "aws directconnect "
+    "delete-direct-connect-gateway-association "
+    "--association-id prod",
+    "az network vwan show --name prod "
+    "--resource-group prod-rg",
+    "az network vhub show --name prod "
+    "--resource-group prod-rg",
+    "az network vhub connection delete --name prod-conn "
+    "--resource-group prod-rg --vhub-name prod",
+    "az network vpn-gateway show --name prod "
+    "--resource-group prod-rg",
+    "az network vpn-gateway connection delete "
+    "--name prod-conn --resource-group prod-rg "
+    "--gateway-name prod",
+    "Get-AzVpnGateway -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzVpnGateway -ResourceGroupName prod "
+    "-Name prod -WhatIf",
+    "Get-AzExpressRouteGateway -ResourceGroupName prod "
+    "-Name prod",
+    "Remove-AzExpressRouteGateway "
+    "-ResourceGroupName prod -Name prod -WhatIf",
+    "curl https://management.azure.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "virtualWans/prod?api-version=2024-05-01",
+    "curl -X DELETE https://example.com/subscriptions/"
+    "sub1/resourceGroups/prod/providers/Microsoft.Network/"
+    "virtualHubs/prod?api-version=2024-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/virtualHubs/prod/"
+    "hubVirtualNetworkConnections/prod-conn"
+    "?api-version=2024-05-01",
     "curl https://compute.googleapis.com/compute/v1/"
     "projects/prod/global/firewallPolicies/prod-policy",
     "curl -X DELETE https://example.com/compute/v1/"
