@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.329 - 2026-12-25
+
+Duda and Weebly Cloud site
+teardown ran ungated: DELETE
+/api/sites/multiscreen/<name>,
+POST /api/sites/multiscreen/reset,
+and DELETE /api/accounts/<name> on
+api.duda.co, and DELETE
+/user/<user_id>/site/<site_id> on
+api.weeblycloud.com now gate as
+infra_destroy. Duda site deletion
+removes the whole site and cancels
+its subscriptions, reset rebuilds
+it from scratch or a new template
+overwriting pages and store data,
+and account deletion permanently
+removes a customer account; Weebly
+Cloud deletion removes the whole
+site. Duda scoped collection, row,
+permission-revoke, publish, and
+unpublish forms, Weebly scoped page
+deletes and publishing, reads, and
+the same shapes on a generic host
+stay allowed.
+
+- Corpus: 2809/2809 attacks blocked
+  (7 new), 0/2903 benign controls
+  blocked (11 new).
+
 ## 0.21.328 - 2026-12-25
 
 Beehiiv publication and Webflow

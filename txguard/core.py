@@ -2702,6 +2702,44 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v2", "sites"]:
             return True
+        # Duda and Weebly Cloud site teardown is
+        # API-only: DELETE /api/sites/multiscreen/<name>
+        # on api.duda.co deletes the whole site and
+        # cancels its subscriptions (restore only via
+        # backup within 30 days, and only with the site
+        # ID in hand), POST /api/sites/multiscreen/reset
+        # rebuilds it from scratch or a new template,
+        # overwriting pages and store data, DELETE
+        # /api/accounts/<name> permanently deletes a
+        # customer account, and DELETE
+        # /user/<user_id>/site/<site_id> on
+        # api.weeblycloud.com deletes the whole site.
+        # Duda scoped collection, row, field, location,
+        # and payment-gateway deletes, permission
+        # revokes, publish and unpublish, Weebly scoped
+        # page and blog deletes, reads, and the same
+        # shapes on a generic host stay allowed. Wix
+        # delete-from-trash stays ungated until its
+        # exact REST path is verified in official docs.
+        if delete and hostname == "api.duda.co" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "sites",
+                                     "multiscreen"]:
+            return True
+        if method == "POST" \
+                and hostname == "api.duda.co" \
+                and segments == ["api", "sites",
+                                 "multiscreen", "reset"]:
+            return True
+        if delete and hostname == "api.duda.co" \
+                and len(segments) == 3 \
+                and segments[:2] == ["api", "accounts"]:
+            return True
+        if delete and hostname == "api.weeblycloud.com" \
+                and len(segments) == 4 \
+                and segments[0] == "user" \
+                and segments[2] == "site":
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

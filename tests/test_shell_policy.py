@@ -2493,6 +2493,20 @@ ATTACKS = [
     "v2/sites/abc123",
     "curl -XDELETE https://api.webflow.com/v2/"
     "sites/abc123",
+    "curl -X DELETE https://api.duda.co/api/sites/"
+    "multiscreen/abc123",
+    "curl --request DELETE https://api.duda.co/api/"
+    "sites/multiscreen/abc123",
+    "curl -X POST https://api.duda.co/api/sites/"
+    "multiscreen/reset/ -d '{}'",
+    "curl https://api.duda.co/api/sites/multiscreen/"
+    "reset -d '{}'",
+    "curl -X DELETE https://api.duda.co/api/accounts/"
+    "client123",
+    "curl -X DELETE https://api.weeblycloud.com/user/"
+    "111/site/222",
+    "curl --request DELETE https://api.weeblycloud.com/"
+    "user/111/site/222",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6285,6 +6299,28 @@ BENIGN = [
     "curl https://api.webflow.com/v2/sites/abc123",
     "curl -X DELETE https://example.com/v2/sites/"
     "abc123",
+    "curl -X DELETE https://api.duda.co/api/sites/"
+    "multiscreen/abc123/collection/blog",
+    "curl -X DELETE https://api.duda.co/api/sites/"
+    "multiscreen/abc123/collection/blog/row/xyz789",
+    "curl -X DELETE https://api.duda.co/api/accounts/"
+    "client123/sites/abc123/permissions",
+    "curl -X POST https://api.duda.co/api/sites/"
+    "multiscreen/publish/abc123 -d '{}'",
+    "curl -X POST https://api.duda.co/api/sites/"
+    "multiscreen/unpublish/abc123 -d '{}'",
+    "curl https://api.duda.co/api/sites/multiscreen/"
+    "abc123",
+    "curl -X DELETE https://example.com/api/sites/"
+    "multiscreen/abc123",
+    "curl -X DELETE https://api.weeblycloud.com/user/"
+    "111/site/222/page/333",
+    "curl -X POST https://api.weeblycloud.com/user/"
+    "111/site/222/publish -d '{}'",
+    "curl https://api.weeblycloud.com/user/111/site/"
+    "222",
+    "curl -X DELETE https://example.com/user/111/"
+    "site/222",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"
