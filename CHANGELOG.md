@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.332 - 2026-12-25
+
+Hostinger hosting teardown ran
+ungated: on developers.hostinger.com,
+DELETE /api/hosting/v1/websites/<domain>
+now gates as infra_destroy; it
+permanently removes the website with
+its files, databases, and
+configuration. POST
+/api/vps/v1/virtual-machines/<id>/recreate
+and its managed-apps twin reinstall
+the OS and delete snapshots,
+irreversibly losing all VM data, and
+DELETE /api/gpu/v1/instances/<id>
+destroys the whole GPU instance, so
+they gate too. Scoped subdomain,
+snapshot, stop, and restart forms,
+reads, and the same shapes on a
+generic host stay allowed. Bluehost
+site deletion is portal only with no
+documented API form, so no gate ships
+there.
+
+- Corpus: 2826/2826 attacks blocked
+  (6 new), 0/2925 benign controls
+  blocked (8 new).
+
 ## 0.21.331 - 2026-12-25
 
 Fixes the 0.21.330 release, whose

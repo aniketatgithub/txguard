@@ -2531,6 +2531,19 @@ ATTACKS = [
     "curl -X POST https://api.eu.ovhcloud.com/1.0/"
     "dedicated/server/ns123/confirmTermination "
     "-d '{}'",
+    "curl -X DELETE https://developers.hostinger.com/"
+    "api/hosting/v1/websites/example.com",
+    "curl --request DELETE https://developers."
+    "hostinger.com/api/hosting/v1/websites/example.com",
+    "curl -X POST https://developers.hostinger.com/"
+    "api/vps/v1/virtual-machines/123/recreate -d '{}'",
+    "curl https://developers.hostinger.com/api/vps/v1/"
+    "virtual-machines/123/recreate -d '{}'",
+    "curl -X POST https://developers.hostinger.com/"
+    "api/managed-apps/v1/virtual-machines/abc-uuid/"
+    "recreate -d '{}'",
+    "curl -X DELETE https://developers.hostinger.com/"
+    "api/gpu/v1/instances/456",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6372,6 +6385,22 @@ BENIGN = [
     "zone/example.com/record/123",
     "curl -X POST https://example.com/1.0/services/"
     "12345/terminate -d '{}'",
+    "curl https://developers.hostinger.com/api/"
+    "hosting/v1/websites",
+    "curl https://developers.hostinger.com/api/"
+    "hosting/v1/websites/example.com",
+    "curl -X DELETE https://developers.hostinger.com/"
+    "api/hosting/v1/websites/example.com/subdomains/www",
+    "curl -X DELETE https://developers.hostinger.com/"
+    "api/vps/v1/virtual-machines/123/snapshots/456",
+    "curl -X POST https://developers.hostinger.com/"
+    "api/vps/v1/virtual-machines/123/stop -d '{}'",
+    "curl -X POST https://developers.hostinger.com/"
+    "api/vps/v1/virtual-machines/123/restart -d '{}'",
+    "curl -X DELETE https://example.com/api/hosting/"
+    "v1/websites/example.com",
+    "curl -X POST https://example.com/api/vps/v1/"
+    "virtual-machines/123/recreate -d '{}'",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

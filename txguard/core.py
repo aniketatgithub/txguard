@@ -2803,6 +2803,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and ovh[3] in ("confirm",
                                    "skipRetentionPeriod"):
                 return True
+        # Hostinger hosting teardown is API-only: on
+        # developers.hostinger.com, DELETE
+        # /api/hosting/v1/websites/<domain> permanently
+        # removes the website with its files, databases,
+        # and configuration, POST
+        # /api/vps/v1/virtual-machines/<id>/recreate and
+        # its managed-apps twin reinstall the OS and
+        # delete snapshots, irreversibly losing all VM
+        # data, and DELETE /api/gpu/v1/instances/<id>
+        # destroys the whole GPU instance. Scoped
+        # parked-domain, subdomain, cache, unlink,
+        # snapshot, and backup deletes, one named Docker
+        # project or managed app, stop and restart,
+        # reads, Bluehost site deletion (portal only, no
+        # documented API form), and the same shapes on a
+        # generic host stay allowed.
+        if hostname == "developers.hostinger.com":
+            if delete and len(segments) == 5 \
+                    and segments[:4] == ["api", "hosting",
+                                         "v1", "websites"]:
+                return True
+            if method == "POST" and len(segments) == 6 \
+                    and segments[0] == "api" \
+                    and segments[1] in ("vps",
+                                        "managed-apps") \
+                    and segments[2:4] == ["v1",
+                                          "virtual-machines"] \
+                    and segments[5] == "recreate":
+                return True
+            if delete and len(segments) == 5 \
+                    and segments[:4] == ["api", "gpu", "v1",
+                                         "instances"]:
+                return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,
