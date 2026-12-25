@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.304 - 2026-12-24
+
+Snapshot and machine image
+remainders ran ungated:
+Remove-AzSnapshot, Remove-AzImage,
+and Remove-EC2Snapshot in
+PowerShell, Unregister-EC2Image
+and aws ec2 deregister-image
+when they delete the associated
+snapshots, and the ARM and GCP
+Compute REST DELETE forms for
+snapshots and images now gate as
+infra_destroy. Plain deregistration
+without snapshot deletion, reads,
+generic-host REST shapes, --dry-run,
+and -WhatIf previews stay allowed.
+
+- Corpus: 2643/2643 attacks blocked
+  (10 new), 0/2649 benign controls
+  blocked (10 new).
+
 ## 0.21.303 - 2026-12-24
 
 Account, project and backup

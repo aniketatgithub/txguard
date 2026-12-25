@@ -2059,6 +2059,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 == "microsoft.domainregistration" \
                 and low_segments[6] == "domains":
             return True
+        # Azure snapshot and managed image teardown
+        # through ARM: DELETE .../providers/Microsoft.
+        # Compute/snapshots/<name> or .../images/<name>
+        # on a management host deletes the recovery point
+        # or machine image itself (the REST spellings of
+        # az snapshot delete and az image delete).
+        # Scoped subresource deletes, reads, and the same
+        # shapes on a generic host stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.compute" \
+                and low_segments[6] in ("snapshots", "images"):
+            return True
+        # GCP snapshot and image teardown through the
+        # Compute API: DELETE /compute/v1/projects/<p>/
+        # global/snapshots/<name>, .../global/images/
+        # <name>, or .../global/machineImages/<name> on
+        # a googleapis host deletes the recovery point
+        # or machine image itself (the REST spellings
+        # of the gcloud compute deletes). Reads and the
+        # same shapes on a generic host stay allowed.
+        if delete and "googleapis" in labels \
+                and len(segments) == 7 \
+                and segments[:2] == ["compute", "v1"] \
+                and segments[2] == "projects" \
+                and segments[4] == "global" \
+                and segments[5] in ("snapshots", "images",
+                                    "machineImages"):
+            return True
         # GCP Certificate Authority Service teardown is
         # API-only in this spelling: DELETE /v1/projects/
         # <p>/locations/<l>/caPools/<pool>/
@@ -4300,6 +4332,8 @@ _WINDOWS_COMMANDS = {
     "remove-azsubscriptiondeploymentstack",
     "remove-azmanagementgroupdeploymentstack",
     "disable-azsubscription",
+    "remove-azsnapshot", "remove-azimage",
+    "remove-ec2snapshot", "unregister-ec2image",
     "disable-azrecoveryservicesbackupprotection",
     "remove-azrecoveryservicesbackuprecoverypoint",
     "cmd",
@@ -6464,6 +6498,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if win == "disable-azsubscription" \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Snapshot and managed image removal in
+        # PowerShell: Remove-AzSnapshot, Remove-AzImage,
+        # and Remove-EC2Snapshot delete the recovery
+        # point or machine image itself, the spellings
+        # of az snapshot/image delete and aws ec2
+        # delete-snapshot. Unregister-EC2Image only
+        # destroys data with -DeleteAssociatedSnapshot
+        # true; plain deregistration keeps the snapshot
+        # and stays allowed, as do -WhatIf previews and
+        # Get- reads.
+        if win in ("remove-azsnapshot", "remove-azimage",
+                   "remove-ec2snapshot") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        if win == "unregister-ec2image" \
+                and "-whatif" not in low and any(
+                    a in ("-deleteassociatedsnapshot:$true",
+                          "-deleteassociatedsnapshot:true")
+                    or (a == "-deleteassociatedsnapshot"
+                        and low[i + 1:i + 2]
+                        and low[i + 1] in ("$true", "true"))
+                    for i, a in enumerate(low)):
+            hits.append("infra_destroy")
         # Backup-protection removal with its recovery
         # points: Disable-AzRecoveryServicesBackup-
         # Protection only destroys data with
@@ -8410,6 +8467,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or (a == "--delete-backup-data"
                 and sub[i + 1:i + 2] == ["true"])
             for i, a in enumerate(sub)):
+        hits.append("infra_destroy")
+    # Deregistering an AMI with its snapshots destroys
+    # the recovery points too; plain deregister-image
+    # keeps them and stays allowed, as does --dry-run.
+    if cmd == "aws" and not dry_run \
+            and sub[:2] == ["ec2", "deregister-image"] \
+            and "--delete-associated-snapshots" in sub:
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] in (
             ["compute", "volume", "delete"],

@@ -1982,6 +1982,29 @@ ATTACKS = [
     "-RemoveRecoveryPoints -Force",
     "Remove-AzRecoveryServicesBackupRecoveryPoint "
     "-VaultId /id -Item $i -RecoveryPointId rp1",
+    "Remove-AzSnapshot -ResourceGroupName prod "
+    "-SnapshotName prod -Force",
+    "Remove-AzImage -ResourceGroupName prod "
+    "-ImageName prod -Force",
+    "Remove-EC2Snapshot -SnapshotId snap-123 -Force",
+    "Unregister-EC2Image -ImageId ami-1 "
+    "-DeleteAssociatedSnapshot $true -Force",
+    "aws ec2 deregister-image --image-id ami-1 "
+    "--delete-associated-snapshots",
+    "curl -X DELETE https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/snapshots/prod"
+    "?api-version=2024-03-02",
+    "curl -X DELETE https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/images/prod"
+    "?api-version=2024-03-02",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/snapshots/prod",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/images/prod",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/machineImages/prod",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5153,6 +5176,26 @@ BENIGN = [
     "-VaultId /id -Container $c -Item $i -Force",
     "Remove-AzRecoveryServicesBackupRecoveryPoint "
     "-VaultId /id -Item $i -RecoveryPointId rp1 -WhatIf",
+    "Remove-AzSnapshot -ResourceGroupName prod "
+    "-SnapshotName prod -WhatIf",
+    "Get-AzSnapshot -ResourceGroupName prod",
+    "Remove-AzImage -ResourceGroupName prod "
+    "-ImageName prod -WhatIf",
+    "Remove-EC2Snapshot -SnapshotId snap-123 -WhatIf",
+    "Unregister-EC2Image -ImageId ami-1 -Force",
+    "Unregister-EC2Image -ImageId ami-1 "
+    "-DeleteAssociatedSnapshot $false -Force",
+    "aws ec2 deregister-image --image-id ami-1 "
+    "--delete-associated-snapshots --dry-run",
+    "curl https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/snapshots/prod"
+    "?api-version=2024-03-02",
+    "curl https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/snapshots/prod",
+    "curl -X DELETE https://example.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/snapshots/prod",
     "aws mq list-brokers",
     "aws mq describe-broker --broker-id b-123",
     "aws scheduler list-schedules",
