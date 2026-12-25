@@ -2274,6 +2274,34 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] == ["api", "organizations"]
                     and segments[3] == "projects")):
             return True
+        # Identity-provider teardown is API-only: DELETE
+        # /api/v1/tenants/<id> on an auth0 Teams host
+        # deletes the whole tenant (users, connections,
+        # and actions with it; only Production-tagged
+        # tenants are vendor-protected), DELETE
+        # /api/v2/clients/<id> on an auth0 tenant host
+        # deletes the application and its related
+        # configuration, and DELETE /api/v1/apps/<id>
+        # on an okta host deletes the (deactivated)
+        # application and its login surface. Reads,
+        # single-user deletes, session/token revocation,
+        # organization-client disassociation, scoped
+        # subresource deletes, and the same path shapes
+        # on a generic host stay allowed.
+        if delete and (
+                (len(segments) == 4
+                 and segments[:3] == ["api", "v1", "tenants"]
+                 and "auth0" in labels)
+                or (len(segments) == 4
+                    and segments[:3] == ["api", "v2", "clients"]
+                    and "auth0" in labels)
+                or (len(segments) == 4
+                    and segments[:3] == ["api", "v1", "apps"]
+                    and ("okta" in labels
+                         or hostname.endswith(
+                             (".oktapreview.com",
+                              ".okta-emea.com"))))):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

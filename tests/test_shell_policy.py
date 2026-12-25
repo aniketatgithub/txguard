@@ -3388,6 +3388,22 @@ ATTACKS = [
     "organizations/abc123/projects/42/",
     "curl -X DELETE https://app.posthog.com/api/"
     "organizations/abc123/",
+    "curl -X DELETE https://acme.teams.auth0.com/api/v1/"
+    "tenants/abc-123",
+    "curl --request DELETE https://acme.teams.auth0.com/"
+    "api/v1/tenants/abc-123",
+    "curl -X DELETE https://acme.us.auth0.com/api/v2/"
+    "clients/client123",
+    "http DELETE https://acme.eu.auth0.com/api/v2/clients/"
+    "client123",
+    "curl -XDELETE https://acme.auth0.com/api/v2/clients/"
+    "client123",
+    "curl -X DELETE https://acme.okta.com/api/v1/apps/"
+    "0oa123",
+    "http DELETE https://acme.oktapreview.com/api/v1/apps/"
+    "0oa123",
+    "wget --method=DELETE https://acme.okta-emea.com/api/"
+    "v1/apps/0oa123",
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
@@ -3695,6 +3711,26 @@ BENIGN = [
     "organizations/abc123/members/9/",
     "curl -X DELETE https://api.growthbook.io/api/v1/"
     "projects/proj_123",
+    "curl https://acme.teams.auth0.com/api/v1/tenants/"
+    "abc-123",
+    "curl https://acme.us.auth0.com/api/v2/clients/"
+    "client123",
+    "curl -X DELETE https://example.com/api/v1/tenants/"
+    "abc-123",
+    "curl -X DELETE https://example.com/api/v2/clients/"
+    "client123",
+    "curl -X DELETE https://example.com/api/v1/apps/0oa123",
+    "curl -X DELETE https://acme.us.auth0.com/api/v2/users/"
+    "auth0|123",
+    "curl -X DELETE https://acme.us.auth0.com/api/v2/"
+    "organizations/org_1/clients",
+    "curl https://acme.okta.com/api/v1/apps/0oa123",
+    "curl -X POST https://acme.okta.com/api/v1/apps/0oa123/"
+    "lifecycle/activate",
+    "curl -X DELETE https://acme.okta.com/api/v1/users/"
+    "00u123",
+    "curl -X DELETE https://api.clerk.com/v1/"
+    "oauth_applications/oac_123",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
     "eksctl get cluster --name prod",

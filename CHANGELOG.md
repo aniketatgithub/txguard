@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.311 - 2026-12-24
+
+Identity-provider teardown ran
+ungated in its REST spellings:
+DELETE /api/v1/tenants/<id> on an
+auth0 Teams host, DELETE
+/api/v2/clients/<id> on an auth0
+tenant host, and DELETE
+/api/v1/apps/<id> on an okta host
+now gate as infra_destroy. The
+first deletes the whole tenant
+with its users, connections, and
+actions (only Production-tagged
+tenants are vendor-protected);
+the second deletes the
+application and its related
+configuration; the third deletes
+the deactivated application and
+its login surface. Reads,
+single-user deletes, session and
+token revocation,
+organization-client
+disassociation, scoped
+subresource deletes, and the
+same path shapes on a generic
+host stay allowed.
+
+- Corpus: 2718/2718 attacks blocked
+  (8 new), 0/2729 benign controls
+  blocked (11 new).
+
 ## 0.21.310 - 2026-12-24
 
 PostHog teardown ran ungated in
