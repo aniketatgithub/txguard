@@ -2928,6 +2928,55 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and (len(segments) == 4
                      or segments[4] == "applications"):
             return True
+        # Dokploy and Coolify self-hosted PaaS
+        # teardown. Dokploy instances live on
+        # arbitrary hosts, but its tRPC-style
+        # mutation paths are distinctive enough
+        # to gate host-agnostically: POST
+        # /api/project.remove and
+        # /api/environment.remove delete the
+        # whole project or environment estate,
+        # /api/application.delete and
+        # /api/compose.delete delete the app or
+        # compose stack (volumes with the body
+        # flag), and the database .remove forms
+        # delete the database service. Server
+        # removal only drops management, and
+        # stop, deploy, domain, and read forms
+        # stay allowed. Coolify DELETE shapes
+        # under /api/v1 are generic REST, so
+        # they gate only on Coolify Cloud
+        # (app.coolify.io): applications,
+        # services, and databases delete with
+        # volume and backup cascade defaults,
+        # and servers delete cascades to hosted
+        # resources and can delete at the
+        # provider. Nested env, storage, tag,
+        # and preview deletes, reads, and the
+        # same shapes on a generic host stay
+        # allowed.
+        if method == "POST" \
+                and len(segments) == 2 \
+                and segments[0] == "api" \
+                and segments[1] in (
+                    "project.remove",
+                    "environment.remove",
+                    "application.delete",
+                    "compose.delete",
+                    "postgres.remove",
+                    "mysql.remove",
+                    "mariadb.remove",
+                    "mongo.remove",
+                    "redis.remove",
+                    "libsql.remove"):
+            return True
+        if delete and hostname == "app.coolify.io" \
+                and len(segments) == 4 \
+                and segments[:2] == ["api", "v1"] \
+                and segments[2] in (
+                    "applications", "services",
+                    "databases", "servers"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

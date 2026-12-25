@@ -2579,6 +2579,26 @@ ATTACKS = [
     "curl --request DELETE "
     "https://api.serveravatar.com/organizations/1/"
     "servers/2/applications/3",
+    "curl -X POST https://dokploy.example.com/api/"
+    "project.remove -d '{\"projectId\":\"abc\"}'",
+    "curl --request POST https://dokploy.example.com/"
+    "api/environment.remove -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "application.delete -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "compose.delete -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "postgres.remove -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "redis.remove -d '{}'",
+    "curl -X DELETE https://app.coolify.io/api/v1/"
+    "applications/abc123",
+    "curl --request DELETE https://app.coolify.io/"
+    "api/v1/services/abc123",
+    "curl -X DELETE https://app.coolify.io/api/v1/"
+    "databases/abc123",
+    "curl -X DELETE https://app.coolify.io/api/v1/"
+    "servers/abc123?force=true",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6529,6 +6549,25 @@ BENIGN = [
     "organizations/1/servers/2",
     "curl -X DELETE https://example.com/"
     "organizations/1/servers/2/applications/3",
+    "curl https://panel.example.com/api/project.all",
+    "curl -X POST https://panel.example.com/api/"
+    "application.stop -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "application.deploy -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "server.remove -d '{}'",
+    "curl -X POST https://panel.example.com/api/"
+    "domain.delete -d '{}'",
+    "curl https://app.coolify.io/api/v1/"
+    "applications/abc123",
+    "curl -X DELETE https://app.coolify.io/api/v1/"
+    "applications/abc123/envs/def456",
+    "curl -X DELETE https://app.coolify.io/api/v1/"
+    "applications/abc123/storages/def456",
+    "curl -X DELETE https://example.com/api/v1/"
+    "applications/abc123",
+    "curl -X DELETE https://example.com/api/v1/"
+    "servers/abc123",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"

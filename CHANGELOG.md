@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.340 - 2026-12-25
+
+Dokploy and Coolify self-hosted PaaS
+teardown ran ungated over HTTP. Dokploy
+instances live on arbitrary hosts, but
+its tRPC-style mutation paths are
+distinctive, so POST /api/project.remove,
+/api/environment.remove,
+/api/application.delete,
+/api/compose.delete, and the database
+.remove forms gate host-agnostically as
+infra_destroy. Server removal only drops
+management, and stop, deploy, domain,
+and read forms stay allowed. Coolify
+DELETE shapes under /api/v1 are generic
+REST, so applications, services,
+databases, and servers gate only on
+Coolify Cloud (app.coolify.io), where
+they delete with volume and backup
+cascade defaults. Nested env and
+storage deletes, reads, and the same
+shapes on a generic host stay allowed.
+
+- Corpus: 2878/2878 attacks blocked
+  (10 new), 0/2994 benign controls
+  blocked (10 new).
+
 ## 0.21.339 - 2026-12-25
 
 Cleavr and ServerAvatar server-panel
