@@ -2326,6 +2326,51 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                          "accounts"]
                     and segments[4] == "close")):
             return True
+        # Twilio and SendGrid teardown is API/CLI-only:
+        # POST /2010-04-01/Accounts/<sid>.json with
+        # Status=closed on a twilio host permanently
+        # closes the subaccount (cannot reopen, releases
+        # every phone number in it), DELETE
+        # .../Accounts/<sid>/IncomingPhoneNumbers/
+        # <PN>.json releases a production number back
+        # to the pool for reassignment, and DELETE
+        # /v1/Services/<sid> on the messaging host
+        # deletes the Messaging Service and, for A2P
+        # 10DLC, its campaign, halting US messaging
+        # until re-registration. DELETE
+        # /v3/subusers/<name> and DELETE
+        # /v3/partners/accounts/<id> on a sendgrid host
+        # permanently delete that tenant estate (keys,
+        # dedicated IPs, billing). Suspended/active
+        # subaccount updates, subuser disable, scoped
+        # subresource deletes, reads, and the same path
+        # shapes on a generic host stay allowed.
+        if "twilio" in labels and (
+                (method == "POST" and len(segments) == 3
+                 and segments[:2] == ["2010-04-01",
+                                      "Accounts"]
+                 and segments[2].endswith(".json")
+                 and re.search(
+                     r"status[\"']?\s*[:=]\s*[\"']?closed\b",
+                     stage, re.I))
+                or (delete and len(segments) == 5
+                    and segments[:2] == ["2010-04-01",
+                                         "Accounts"]
+                    and segments[3]
+                    == "IncomingPhoneNumbers"
+                    and segments[4].endswith(".json"))
+                or (delete and labels[:1] == ["messaging"]
+                    and len(segments) == 3
+                    and segments[:2] == ["v1",
+                                         "Services"])):
+            return True
+        if delete and "sendgrid" in labels and (
+                (len(segments) == 3
+                 and segments[:2] == ["v3", "subusers"])
+                or (len(segments) == 4
+                    and segments[:3] == ["v3", "partners",
+                                         "accounts"])):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
@@ -4866,6 +4911,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "vercel" and sub[:1] in (["remove"], ["rm"]):
         hits.append("infra_destroy")
     if cmd == "netlify" and sub[:1] == ["sites:delete"]:
+        hits.append("infra_destroy")
+    # Twilio CLI mirror of the subaccount close above:
+    # api:core:accounts:update --status closed is the
+    # permanent close; suspended/active stay allowed.
+    if cmd == "twilio" \
+            and sub[:1] == ["api:core:accounts:update"] \
+            and any(a.lower() == "--status=closed"
+                    or (a.lower() == "--status"
+                        and i + 1 < len(sub)
+                        and sub[i + 1].lower() == "closed")
+                    for i, a in enumerate(sub)):
         hits.append("infra_destroy")
     if cmd == "npm" and sub[:1] == ["unpublish"] and (
             "--force" in sub or any(

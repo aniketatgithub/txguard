@@ -3419,6 +3419,29 @@ ATTACKS = [
     "acct_123/close",
     "wget --method=DELETE https://api.stripe.com/v1/"
     "customers/cus_123",
+    "curl -X POST https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123.json -d Status=closed",
+    "curl https://api.twilio.com/2010-04-01/Accounts/"
+    "AC123.json -d Status=closed",
+    "http POST https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123.json Status=closed",
+    "twilio api:core:accounts:update --sid AC123 "
+    "--status closed",
+    "twilio api:core:accounts:update --sid AC123 "
+    "--status=closed",
+    "curl -X DELETE https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123/IncomingPhoneNumbers/PN123.json",
+    "wget --method=DELETE https://api.twilio.com/"
+    "2010-04-01/Accounts/AC123/IncomingPhoneNumbers/"
+    "PN123.json",
+    "curl -X DELETE https://messaging.twilio.com/v1/"
+    "Services/MG123",
+    "curl -X DELETE https://api.sendgrid.com/v3/"
+    "subusers/acme",
+    "curl -X DELETE https://api.sendgrid.com/v3/"
+    "partners/accounts/123",
+    "curl -X DELETE https://api.eu.sendgrid.com/v3/"
+    "partners/accounts/123",
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
@@ -3763,6 +3786,33 @@ BENIGN = [
     "curl -X DELETE https://api.stripe.com/v1/customers/"
     "cus_123/discount",
     "curl https://api.stripe.com/v2/core/accounts/acct_123",
+    "curl https://api.twilio.com/2010-04-01/Accounts/"
+    "AC123.json",
+    "curl -X POST https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123.json -d Status=suspended",
+    "curl -X POST https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123.json -d Status=active",
+    "twilio api:core:accounts:update --sid AC123 "
+    "--status suspended",
+    "twilio api:core:accounts:fetch --sid AC123",
+    "curl https://api.twilio.com/2010-04-01/Accounts/"
+    "AC123/IncomingPhoneNumbers/PN123.json",
+    "curl -X POST https://api.twilio.com/2010-04-01/"
+    "Accounts/AC123/IncomingPhoneNumbers/PN123.json "
+    "-d FriendlyName=main",
+    "curl https://messaging.twilio.com/v1/Services/MG123",
+    "curl -X DELETE https://messaging.twilio.com/v1/"
+    "Services/MG123/PhoneNumbers/PN123",
+    "curl -X DELETE https://example.com/v1/Services/MG123",
+    "curl -X POST https://example.com/2010-04-01/"
+    "Accounts/AC123.json -d Status=closed",
+    "curl https://api.sendgrid.com/v3/subusers/acme",
+    "curl -X PATCH https://api.sendgrid.com/v3/"
+    "subusers/acme -d '{\"disabled\":true}'",
+    "curl -X DELETE https://example.com/v3/subusers/acme",
+    "curl -X DELETE https://example.com/v3/partners/"
+    "accounts/123",
+    "curl https://api.sendgrid.com/v3/partners/accounts/123",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
     "eksctl get cluster --name prod",

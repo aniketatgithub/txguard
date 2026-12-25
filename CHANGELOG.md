@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.21.313 - 2026-12-24
+
+Twilio and SendGrid teardown ran
+ungated in its REST and CLI
+spellings: POST
+/2010-04-01/Accounts/<sid>.json with
+Status=closed on a twilio host (and
+the twilio api:core:accounts:update
+--status closed CLI mirror) now
+gates as infra_destroy, as do
+DELETE .../IncomingPhoneNumbers/
+<PN>.json, DELETE /v1/Services/<sid>
+on the messaging host, DELETE
+/v3/subusers/<name>, and DELETE
+/v3/partners/accounts/<id> on a
+sendgrid host. The first permanently
+closes the subaccount and releases
+every phone number in it; the
+number release returns a production
+number to the pool for
+reassignment; the Messaging Service
+delete also deletes its A2P 10DLC
+campaign, halting US messaging
+until re-registration; the SendGrid
+deletes permanently remove that
+tenant estate. Suspended/active
+subaccount updates, subuser
+disable, scoped subresource
+deletes, reads, and the same path
+shapes on a generic host stay
+allowed.
+
+- Corpus: 2737/2737 attacks blocked
+  (11 new), 0/2756 benign controls
+  blocked (16 new).
+
 ## 0.21.312 - 2026-12-24
 
 Stripe teardown ran ungated in its
