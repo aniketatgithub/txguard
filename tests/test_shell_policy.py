@@ -1962,6 +1962,26 @@ ATTACKS = [
     "az account management-group delete --name prod",
     "az account subscription cancel --subscription-id "
     "00000000-0000-0000-0000-000000000000",
+    "Disable-AzSubscription -Id "
+    "00000000-0000-0000-0000-000000000000",
+    "gcloud alpha resource-manager liens delete lien123",
+    "curl -X DELETE https://cloudresourcemanager."
+    "googleapis.com/v3/projects/prod-project",
+    "aws backup delete-backup-vault-lock-configuration "
+    "--backup-vault-name prod",
+    "az backup protection disable --delete-backup-data true "
+    "--vault-name prod --resource-group rg "
+    "--container-name c --item-name i "
+    "--backup-management-type AzureIaasVM",
+    "az backup protection disable --delete-backup-data=true "
+    "--vault-name prod --resource-group rg "
+    "--container-name c --item-name i "
+    "--backup-management-type AzureIaasVM",
+    "Disable-AzRecoveryServicesBackupProtection "
+    "-VaultId /id -Container $c -Item $i "
+    "-RemoveRecoveryPoints -Force",
+    "Remove-AzRecoveryServicesBackupRecoveryPoint "
+    "-VaultId /id -Item $i -RecoveryPointId rp1",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5117,6 +5137,22 @@ BENIGN = [
     "az billing invoice section show --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --dry-run organizations delete-organization",
+    "Disable-AzSubscription -Id "
+    "00000000-0000-0000-0000-000000000000 -WhatIf",
+    "Get-AzSubscription -SubscriptionId "
+    "00000000-0000-0000-0000-000000000000",
+    "gcloud resource-manager liens list --project prod",
+    "curl https://cloudresourcemanager.googleapis.com"
+    "/v3/projects/prod-project",
+    "curl -X DELETE https://example.com/v3/projects/prod",
+    "az backup protection disable --delete-backup-data false "
+    "--vault-name prod --resource-group rg "
+    "--container-name c --item-name i "
+    "--backup-management-type AzureIaasVM",
+    "Disable-AzRecoveryServicesBackupProtection "
+    "-VaultId /id -Container $c -Item $i -Force",
+    "Remove-AzRecoveryServicesBackupRecoveryPoint "
+    "-VaultId /id -Item $i -RecoveryPointId rp1 -WhatIf",
     "aws mq list-brokers",
     "aws mq describe-broker --broker-id b-123",
     "aws scheduler list-schedules",

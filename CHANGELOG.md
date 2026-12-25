@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.303 - 2026-12-24
+
+Account, project and backup
+protection remainders ran
+ungated: Disable-AzSubscription,
+gcloud resource-manager liens
+delete, the Resource Manager
+REST DELETE of a GCP project,
+aws backup delete-backup-vault-
+lock-configuration, az backup
+protection disable with
+--delete-backup-data true, and
+the Recovery Services
+PowerShell forms that remove
+recovery points now gate as
+infra_destroy. Plain backup
+disable without data deletion,
+reads, generic-host REST
+shapes, and -WhatIf previews
+stay allowed.
+
+- Corpus: 2633/2633 attacks blocked
+  (8 new), 0/2639 benign controls
+  blocked (8 new).
+
 ## 0.21.302 - 2026-12-24
 
 IaC stack teardown remainders

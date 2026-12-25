@@ -2075,6 +2075,17 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[5] == "caPools" \
                 and segments[7] == "certificateAuthorities":
             return True
+        # GCP project teardown through the Resource
+        # Manager API: DELETE /v3/projects/<id> on a
+        # cloudresourcemanager host shuts the whole
+        # project down, the REST spelling of gcloud
+        # projects delete. Reads, lien deletes under a
+        # project, and the same shape on a generic host
+        # stay allowed.
+        if delete and "cloudresourcemanager" in labels \
+                and len(segments) == 3 \
+                and segments[:2] == ["v3", "projects"]:
+            return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
         # projects/<project>/global/securityPolicies/<name>
@@ -4288,6 +4299,9 @@ _WINDOWS_COMMANDS = {
     "remove-azresourcegroupdeploymentstack",
     "remove-azsubscriptiondeploymentstack",
     "remove-azmanagementgroupdeploymentstack",
+    "disable-azsubscription",
+    "disable-azrecoveryservicesbackupprotection",
+    "remove-azrecoveryservicesbackuprecoverypoint",
     "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
@@ -6443,6 +6457,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                             "deleteall", "deleteresources"))
                     for i, a in enumerate(low)):
             hits.append("infra_destroy")
+        # Disable-AzSubscription cancels the whole Azure
+        # subscription, the PowerShell spelling of az
+        # account subscription cancel; -WhatIf previews
+        # and Get-AzSubscription reads stay allowed.
+        if win == "disable-azsubscription" \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Backup-protection removal with its recovery
+        # points: Disable-AzRecoveryServicesBackup-
+        # Protection only destroys data with
+        # -RemoveRecoveryPoints, and Remove-AzRecovery-
+        # ServicesBackupRecoveryPoint deletes one point
+        # outright, matching aws backup delete-recovery-
+        # point. Plain disable, -WhatIf previews, and
+        # Get- reads stay allowed.
+        if win == "disable-azrecoveryservices" \
+                "backupprotection" \
+                and "-removerecoverypoints" in low \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        if win == "remove-azrecoveryservices" \
+                "backuprecoverypoint" \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -8333,6 +8371,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["backup", "delete-backup-vault"],
             ["backup", "delete-backup-plan"],
             ["backup", "delete-recovery-point"],
+            ["backup",
+             "delete-backup-vault-lock-configuration"],
             ["dlm", "delete-lifecycle-policy"],
             ["rds", "delete-db-snapshot"],
             ["rds", "delete-db-cluster-snapshot"],
@@ -8363,6 +8403,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            ["backup", "vault", "delete"],
                            ["dataprotection", "backup-vault",
                             "delete"])):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:3] == ["backup", "protection",
+                                   "disable"] and any(
+            a == "--delete-backup-data=true"
+            or (a == "--delete-backup-data"
+                and sub[i + 1:i + 2] == ["true"])
+            for i, a in enumerate(sub)):
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] in (
             ["compute", "volume", "delete"],
@@ -8776,6 +8823,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                             or sub[:3] in (
                                 ["billing", "projects", "unlink"],
                                 ["resource-manager", "folders",
+                                 "delete"],
+                                ["resource-manager", "liens",
                                  "delete"])):
         hits.append("infra_destroy")
     if cmd == "az" and (sub[:3] in (
