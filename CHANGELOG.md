@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.310 - 2026-12-24
+
+PostHog teardown ran ungated in
+its REST spellings: DELETE
+/api/organizations/<id> on a
+posthog host now gates as
+infra_destroy, as does DELETE
+/api/organizations/<id>/projects/<id>.
+The first deletes the whole
+organization with every project
+and event under it; the second
+deletes the whole project with
+its events and recordings. Reads,
+scoped deletes (one person, flag,
+or member), and the same path
+shapes on a generic host stay
+allowed.
+
+- Corpus: 2710/2710 attacks blocked
+  (7 new), 0/2718 benign controls
+  blocked (8 new).
+
 ## 0.21.309 - 2026-12-24
 
 PaaS project teardown ran ungated

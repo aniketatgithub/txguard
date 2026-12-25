@@ -3374,6 +3374,20 @@ ATTACKS = [
     "curl -X DELETE https://api.machines.dev/v1/apps/"
     "my-app?force=true",
     "curl -X DELETE https://api.machines.dev/v1/apps/my-app",
+    "curl -X DELETE https://us.posthog.com/api/"
+    "organizations/abc123/",
+    "curl --request DELETE https://eu.posthog.com/api/"
+    "organizations/abc123/",
+    "curl -X DELETE https://us.posthog.com/api/"
+    "organizations/abc123/projects/42/",
+    "http DELETE https://eu.posthog.com/api/"
+    "organizations/abc123/projects/42/",
+    "wget --method=DELETE https://us.posthog.com/api/"
+    "organizations/abc123/projects/42/",
+    "curl -XDELETE https://posthog.example.com/api/"
+    "organizations/abc123/projects/42/",
+    "curl -X DELETE https://app.posthog.com/api/"
+    "organizations/abc123/",
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
@@ -3665,6 +3679,22 @@ BENIGN = [
     "abcdefgh/functions/my-fn",
     "curl -X DELETE https://api.machines.dev/v1/apps/"
     "my-app/secrets/FOO",
+    "curl https://us.posthog.com/api/organizations/"
+    "abc123/",
+    "curl https://us.posthog.com/api/organizations/"
+    "abc123/projects/42/",
+    "curl -X DELETE https://example.com/api/"
+    "organizations/abc123/",
+    "curl -X DELETE https://example.com/api/"
+    "organizations/abc123/projects/42/",
+    "curl -X DELETE https://us.posthog.com/api/projects/"
+    "42/persons/123/",
+    "curl -X DELETE https://us.posthog.com/api/projects/"
+    "42/feature_flags/7/",
+    "curl -X DELETE https://us.posthog.com/api/"
+    "organizations/abc123/members/9/",
+    "curl -X DELETE https://api.growthbook.io/api/v1/"
+    "projects/proj_123",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
     "eksctl get cluster --name prod",

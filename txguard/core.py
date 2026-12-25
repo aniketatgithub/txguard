@@ -2258,6 +2258,22 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] == ["v1", "apps"]
                     and hostname.endswith(".machines.dev"))):
             return True
+        # PostHog teardown is API-only: DELETE
+        # /api/organizations/<id> on a posthog host deletes
+        # the whole organization and every project and
+        # event under it, and DELETE
+        # /api/organizations/<id>/projects/<id> deletes the
+        # whole project with its events and recordings.
+        # Reads, scoped deletes (one person, flag, or
+        # member), and the same path shapes on a generic
+        # host stay allowed.
+        if delete and "posthog" in labels and (
+                (len(segments) == 3
+                 and segments[:2] == ["api", "organizations"])
+                or (len(segments) == 5
+                    and segments[:2] == ["api", "organizations"]
+                    and segments[3] == "projects")):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
