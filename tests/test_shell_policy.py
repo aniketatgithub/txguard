@@ -2359,6 +2359,22 @@ ATTACKS = [
     "projects/prod/global/securityPolicies/prod-policy",
     "curl -X DELETE https://api.cloudflare.com/client/v4/"
     "zones/023e105f4ecef8ad9ca31a8372d0c353",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/workers/scripts/prod?force=true",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/workers/workers/w1",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/pages/projects/prod",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/r2/buckets/prod",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/storage/kv/namespaces/ns1",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/d1/database/db1",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/queues/q1",
     "apic products:delete orders:1.0.0 --catalog prod",
     "apic products:clear --confirm prod",
     "curl -X DELETE https://gw.example.com/api/am/"
@@ -5886,6 +5902,28 @@ BENIGN = [
     "zones/023e105f4ecef8ad9ca31a8372d0c353/purge_cache",
     "curl -X DELETE https://example.com/client/v4/zones/"
     "023e105f4ecef8ad9ca31a8372d0c353",
+    "curl https://api.cloudflare.com/client/v4/accounts/"
+    "abc123",
+    "curl https://api.cloudflare.com/client/v4/accounts/"
+    "abc123/workers/scripts/prod",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/pages/projects/prod/deployments/d1",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/pages/projects/prod/domains/example.com",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/workers/scripts/prod/secrets/API_KEY",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/storage/kv/namespaces/ns1/values/key1",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/r2/buckets/prod/objects/file.txt",
+    "curl -X DELETE https://api.cloudflare.com/client/v4/"
+    "accounts/abc123/queues/q1/consumers/c1",
+    "curl -X DELETE https://example.com/client/v4/"
+    "accounts/abc123",
+    "curl -X DELETE https://example.com/client/v4/"
+    "accounts/abc123/workers/scripts/prod",
+    "curl -X DELETE https://example.com/client/v4/"
+    "accounts/abc123/d1/database/db1",
     "apic products:list-all --catalog prod",
     "apic config:delete server",
     "curl https://gw.example.com/api/am/publisher/v4/"

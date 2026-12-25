@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.314 - 2026-12-24
+
+Cloudflare account-level teardown
+ran ungated in its REST spellings
+while the wrangler CLI forms were
+gated: DELETE
+/client/v4/accounts/<account_id> on
+a cloudflare host now gates as
+infra_destroy, as do the
+account-scoped workers/scripts,
+workers/workers, pages/projects,
+r2/buckets, storage/kv/namespaces,
+d1/database, and queues deletes.
+The account delete permanently
+removes the account with the zones
+and resources under it; the scoped
+forms delete the whole app or data
+surface (a Pages project with every
+deployment, a KV namespace with
+every key, a D1 database). Reads,
+scoped deletes (one DNS record,
+Pages deployment or domain, worker
+secret, KV key, R2 object, queue
+consumer), cache purges, and the
+same path shapes on a generic host
+stay allowed.
+
+- Corpus: 2745/2745 attacks blocked
+  (8 new), 0/2767 benign controls
+  blocked (11 new).
+
 ## 0.21.313 - 2026-12-24
 
 Twilio and SendGrid teardown ran

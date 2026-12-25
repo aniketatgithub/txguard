@@ -2228,6 +2228,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["client", "v4", "zones"] \
                 and "cloudflare" in labels:
             return True
+        # Cloudflare account-level teardown is API-only:
+        # DELETE /client/v4/accounts/<account_id> on a
+        # cloudflare host permanently deletes the account
+        # with the zones and resources under it, and the
+        # account-scoped forms delete the whole app or
+        # data surface the gated wrangler CLI forms
+        # delete: workers/scripts/<name> (force also
+        # deletes Durable Object namespaces),
+        # workers/workers/<id>, pages/projects/<name>
+        # with every deployment, r2/buckets/<name>,
+        # storage/kv/namespaces/<id> with every key,
+        # d1/database/<id>, and queues/<id>. Reads,
+        # scoped deletes (one DNS record, Pages
+        # deployment or domain, worker secret or route,
+        # KV key, R2 object), cache purges, and the same
+        # path shapes on a generic host stay allowed.
+        if delete and "cloudflare" in labels \
+                and segments[:3] == ["client", "v4",
+                                     "accounts"] and (
+                len(segments) == 4
+                or (len(segments) == 6
+                    and segments[4] == "queues")
+                or (len(segments) == 7
+                    and segments[4:6] in (
+                        ["workers", "scripts"],
+                        ["workers", "workers"],
+                        ["pages", "projects"],
+                        ["r2", "buckets"],
+                        ["d1", "database"]))
+                or (len(segments) == 8
+                    and segments[4:7] == ["storage", "kv",
+                                          "namespaces"])):
+            return True
         # PaaS project teardown through the vendor REST
         # APIs, the spellings of the gated CLI forms
         # (vercel project rm, netlify sites:delete, heroku
