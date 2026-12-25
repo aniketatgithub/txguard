@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.330 - 2026-12-25
+
+GoDaddy hosting teardown ran
+ungated: DELETE
+/v1/hosting/apps/<appId> on
+api.godaddy.com now gates as
+infra_destroy. It permanently
+deletes the application (managed
+WordPress site or Airo Node.js
+app) with its deployments,
+imported source, secrets, and
+attached domains, with no undo.
+Domain detach, DNS record deletes,
+renames, reads, and the same shape
+on a generic host stay allowed.
+IONOS MyWebsite reset is account
+dashboard only with no documented
+API form, so no gate ships there.
+
+- Corpus: 2812/2812 attacks blocked
+  (3 new), 0/2909 benign controls
+  blocked (6 new).
+
 ## 0.21.329 - 2026-12-25
 
 Duda and Weebly Cloud site

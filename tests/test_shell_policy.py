@@ -2507,6 +2507,12 @@ ATTACKS = [
     "111/site/222",
     "curl --request DELETE https://api.weeblycloud.com/"
     "user/111/site/222",
+    "curl -X DELETE https://api.godaddy.com/v1/"
+    "hosting/apps/MHWP-a1b2c3d4e5",
+    "curl --request DELETE https://api.godaddy.com/"
+    "v1/hosting/apps/app123",
+    "curl -XDELETE https://api.godaddy.com/v1/"
+    "hosting/apps/app123",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6321,6 +6327,18 @@ BENIGN = [
     "222",
     "curl -X DELETE https://example.com/user/111/"
     "site/222",
+    "curl -X DELETE https://api.godaddy.com/v1/"
+    "hosting/apps/app123/domains/dom456",
+    "curl -X DELETE https://api.godaddy.com/v1/"
+    "domains/example.com/records/A/www",
+    "curl -X PATCH https://api.godaddy.com/v1/"
+    "hosting/apps/app123 -d '{\"name\":\"new\"}'",
+    "curl https://api.godaddy.com/v1/hosting/apps/"
+    "app123",
+    "curl https://api.godaddy.com/v1/domains/"
+    "example.com",
+    "curl -X DELETE https://example.com/v1/hosting/"
+    "apps/app123",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

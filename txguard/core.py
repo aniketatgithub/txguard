@@ -2740,6 +2740,26 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[0] == "user" \
                 and segments[2] == "site":
             return True
+        # GoDaddy hosting teardown is API-only: DELETE
+        # /v1/hosting/apps/<appId> on api.godaddy.com
+        # permanently deletes the application (managed
+        # WordPress site or Airo Node.js app) with its
+        # deployments, imported source, secrets, and
+        # attached domains; the docs call it
+        # irreversible with no undo. Domain detach
+        # (DELETE .../apps/<id>/domains/<domainId>,
+        # registrar DNS untouched), DNS record deletes,
+        # renames, reads, IONOS MyWebsite reset (account
+        # dashboard only, no documented API form), and
+        # the same shape on a generic host stay allowed.
+        # GoDaddy domain-registration cancel stays
+        # ungated until its exact REST form is verified
+        # in official docs.
+        if delete and hostname == "api.godaddy.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["v1", "hosting",
+                                     "apps"]:
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,
