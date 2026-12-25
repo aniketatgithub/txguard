@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.341 - 2026-12-25
+
+CapRover and Portainer self-hosted
+teardown ran ungated over HTTP (the
+CapRover CLI api form and shaped-host
+Portainer stack deletes already gated).
+CapRover instances live on arbitrary
+hosts, but POST
+/api/v2/user/apps/appDefinitions/delete
+is distinctive, so it gates
+host-agnostically as infra_destroy: it
+removes the app irreversibly, volumes
+too with the body flag. One-click
+repository deletes, reads, and the
+deleteImages cleanup path stay allowed.
+Portainer DELETE /api/stacks/<id> is
+semi-generic, so on an unshaped host it
+gates only with the endpointId query
+param Portainer requires. Endpoint
+deletion only drops the management
+connection, workloads keep running, and
+stack reads and the same shape without
+endpointId stay allowed.
+
+- Corpus: 2882/2882 attacks blocked
+  (4 new), 0/3000 benign controls
+  blocked (6 new).
+
 ## 0.21.340 - 2026-12-25
 
 Dokploy and Coolify self-hosted PaaS

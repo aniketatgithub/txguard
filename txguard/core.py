@@ -2977,6 +2977,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     "applications", "services",
                     "databases", "servers"):
             return True
+        # CapRover and Portainer self-hosted
+        # teardown over HTTP. CapRover instances
+        # live on arbitrary hosts, but POST
+        # /api/v2/user/apps/appDefinitions/delete
+        # is distinctive enough to gate
+        # host-agnostically: it removes the app
+        # irreversibly, volumes too with the
+        # body flag. One-click repository
+        # deletes, reads, and the deleteImages
+        # cleanup path stay allowed. Portainer
+        # stack DELETE /api/stacks/<id> is
+        # semi-generic, so on an unshaped host
+        # it gates only with the endpointId
+        # query param Portainer requires;
+        # shaped hosts (9443/portainer) already
+        # gate above. Endpoint deletion only
+        # drops the management connection,
+        # workloads keep running, and stack
+        # reads and the same shape without
+        # endpointId stay allowed.
+        if method == "POST" \
+                and segments == ["api", "v2", "user",
+                                 "apps",
+                                 "appDefinitions",
+                                 "delete"]:
+            return True
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["api", "stacks"] \
+                and "endpointid=" in query.lower():
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

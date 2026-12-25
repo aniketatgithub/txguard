@@ -2599,6 +2599,17 @@ ATTACKS = [
     "databases/abc123",
     "curl -X DELETE https://app.coolify.io/api/v1/"
     "servers/abc123?force=true",
+    "curl -X POST https://captain.example.com/api/v2/"
+    "user/apps/appDefinitions/delete "
+    "-d '{\"appName\":\"blog\"}'",
+    "curl --request POST https://panel.example.com/"
+    "api/v2/user/apps/appDefinitions/delete "
+    "-d '{\"appName\":\"blog\","
+    "\"isDeleteVolumes\":true}'",
+    "curl -X DELETE https://panel.example.com/api/"
+    "stacks/3?endpointId=1",
+    "curl --request DELETE 'https://example.com/api/"
+    "stacks/3?endpointId=1&external=false'",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6568,6 +6579,17 @@ BENIGN = [
     "applications/abc123",
     "curl -X DELETE https://example.com/api/v1/"
     "servers/abc123",
+    "curl https://captain.example.com/api/v2/user/"
+    "apps/appDefinitions",
+    "curl -X POST https://captain.example.com/api/v2/"
+    "user/oneclick/repositories/delete -d '{}'",
+    "curl -X POST https://captain.example.com/api/v2/"
+    "user/apps/appDefinitions/deleteImages -d '{}'",
+    "curl -X DELETE https://panel.example.com/api/"
+    "endpoints/1",
+    "curl -X DELETE https://example.com/api/stacks/3",
+    "curl https://panel.example.com/api/stacks/3"
+    "?endpointId=1",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
