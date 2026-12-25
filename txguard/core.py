@@ -2514,6 +2514,29 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     r'permanentlyDelete"?\s*[:=]\s*"?true\b',
                     stage):
             return True
+        # Monday workspace and board teardown is
+        # GraphQL-only: delete_workspace and delete_board
+        # mutations on api.monday.com remove the whole
+        # workspace or board estate in one request, and
+        # board deletion is permanent with no undo form.
+        # ClickUp space teardown is API-only: DELETE
+        # /api/v2/space/<id> on api.clickup.com deletes
+        # the top container under the workspace, cascading
+        # its folders, lists, and tasks. Archive forms,
+        # item and task deletes, narrower ClickUp folder
+        # and list deletes, reads, and the same shapes on
+        # a generic host stay allowed.
+        if method == "POST" \
+                and hostname == "api.monday.com" \
+                and segments == ["v2"] \
+                and re.search(
+                    r"\bdelete_(?:workspace|board)\b",
+                    stage):
+            return True
+        if delete and hostname == "api.clickup.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v2", "space"]:
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

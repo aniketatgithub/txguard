@@ -2412,6 +2412,14 @@ ATTACKS = [
     "(id:$id, permanentlyDelete:$permanentlyDelete) "
     "{ success } }\",\"variables\":{\"id\":\"x\","
     "\"permanentlyDelete\":true}}'",
+    "curl -X POST https://api.monday.com/v2 "
+    "-d '{\"query\":\"mutation { delete_workspace"
+    "(workspace_id: 123) { id } }\"}'",
+    "curl -X POST https://api.monday.com/v2 "
+    "-d '{\"query\":\"mutation { delete_board"
+    "(board_id: 123) { id } }\"}'",
+    "curl -X DELETE https://api.clickup.com/api/v2/"
+    "space/123",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -6061,6 +6069,26 @@ BENIGN = [
     "blocks/abc123",
     "curl -X DELETE https://api.lemonsqueezy.com/v1/"
     "subscriptions/sub123",
+    "curl -X POST https://api.monday.com/v2 "
+    "-d '{\"query\":\"mutation { archive_board"
+    "(board_id: 123) { id } }\"}'",
+    "curl -X POST https://api.monday.com/v2 "
+    "-d '{\"query\":\"mutation { delete_item"
+    "(item_id: 123) { id } }\"}'",
+    "curl -X POST https://api.monday.com/v2 "
+    "-d '{\"query\":\"{ boards { id name } }\"}'",
+    "curl -X POST https://example.com/v2 "
+    "-d '{\"query\":\"mutation { delete_board"
+    "(board_id: 123) { id } }\"}'",
+    "curl -X DELETE https://api.clickup.com/api/v2/"
+    "folder/123",
+    "curl -X DELETE https://api.clickup.com/api/v2/"
+    "list/123",
+    "curl -X DELETE https://api.clickup.com/api/v2/"
+    "task/123",
+    "curl https://api.clickup.com/api/v2/space/123",
+    "curl -X DELETE https://example.com/api/v2/"
+    "space/123",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

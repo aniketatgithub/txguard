@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.321 - 2026-12-25
+
+Monday and ClickUp workspace
+teardown ran ungated: the
+delete_workspace and delete_board
+GraphQL mutations on
+api.monday.com and DELETE
+/api/v2/space/<id> on
+api.clickup.com now gate as
+infra_destroy. Board deletion is
+permanent, and a space delete
+cascades its folders, lists, and
+tasks. Archive forms, item and
+task deletes, narrower ClickUp
+folder and list deletes, reads,
+and the same shapes on a generic
+host stay allowed.
+
+- Corpus: 2764/2764 attacks blocked
+  (3 new), 0/2821 benign controls
+  blocked (9 new).
+
 ## 0.21.320 - 2026-12-25
 
 Linear permanent issue teardown
