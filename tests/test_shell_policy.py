@@ -2377,6 +2377,12 @@ ATTACKS = [
     "accounts/abc123/queues/q1",
     "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
     "lists/abc123",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "organizations/destroy_many?ids=1,2,3",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "deleted_tickets/destroy_many?ids=1,2,3",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "deleted_tickets/123",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -5937,6 +5943,19 @@ BENIGN = [
     "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
     "campaigns/camp1",
     "curl -X DELETE https://example.com/3.0/lists/abc123",
+    "curl https://acme.zendesk.com/api/v2/organizations",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "tickets/destroy_many?ids=1,2",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "organizations/123",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "users/123",
+    "curl -X DELETE https://acme.zendesk.com/api/v2/"
+    "deleted_users/123",
+    "curl -X DELETE https://example.com/api/v2/"
+    "organizations/destroy_many?ids=1,2",
+    "curl -X DELETE https://example.com/api/v2/"
+    "deleted_tickets/123",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.316 - 2026-12-25
+
+Zendesk bulk teardown ran ungated:
+DELETE /api/v2/organizations/
+destroy_many on a zendesk host now
+gates as infra_destroy, as do DELETE
+/api/v2/deleted_tickets/destroy_many
+and /api/v2/deleted_tickets/<id>.
+The organization form irreversibly
+deletes up to 100 organizations in
+one call; the deleted-ticket forms
+permanently purge soft-deleted
+tickets with no recovery. Soft-delete
+bulk forms (tickets/destroy_many,
+restorable), single organization and
+user deletes, reads, and the same
+path shapes on a generic host stay
+allowed.
+
+- Corpus: 2751/2751 attacks blocked
+  (3 new), 0/2782 benign controls
+  blocked (7 new).
+
 ## 0.21.315 - 2026-12-25
 
 CRM and marketing teardown ran

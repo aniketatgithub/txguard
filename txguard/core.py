@@ -2415,6 +2415,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["3.0", "lists"]:
             return True
+        # Zendesk bulk teardown is API-only: DELETE
+        # /api/v2/organizations/destroy_many irreversibly
+        # deletes up to 100 organizations in one call, and
+        # DELETE /api/v2/deleted_tickets/destroy_many or
+        # /deleted_tickets/<id> permanently purges
+        # soft-deleted tickets with no recovery, all on a
+        # zendesk host. Soft-delete bulk forms
+        # (tickets/destroy_many, restorable), single
+        # organization and user deletes, reads, and the
+        # same path shapes on a generic host stay allowed.
+        if delete and "zendesk" in labels \
+                and len(segments) == 4 \
+                and segments[:2] == ["api", "v2"] \
+                and (segments[2:] == ["organizations",
+                                      "destroy_many"]
+                     or segments[2] == "deleted_tickets"):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
