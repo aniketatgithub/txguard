@@ -2760,6 +2760,49 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["v1", "hosting",
                                      "apps"]:
             return True
+        # Gandi domain teardown is API-only: DELETE
+        # /v5/domain/domains/<domain> on api.gandi.net
+        # deletes the domain registration (restricted
+        # feature, but a real form an agent holding a
+        # PAT could fire). Scoped subpath deletes
+        # (dnskeys, glue hosts, tags, redirections,
+        # LiveDNS records), reads, and the same shape
+        # on a generic host stay allowed.
+        if delete and hostname == "api.gandi.net" \
+                and len(segments) == 4 \
+                and segments[:3] == ["v5", "domain",
+                                     "domains"]:
+            return True
+        # OVHcloud service teardown is API-only: on
+        # the OVH API hosts (eu/ca.api.ovh.com,
+        # api.us/eu.ovhcloud.com), under /1.0 or /v1,
+        # DELETE /services/<id> deletes a service with
+        # no confirmation step, and POST
+        # /services/<id>/terminate (plus its confirm
+        # and skipRetentionPeriod forms) and the
+        # product-path terminate/confirmTermination
+        # forms delete the service and its data.
+        # Reads, display-name and renew-only updates,
+        # DNS record deletes, and the same shapes on
+        # a generic host stay allowed.
+        if hostname.endswith(".api.ovh.com") \
+                or hostname in ("api.us.ovhcloud.com",
+                                "api.eu.ovhcloud.com"):
+            ovh = segments[1:] if segments[:1] in (
+                ["1.0"], ["v1"]) else segments
+            if delete and len(ovh) == 2 \
+                    and ovh[0] == "services":
+                return True
+            if method == "POST" and len(ovh) >= 3 \
+                    and ovh[-1] in ("terminate",
+                                    "confirmTermination"):
+                return True
+            if method == "POST" and len(ovh) == 4 \
+                    and ovh[0] == "services" \
+                    and ovh[2] == "terminate" \
+                    and ovh[3] in ("confirm",
+                                   "skipRetentionPeriod"):
+                return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

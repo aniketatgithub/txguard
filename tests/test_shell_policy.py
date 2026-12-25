@@ -2513,6 +2513,24 @@ ATTACKS = [
     "v1/hosting/apps/app123",
     "curl -XDELETE https://api.godaddy.com/v1/"
     "hosting/apps/app123",
+    "curl -X DELETE https://api.gandi.net/v5/domain/"
+    "domains/example.com",
+    "curl --request DELETE https://api.gandi.net/v5/"
+    "domain/domains/example.com",
+    "curl -X DELETE https://eu.api.ovh.com/1.0/"
+    "services/12345",
+    "curl -X POST https://eu.api.ovh.com/1.0/services/"
+    "12345/terminate -d '{}'",
+    "curl -X POST https://ca.api.ovh.com/1.0/services/"
+    "12345/terminate/confirm -d '{}'",
+    "curl -X POST https://api.us.ovhcloud.com/v1/"
+    "services/12345/terminate/skipRetentionPeriod "
+    "-d '{}'",
+    "curl -X POST https://eu.api.ovh.com/1.0/cloud/"
+    "project/abc123/terminate -d '{}'",
+    "curl -X POST https://api.eu.ovhcloud.com/1.0/"
+    "dedicated/server/ns123/confirmTermination "
+    "-d '{}'",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6339,6 +6357,21 @@ BENIGN = [
     "example.com",
     "curl -X DELETE https://example.com/v1/hosting/"
     "apps/app123",
+    "curl https://api.gandi.net/v5/domain/domains/"
+    "example.com",
+    "curl -X DELETE https://api.gandi.net/v5/domain/"
+    "domains/example.com/dnskeys/123",
+    "curl -X DELETE https://api.gandi.net/v5/livedns/"
+    "domains/example.com/records/www/A",
+    "curl -X DELETE https://example.com/v5/domain/"
+    "domains/example.com",
+    "curl https://eu.api.ovh.com/1.0/services/12345",
+    "curl -X PUT https://eu.api.ovh.com/1.0/services/"
+    "12345 -d '{\"displayName\":\"new\"}'",
+    "curl -X DELETE https://eu.api.ovh.com/1.0/domain/"
+    "zone/example.com/record/123",
+    "curl -X POST https://example.com/1.0/services/"
+    "12345/terminate -d '{}'",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

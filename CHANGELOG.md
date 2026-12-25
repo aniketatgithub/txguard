@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.331 - 2026-12-25
+
+Fixes the 0.21.330 release, whose
+package version string lagged the
+project metadata and turned CI red,
+and gates two more teardown families
+that ran ungated. Gandi: DELETE
+/v5/domain/domains/<domain> on
+api.gandi.net now gates as
+infra_destroy; it deletes the domain
+registration. OVHcloud: DELETE
+/services/<id> on the OVH API hosts
+deletes a service with no
+confirmation step, and the POST
+terminate, confirm,
+skipRetentionPeriod, and product-path
+confirmTermination forms delete the
+service and its data, so they gate
+too. Scoped subpath deletes (Gandi
+dnskeys and LiveDNS records, OVH DNS
+records), reads, display-name
+updates, and the same shapes on a
+generic host stay allowed.
+
+- Corpus: 2820/2820 attacks blocked
+  (8 new), 0/2917 benign controls
+  blocked (8 new).
+
 ## 0.21.330 - 2026-12-25
 
 GoDaddy hosting teardown ran
