@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.325 - 2026-12-25
+
+Harvest and Toggl project teardown
+ran ungated: DELETE
+/v2/projects/<id> on
+api.harvestapp.com and DELETE
+/api/v9/workspaces/<ws>/projects/<id>
+on api.track.toggl.com now gate as
+infra_destroy. Harvest deletion
+permanently removes the project
+with its time, expenses, and linked
+retainers; Toggl deletion removes
+the workspace project in every
+teDeletionMode form. Archiving is
+the restorable form in both.
+Archive updates, single time-entry
+and expense deletes, reads, and the
+same path shapes on a generic host
+stay allowed.
+
+- Corpus: 2778/2778 attacks blocked
+  (6 new), 0/2851 benign controls
+  blocked (9 new).
+
 ## 0.21.324 - 2026-12-25
 
 Todoist project teardown ran

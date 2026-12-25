@@ -2426,6 +2426,20 @@ ATTACKS = [
     "v1/projects/2345678901",
     "curl -XDELETE https://api.todoist.com/rest/v2/"
     "projects/2345678901",
+    "curl -X DELETE https://api.harvestapp.com/v2/"
+    "projects/12345678",
+    "curl --request DELETE https://api.harvestapp.com/"
+    "v2/projects/12345678",
+    "curl -XDELETE https://api.harvestapp.com/v2/"
+    "projects/12345678",
+    "curl -X DELETE https://api.track.toggl.com/api/"
+    "v9/workspaces/123/projects/456",
+    "curl -X DELETE 'https://api.track.toggl.com/api/"
+    "v9/workspaces/123/projects/456"
+    "?teDeletionMode=delete'",
+    "curl -X DELETE 'https://api.track.toggl.com/api/"
+    "v9/workspaces/123/projects/456"
+    "?teDeletionMode=unassign'",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6119,6 +6133,25 @@ BENIGN = [
     "projects/2345678901",
     "curl -X DELETE https://example.com/api/v1/"
     "projects/2345678901",
+    "curl -X PATCH https://api.harvestapp.com/v2/"
+    "projects/12345678 -d '{\"is_active\":false}'",
+    "curl -X DELETE https://api.harvestapp.com/v2/"
+    "time_entries/123",
+    "curl -X DELETE https://api.harvestapp.com/v2/"
+    "expenses/123",
+    "curl https://api.harvestapp.com/v2/projects/"
+    "12345678",
+    "curl -X DELETE https://example.com/v2/projects/"
+    "12345678",
+    "curl -X PUT https://api.track.toggl.com/api/v9/"
+    "workspaces/123/projects/456 "
+    "-d '{\"active\":false}'",
+    "curl -X DELETE https://api.track.toggl.com/api/"
+    "v9/workspaces/123/time_entries/789",
+    "curl https://api.track.toggl.com/api/v9/"
+    "workspaces/123/projects/456",
+    "curl -X DELETE https://example.com/api/v9/"
+    "workspaces/123/projects/456",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

@@ -2552,6 +2552,31 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] in (["rest", "v2"],
                                      ["api", "v1"]):
             return True
+        # Harvest and Toggl project teardown is
+        # API-only: DELETE /v2/projects/<id> on
+        # api.harvestapp.com permanently deletes
+        # the project with its time, expenses, and
+        # linked retainers, and DELETE
+        # /api/v9/workspaces/<ws>/projects/<id> on
+        # api.track.toggl.com permanently deletes
+        # the workspace project (teDeletionMode
+        # only decides whether time entries are
+        # deleted or unassigned; the project is
+        # unrecoverable in every form). Archiving
+        # is the restorable form in both. Archive
+        # updates, single time-entry and expense
+        # deletes, reads, and the same path shapes
+        # on a generic host stay allowed.
+        if delete and hostname == "api.harvestapp.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "projects"]:
+            return True
+        if delete and hostname == "api.track.toggl.com" \
+                and len(segments) == 6 \
+                and segments[:3] == ["api", "v9",
+                                     "workspaces"] \
+                and segments[4] == "projects":
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,
