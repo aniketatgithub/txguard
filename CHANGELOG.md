@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.334 - 2026-12-25
+
+Pantheon and Pressable managed
+hosting teardown ran ungated:
+DELETE /v1/sites/<id> on
+api.pantheon.io now gates as
+infra_destroy; it deletes the site
+and all associated memberships.
+DELETE /v1/sites/<id>/multidevs/<name>
+deletes a whole multidev
+environment, and DELETE
+/v1/sites/<id> on my.pressable.com
+deletes the site (restorable only
+as a new site for 14 days), so they
+gate too. Scoped domain, backup
+schedule, edge-cache, and on-demand
+backup deletes, reads, and the same
+shapes on a generic host stay
+allowed. Flywheel has no documented
+public API site delete (dashboard
+only), so no gate ships there.
+
+- Corpus: 2834/2834 attacks blocked
+  (4 new), 0/2941 benign controls
+  blocked (8 new).
+
 ## 0.21.333 - 2026-12-25
 
 WP Engine and Kinsta managed

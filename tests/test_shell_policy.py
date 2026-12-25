@@ -2554,6 +2554,14 @@ ATTACKS = [
     "curl --request DELETE https://api.kinsta.com/v2/"
     "sites/environments/54fb80af-576c-4fdc-ba4f-"
     "b596c83f15a1",
+    "curl -X DELETE https://api.pantheon.io/v1/"
+    "sites/abc-123",
+    "curl -X DELETE https://api.pantheon.io/v1/"
+    "sites/abc-123/multidevs/feature-x",
+    "curl -X DELETE https://my.pressable.com/v1/"
+    "sites/1219162",
+    "curl --request DELETE https://my.pressable."
+    "com/v1/sites/1219162",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6431,6 +6439,23 @@ BENIGN = [
     "294deacc-d8b8-4005-82c4-0727ba8ddde0",
     "curl -X DELETE https://example.com/v2/sites/"
     "54fb80af-576c-4fdc-ba4f-b596c83f15a1",
+    "curl https://api.pantheon.io/v1/sites/abc-123",
+    "curl -X DELETE https://api.pantheon.io/v1/"
+    "sites/abc-123/environments/live/domains/"
+    "example.com",
+    "curl -X DELETE https://api.pantheon.io/v1/"
+    "sites/abc-123/environments/live/"
+    "backup-schedule",
+    "curl https://my.pressable.com/v1/sites/"
+    "1219162",
+    "curl -X DELETE https://my.pressable.com/v1/"
+    "sites/1219162/edge-cache",
+    "curl -X DELETE https://my.pressable.com/v1/"
+    "sites/1219162/ondemand-backups/99",
+    "curl -X DELETE https://example.com/v1/sites/"
+    "abc-123",
+    "curl -X DELETE https://example.com/v1/sites/"
+    "1219162",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

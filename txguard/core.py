@@ -2867,6 +2867,31 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[2]
                          == "environments")):
             return True
+        # Pantheon and Pressable managed hosting
+        # teardown is API-only: DELETE
+        # /v1/sites/<id> on api.pantheon.io deletes
+        # the site and all associated memberships,
+        # DELETE /v1/sites/<id>/multidevs/<name>
+        # deletes a whole multidev environment, and
+        # DELETE /v1/sites/<id> on my.pressable.com
+        # deletes the site (restorable only as a new
+        # site for 14 days). Scoped domain, backup
+        # schedule, edge-cache, and on-demand backup
+        # deletes, reads, Flywheel site deletion (no
+        # documented public API form; dashboard
+        # only), and the same shapes on a generic
+        # host stay allowed.
+        if delete and hostname == "api.pantheon.io" \
+                and segments[:2] == ["v1", "sites"] \
+                and (len(segments) == 3
+                     or (len(segments) == 5
+                         and segments[3]
+                         == "multidevs")):
+            return True
+        if delete and hostname == "my.pressable.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v1", "sites"]:
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,
