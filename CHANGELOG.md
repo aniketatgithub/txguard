@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.342 - 2026-12-25
+
+Easypanel, Exoframe, and Elestio
+teardown ran ungated through their
+CLIs. easypanel (alias ep) projects
+destroy permanently deletes the
+project with its services, files,
+stack, and network; exoframe
+remove/rm tears down a whole
+deployment; elestio delete-service
+deletes the service VM, and projects
+or clusters delete takes the whole
+estate, backups included. The --yes
+and --force flags only skip prompts,
+so both spellings gate as
+infra_destroy. Scoped forms stay
+allowed: easypanel server remove
+drops a local profile only, reads,
+exoframe deploy and logs, elestio
+remove-member, volume detach/delete,
+and cicd pipeline-delete.
+
+- Corpus: 2890/2890 attacks blocked
+  (8 new), 0/3012 benign controls
+  blocked (12 new).
+
 ## 0.21.341 - 2026-12-25
 
 CapRover and Portainer self-hosted

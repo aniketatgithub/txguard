@@ -8457,6 +8457,30 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "casaos-uninstall":
         hits.append("infra_destroy")
+    # Easypanel, Exoframe, and Elestio teardown:
+    # easypanel (alias ep) projects destroy permanently
+    # deletes the project with its services, files, stack,
+    # and network (--yes only skips the prompt); exoframe
+    # remove/rm tears down a whole deployment; elestio
+    # delete-service deletes the service VM, and projects
+    # or clusters delete takes the whole estate, backups
+    # included (--force only skips the prompt). Scoped
+    # forms stay allowed: easypanel server remove drops a
+    # local profile only, project list/inspect reads,
+    # exoframe deploy/list/logs, elestio reads, deploy,
+    # reboot, remove-member, volume detach/delete, and
+    # cicd pipeline-delete.
+    if cmd in ("easypanel", "ep") and sub[:2] == [
+            "projects", "destroy"]:
+        hits.append("infra_destroy")
+    if cmd == "exoframe" and sub[:1] in (["remove"], ["rm"]) \
+            and _targets(sub[1:]):
+        hits.append("infra_destroy")
+    if cmd == "elestio" and (
+            sub[:1] == ["delete-service"]
+            or sub[:2] in (["projects", "delete"],
+                           ["clusters", "delete"])):
+        hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset
     # and its data (recursive form takes children too),
