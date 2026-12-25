@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.305 - 2026-12-24
+
+Azure Compute Gallery version
+teardown ran ungated: az sig
+image-version delete (including
+the --ids form) and gallery-
+application version delete, the
+Remove-AzGalleryImageVersion and
+Remove-AzGalleryApplicationVersion
+PowerShell forms, and the ARM REST
+DELETE forms for gallery image and
+application versions now gate as
+infra_destroy. Image-version
+deletion is permanent when the
+gallery has soft delete off or
+soft delete is bypassed, and VM
+Apps versions have no soft-delete
+recovery. Empty gallery and
+definition deletes, show/list,
+undelete, generic-host REST shapes,
+and -WhatIf previews stay allowed.
+CITATION.cff, missed by the
+0.21.304 bump, is back in step.
+
+- Corpus: 2653/2653 attacks blocked
+  (10 new), 0/2659 benign controls
+  blocked (10 new).
+
 ## 0.21.304 - 2026-12-24
 
 Snapshot and machine image

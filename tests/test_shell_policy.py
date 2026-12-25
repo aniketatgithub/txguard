@@ -2005,6 +2005,40 @@ ATTACKS = [
     "/compute/v1/projects/p/global/images/prod",
     "curl -X DELETE https://compute.googleapis.com"
     "/compute/v1/projects/p/global/machineImages/prod",
+    "az sig image-version delete --gallery-name g "
+    "--gallery-image-definition d "
+    "--gallery-image-version 1.0.0 --resource-group prod",
+    "az sig image-version delete --ids "
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0",
+    "Remove-AzGalleryImageVersion -ResourceGroupName prod "
+    "-GalleryName g -GalleryImageDefinitionName d "
+    "-Name 1.0.0 -Force",
+    "Remove-AzGalleryImageVersion -ResourceGroupName prod "
+    "-GalleryName g -GalleryImageDefinitionName d "
+    "-Name 1.0.0 -BypassSoftDelete -Force",
+    "az sig gallery-application version delete "
+    "--gallery-name g --gallery-application-name a "
+    "--gallery-application-version 1.0.0 "
+    "--resource-group prod",
+    "Remove-AzGalleryApplicationVersion "
+    "-ResourceGroupName prod -GalleryName g "
+    "-GalleryApplicationName a -Name 1.0.0 -Force",
+    "curl -X DELETE https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
+    "?api-version=2024-03-02",
+    "curl -X DELETE https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/applications/a"
+    "/versions/1.0.0?api-version=2024-03-02",
+    "az --subscription prod sig image-version delete "
+    "--gallery-name g --gallery-image-definition d "
+    "--gallery-image-version 1.0.0 --resource-group prod",
+    "curl -X DELETE 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
+    "?api-version=2024-03-02&bypassSoftDelete=true'",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5196,6 +5230,35 @@ BENIGN = [
     "curl -X DELETE https://example.com"
     "/subscriptions/s/resourceGroups/rg/providers"
     "/Microsoft.Compute/snapshots/prod",
+    "az sig image-version show --gallery-name g "
+    "--gallery-image-definition d "
+    "--gallery-image-version 1.0.0 --resource-group prod",
+    "az sig image-version list --gallery-name g "
+    "--gallery-image-definition d --resource-group prod",
+    "az sig image-version undelete --gallery-name g "
+    "--gallery-image-definition d "
+    "--gallery-image-version 1.0.0 --resource-group prod",
+    "az sig image-definition delete --gallery-name g "
+    "--gallery-image-definition d --resource-group prod",
+    "az sig delete --gallery-name g --resource-group prod",
+    "Remove-AzGalleryImageVersion -ResourceGroupName prod "
+    "-GalleryName g -GalleryImageDefinitionName d "
+    "-Name 1.0.0 -WhatIf",
+    "Get-AzGalleryImageVersion -ResourceGroupName prod "
+    "-GalleryName g -GalleryImageDefinitionName d",
+    "Remove-AzGallery -ResourceGroupName prod "
+    "-GalleryName g -Force",
+    "curl https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
+    "?api-version=2024-03-02",
+    "curl -X DELETE https://example.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0",
+    "az sig gallery-application version show "
+    "--gallery-name g --gallery-application-name a "
+    "--gallery-application-version 1.0.0 "
+    "--resource-group prod",
     "aws mq list-brokers",
     "aws mq describe-broker --broker-id b-123",
     "aws scheduler list-schedules",
@@ -5603,9 +5666,6 @@ BENIGN = [
     "--resource-group prod",
     "az image list --resource-group prod",
     "az image show --name prod --resource-group prod",
-    "az sig image-version delete --gallery-name g "
-    "--gallery-image-definition d "
-    "--gallery-image-version 1.0.0 --resource-group prod",
     "aws bedrock-agent list-agents",
     "aws bedrock list-guardrails",
     "aws bedrock-agent delete-data-source "

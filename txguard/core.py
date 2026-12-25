@@ -2075,6 +2075,27 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and low_segments[5] == "microsoft.compute" \
                 and low_segments[6] in ("snapshots", "images"):
             return True
+        # Azure Compute Gallery version teardown through
+        # ARM: DELETE .../providers/Microsoft.Compute/
+        # galleries/<g>/images/<d>/versions/<v> deletes
+        # the image version itself (permanent when soft
+        # delete is off or bypassSoftDelete=true), and
+        # .../galleries/<g>/applications/<a>/versions/<v>
+        # deletes a VM Apps version with no soft-delete
+        # recovery. Empty gallery/definition deletes,
+        # reads, and the same shapes on a generic host
+        # stay allowed.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 12 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] == "microsoft.compute" \
+                and low_segments[6] == "galleries" \
+                and low_segments[8] in ("images",
+                                        "applications") \
+                and low_segments[10] == "versions":
+            return True
         # GCP snapshot and image teardown through the
         # Compute API: DELETE /compute/v1/projects/<p>/
         # global/snapshots/<name>, .../global/images/
@@ -4333,6 +4354,8 @@ _WINDOWS_COMMANDS = {
     "remove-azmanagementgroupdeploymentstack",
     "disable-azsubscription",
     "remove-azsnapshot", "remove-azimage",
+    "remove-azgalleryimageversion",
+    "remove-azgalleryapplicationversion",
     "remove-ec2snapshot", "unregister-ec2image",
     "disable-azrecoveryservicesbackupprotection",
     "remove-azrecoveryservicesbackuprecoverypoint",
@@ -6512,6 +6535,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-ec2snapshot") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Compute Gallery version removal in PowerShell:
+        # Remove-AzGalleryImageVersion deletes the image
+        # version itself (permanent when the gallery has
+        # soft delete off, and always with
+        # -BypassSoftDelete), and
+        # Remove-AzGalleryApplicationVersion deletes a VM
+        # Apps version, which has no soft-delete recovery
+        # at all. Empty-container Remove-AzGallery and
+        # definition deletes, -WhatIf previews, restore
+        # forms, and Get- reads stay allowed.
+        if win in ("remove-azgalleryimageversion",
+                   "remove-azgalleryapplicationversion") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
         if win == "unregister-ec2image" \
                 and "-whatif" not in low and any(
                     a in ("-deleteassociatedsnapshot:$true",
@@ -8459,7 +8496,10 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            ["storage", "share", "delete"],
                            ["backup", "vault", "delete"],
                            ["dataprotection", "backup-vault",
-                            "delete"])):
+                            "delete"],
+                           ["sig", "image-version", "delete"])
+            or sub[:4] == ["sig", "gallery-application",
+                           "version", "delete"]):
         hits.append("infra_destroy")
     if cmd == "az" and sub[:3] == ["backup", "protection",
                                    "disable"] and any(
