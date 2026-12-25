@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.338 - 2026-12-25
+
+ServerPilot, SpinupWP, and CloudPanel
+server-panel teardown ran ungated. On
+api.serverpilot.io, DELETE
+/v1/sysusers/<id> deletes the system user
+with every app and database under it, and
+DELETE /v1/apps/<id> deletes the app, so
+both gate as infra_destroy; server DELETE
+only removes the server from management
+and stays allowed. On api.spinupwp.app,
+DELETE /v1/sites/<id> and DELETE
+/v1/servers/<id> gate, as do the spinupwp
+sites:delete and servers:delete CLI
+mirrors. CloudPanel has no REST API, so
+clpctl site:delete gates with and without
+--force. Scoped database, SSL, domain, and
+SSH-key deletes, clpctl user:delete and
+vhost-template:delete, reads, and the same
+shapes on a generic host stay allowed.
+
+- Corpus: 2862/2862 attacks blocked
+  (8 new), 0/2976 benign controls
+  blocked (10 new).
+
 ## 0.21.337 - 2026-12-25
 
 Forge, Ploi, and RunCloud server-panel

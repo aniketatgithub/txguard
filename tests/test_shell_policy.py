@@ -2554,6 +2554,18 @@ ATTACKS = [
     "v2/servers/123/webapps/456",
     "curl --request DELETE https://manage.runcloud.io/"
     "api/v3/servers/123/webapps/456",
+    "curl -X DELETE https://api.serverpilot.io/v1/"
+    "sysusers/123",
+    "curl --request DELETE https://api.serverpilot.io/"
+    "v1/apps/123",
+    "curl -X DELETE https://api.spinupwp.app/v1/"
+    "sites/123",
+    "curl --request DELETE https://api.spinupwp.app/"
+    "v1/servers/123",
+    "spinupwp sites:delete 123",
+    "spinupwp servers:delete 123",
+    "clpctl site:delete --domainName=example.com",
+    "clpctl site:delete --domainName=example.com --force",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6476,6 +6488,17 @@ BENIGN = [
     "123/webapps/456",
     "curl -X DELETE https://example.com/api/v2/"
     "servers/123/webapps/456",
+    "curl https://api.serverpilot.io/v1/sysusers/123",
+    "curl -X DELETE https://api.serverpilot.io/v1/"
+    "servers/123",
+    "curl -X DELETE https://example.com/v1/apps/123",
+    "curl https://api.spinupwp.app/v1/servers/123",
+    "curl -X DELETE https://example.com/v1/sites/123",
+    "spinupwp sites:list",
+    "clpctl user:delete --userName=bob",
+    "clpctl vhost-template:delete custom",
+    "clpctl user:list",
+    "clpctl site:add --domainName=example.com",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"

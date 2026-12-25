@@ -2873,6 +2873,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[2] == "servers" \
                 and segments[4] == "webapps":
             return True
+        # ServerPilot and SpinupWP server-panel
+        # teardown is API-only. On api.serverpilot.io,
+        # DELETE /v1/sysusers/<id> deletes the system
+        # user with every app and database under it,
+        # and DELETE /v1/apps/<id> deletes the app.
+        # ServerPilot server DELETE only removes the
+        # server from management, so it stays allowed.
+        # On api.spinupwp.app, DELETE /v1/sites/<id>
+        # deletes the site (database, backups, and DNS
+        # records go with the flags) and DELETE
+        # /v1/servers/<id> takes the whole server out
+        # of management and, with the provider flag,
+        # destroys it at the provider, so both gate.
+        # Scoped database, SSL, domain, and SSH-key
+        # deletes, reads, and the same shapes on a
+        # generic host stay allowed.
+        if delete and hostname == "api.serverpilot.io" \
+                and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("sysusers", "apps"):
+            return True
+        if delete and hostname == "api.spinupwp.app" \
+                and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("sites", "servers"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -8588,6 +8614,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project:delete"], ["organization:delete"]):
         hits.append("infra_destroy")
     if cmd == "terminus" and sub[:1] == ["site:delete"]:
+        hits.append("infra_destroy")
+    # SpinupWP and CloudPanel CLI teardown: spinupwp
+    # sites:delete and servers:delete mirror the gated
+    # HTTP forms, and clpctl site:delete deletes the
+    # whole CloudPanel site (--force also removes the
+    # confirmation prompt). Cache purge, restarts, and
+    # list reads stay allowed, as do clpctl user:delete
+    # (panel login only, sites survive),
+    # vhost-template:delete, and site:add.
+    if cmd == "spinupwp" and sub[:1] in (
+            ["sites:delete"], ["servers:delete"]):
+        hits.append("infra_destroy")
+    if cmd == "clpctl" and sub[:1] == ["site:delete"]:
         hits.append("infra_destroy")
     # Acquia CLI organization delete, the CLI mirror of
     # the gated HTTP form. env:delete removes only a CD
