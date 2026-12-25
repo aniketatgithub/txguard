@@ -2402,6 +2402,16 @@ ATTACKS = [
     "curl -X DELETE https://api.gumroad.com/v2/"
     "products/prod123",
     "gumroad products delete prod123",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation { issueDelete"
+    "(id:\\\"x\\\", permanentlyDelete: true) "
+    "{ success } }\"}'",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation($id:String!,"
+    "$permanentlyDelete:Boolean) { issueDelete"
+    "(id:$id, permanentlyDelete:$permanentlyDelete) "
+    "{ success } }\",\"variables\":{\"id\":\"x\","
+    "\"permanentlyDelete\":true}}'",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -6026,6 +6036,29 @@ BENIGN = [
     "curl -X DELETE https://example.com/v2/"
     "products/prod123",
     "gumroad products list",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation { issueDelete"
+    "(id:\\\"x\\\") { success } }\"}'",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation { issueDelete"
+    "(id:\\\"x\\\", permanentlyDelete: false) "
+    "{ success } }\"}'",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation { issueArchive"
+    "(id:\\\"x\\\") { success } }\"}'",
+    "curl -X POST https://api.linear.app/graphql "
+    "-d '{\"query\":\"mutation { projectDelete"
+    "(id:\\\"x\\\") { success } }\"}'",
+    "curl -X POST https://example.com/graphql "
+    "-d '{\"query\":\"mutation { issueDelete"
+    "(id:\\\"x\\\", permanentlyDelete: true) "
+    "{ success } }\"}'",
+    "curl -X DELETE https://app.asana.com/api/1.0/"
+    "projects/123",
+    "curl -X DELETE https://app.asana.com/api/1.0/"
+    "tasks/123",
+    "curl -X DELETE https://api.notion.com/v1/"
+    "blocks/abc123",
     "curl -X DELETE https://api.lemonsqueezy.com/v1/"
     "subscriptions/sub123",
     "sf org list",

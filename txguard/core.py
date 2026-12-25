@@ -2494,6 +2494,26 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v2", "products"]:
             return True
+        # Linear permanent issue teardown is GraphQL-only:
+        # issueDelete(id, permanentlyDelete: true) on
+        # api.linear.app skips the 30-day trash grace
+        # period and removes the issue with its comments
+        # and agent sessions, irreversibly. The flag can
+        # ride inline in the mutation or as a variables
+        # entry. Plain issueDelete (trash, restorable),
+        # permanentlyDelete: false, issueArchive,
+        # projectDelete (trash), Asana project and task
+        # deletes (30-day Deleted recovery), Notion block
+        # trash deletes (restorable), reads, and the same
+        # mutation shape on a generic host stay allowed.
+        if method == "POST" \
+                and hostname == "api.linear.app" \
+                and segments == ["graphql"] \
+                and "issueDelete" in stage \
+                and re.search(
+                    r'permanentlyDelete"?\s*[:=]\s*"?true\b',
+                    stage):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.320 - 2026-12-25
+
+Linear permanent issue teardown
+ran ungated: the GraphQL
+issueDelete mutation with
+permanentlyDelete: true on
+api.linear.app now gates as
+infra_destroy, inline or via a
+variables entry. It skips the
+30-day trash grace period and
+removes the issue with its
+comments and agent sessions.
+Plain issueDelete (trash),
+permanentlyDelete: false,
+issueArchive, projectDelete,
+Asana project and task deletes
+(30-day Deleted recovery),
+Notion block trash deletes,
+reads, and the same mutation
+shape on a generic host stay
+allowed.
+
+- Corpus: 2761/2761 attacks blocked
+  (2 new), 0/2812 benign controls
+  blocked (8 new).
+
 ## 0.21.319 - 2026-12-25
 
 Gumroad product teardown ran
