@@ -2481,6 +2481,19 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                     "subscriptions") \
                 and segments[4] == "delete":
             return True
+        # Gumroad product teardown is API-only: DELETE
+        # /v2/products/<id> on api.gumroad.com permanently
+        # deletes the product, with no undelete form;
+        # PUT .../disable is the reversible unpublish.
+        # Disable/enable, scoped offer-code, variant, and
+        # custom-field deletes, reads, Lemon Squeezy
+        # subscription-cancel and discount/webhook
+        # deletes, and the same path shape on a generic
+        # host stay allowed.
+        if delete and hostname == "api.gumroad.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "products"]:
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
@@ -5042,6 +5055,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "sf" and sub[:3] in (
             ["org", "delete", "sandbox"],
             ["env", "delete", "sandbox"]):
+        hits.append("infra_destroy")
+    # Gumroad CLI mirror of the product delete above:
+    # gumroad products delete <id> permanently deletes
+    # the product. Disable/enable and list/show reads
+    # stay allowed.
+    if cmd == "gumroad" and sub[:2] == ["products",
+                                       "delete"]:
         hits.append("infra_destroy")
     if cmd == "npm" and sub[:1] == ["unpublish"] and (
             "--force" in sub or any(

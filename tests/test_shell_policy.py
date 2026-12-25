@@ -2399,6 +2399,9 @@ ATTACKS = [
     "customers/cust_123/delete",
     "curl -X POST https://acme-test.chargebee.com/"
     "api/v2/subscriptions/sub_123/delete",
+    "curl -X DELETE https://api.gumroad.com/v2/"
+    "products/prod123",
+    "gumroad products delete prod123",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -6013,6 +6016,18 @@ BENIGN = [
     "-d '{\"effective_from\":\"immediately\"}'",
     "curl -X PATCH https://api.paddle.com/"
     "customers/cus_123 -d '{\"status\":\"archived\"}'",
+    "curl -X PUT https://api.gumroad.com/v2/"
+    "products/prod123/disable",
+    "curl -X PUT https://api.gumroad.com/v2/"
+    "products/prod123/enable",
+    "curl -X DELETE https://api.gumroad.com/v2/"
+    "products/prod123/offer_codes/oc123",
+    "curl https://api.gumroad.com/v2/products/prod123",
+    "curl -X DELETE https://example.com/v2/"
+    "products/prod123",
+    "gumroad products list",
+    "curl -X DELETE https://api.lemonsqueezy.com/v1/"
+    "subscriptions/sub123",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

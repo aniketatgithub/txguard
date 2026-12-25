@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.319 - 2026-12-25
+
+Gumroad product teardown ran
+ungated: DELETE /v2/products/<id>
+on api.gumroad.com and the CLI
+form gumroad products delete <id>
+now gate as infra_destroy. The
+delete is permanent with no
+undelete form; PUT disable is the
+reversible unpublish. Disable and
+enable, scoped offer-code deletes,
+reads, Lemon Squeezy subscription
+cancel deletes, and the same path
+shape on a generic host stay
+allowed.
+
+- Corpus: 2759/2759 attacks blocked
+  (2 new), 0/2804 benign controls
+  blocked (7 new).
+
 ## 0.21.318 - 2026-12-25
 
 Chargebee billing teardown ran
