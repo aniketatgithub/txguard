@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.300 - 2026-12-24
+
+AWS Lightsail and Azure DNS
+zone teardown remainders ran
+ungated: aws lightsail delete-
+relational-database, delete-
+domain, delete-load-balancer,
+delete-container-service,
+delete-bucket, delete-disk and
+delete-distribution, az network
+private-dns zone delete, the
+Remove-AzDnsZone and Remove-
+AzPrivateDnsZone PowerShell
+forms, and the ARM DELETE of
+Microsoft.Network dnsZones and
+privateDnsZones now gate as
+infra_destroy. Reads, scoped
+record, image and certificate
+deletes, -WhatIf previews, and
+the same ARM shapes on a
+generic host stay allowed.
+
+- Corpus: 2604/2604 attacks blocked
+  (12 new), 0/2608 benign controls
+  blocked (10 new).
+
 ## 0.21.299 - 2026-12-24
 
 AWS Global Accelerator custom-

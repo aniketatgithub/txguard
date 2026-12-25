@@ -1693,6 +1693,33 @@ ATTACKS = [
     "aws elasticbeanstalk delete-application "
     "--application-name prod-app",
     "aws lightsail delete-instance --instance-name prod-web",
+    "aws lightsail delete-relational-database "
+    "--relational-database-name prod-db "
+    "--skip-final-snapshot",
+    "aws lightsail delete-domain --domain-name example.com",
+    "aws lightsail delete-load-balancer "
+    "--load-balancer-name prod",
+    "aws lightsail delete-container-service "
+    "--service-name prod",
+    "aws lightsail delete-bucket --bucket-name prod-data",
+    "aws lightsail delete-disk --disk-name prod-data",
+    "aws lightsail delete-distribution "
+    "--distribution-name prod",
+    "az network private-dns zone delete "
+    "--name internal.example.com "
+    "--resource-group prod-rg --yes",
+    "Remove-AzDnsZone -Name example.com "
+    "-ResourceGroupName prod-rg",
+    "Remove-AzPrivateDnsZone -Name internal.example.com "
+    "-ResourceGroupName prod-rg",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/dnsZones/example.com"
+    "?api-version=2018-05-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.Network/privateDnsZones/"
+    "internal.example.com?api-version=2024-06-01",
     "gcloud functions delete prod-api --region us-central1",
     "gcloud run services delete prod-api "
     "--region us-central1",
@@ -4704,6 +4731,28 @@ BENIGN = [
     "aws route53 change-resource-record-sets "
     "--hosted-zone-id Z123EXAMPLE "
     "--change-batch file://change.json",
+    "aws lightsail get-instances",
+    "aws lightsail delete-domain-entry "
+    "--domain-name example.com --domain-entry id=abc",
+    "aws lightsail delete-container-image "
+    "--service-name prod --image prod.app.1",
+    "aws lightsail delete-load-balancer-tls-certificate "
+    "--load-balancer-name prod --certificate-name cert",
+    "az network private-dns zone list "
+    "--resource-group prod-rg",
+    "az network private-dns record-set a delete "
+    "--name www --zone-name internal.example.com "
+    "--resource-group prod-rg --yes",
+    "Remove-AzDnsZone -Name example.com "
+    "-ResourceGroupName prod-rg -WhatIf",
+    "Remove-AzDnsRecordSet -Name www -RecordType A "
+    "-ZoneName example.com -ResourceGroupName prod-rg",
+    "curl https://management.azure.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "dnsZones/example.com?api-version=2018-05-01",
+    "curl -X DELETE https://example.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/Microsoft.Network/"
+    "dnsZones/example.com",
     "aws ec2 describe-vpcs",
     "aws ec2 delete-subnet --subnet-id subnet-123example",
     "aws ec2 delete-security-group --group-id sg-123example",

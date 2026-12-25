@@ -1999,7 +1999,7 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # Azure Bastion, NAT gateway, virtual network
         # gateway, ExpressRoute circuit, Virtual WAN,
         # virtual hub, hub gateway, and Traffic Manager
-        # profile teardown through
+        # profile and DNS zone teardown through
         # ARM: DELETE .../providers/Microsoft.Network/
         # bastionHosts/<name> on a management host deletes
         # the whole Bastion host, .../natGateways/<name>
@@ -2037,7 +2037,9 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "expressroute"
                                         "gateways",
                                         "trafficmanager"
-                                        "profiles"):
+                                        "profiles",
+                                        "dnszones",
+                                        "privatednszones"):
             return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
@@ -4245,7 +4247,9 @@ _WINDOWS_COMMANDS = {
     "remove-azvpngateway",
     "remove-azexpressroutegateway",
     "remove-azrouteserver",
-    "remove-aztrafficmanagerprofile", "cmd",
+    "remove-aztrafficmanagerprofile",
+    "remove-azdnszone", "remove-azprivatednszone",
+    "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
 }
@@ -6321,6 +6325,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if win == "remove-aztrafficmanagerprofile" \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Remove-AzDnsZone and Remove-AzPrivateDnsZone
+        # delete the whole public or private DNS zone
+        # with every record in it, the PowerShell
+        # spellings of the az network dns / private-dns
+        # zone deletes; -WhatIf previews, single
+        # record-set deletes, and Get- reads stay
+        # allowed.
+        if win in ("remove-azdnszone",
+                   "remove-azprivatednszone") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -8128,6 +8143,7 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "az" and (sub[:3] in (
             ["network", "vnet", "delete"],
             ["network", "dns", "zone"],
+            ["network", "private-dns", "zone"],
             ["network", "bastion", "delete"],
             ["network", "vnet-gateway", "delete"],
             ["network", "express-route", "delete"],
@@ -8138,7 +8154,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["network", "application-gateway", "delete"])
             or sub[:4] == ["network", "nat", "gateway",
                            "delete"]) \
-            and (sub[:3] != ["network", "dns", "zone"]
+            and (sub[:3] not in (["network", "dns", "zone"],
+                                 ["network", "private-dns",
+                                  "zone"])
                  or sub[3:4] == ["delete"]):
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] in (
@@ -8312,7 +8330,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["events", "delete-event-bus"],
             ["amplify", "delete-app"],
             ["elasticbeanstalk", "delete-application"],
-            ["lightsail", "delete-instance"]):
+            ["lightsail", "delete-instance"],
+            ["lightsail", "delete-relational-database"],
+            ["lightsail", "delete-domain"],
+            ["lightsail", "delete-load-balancer"],
+            ["lightsail", "delete-container-service"],
+            ["lightsail", "delete-bucket"],
+            ["lightsail", "delete-disk"],
+            ["lightsail", "delete-distribution"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:2] == ["functions", "delete"]
