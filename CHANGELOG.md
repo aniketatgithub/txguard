@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.343 - 2026-12-25
+
+Sandstorm and Appliku teardown ran
+ungated through their CLIs. sandstorm
+uninstall removes the whole
+self-hosted server under
+/opt/sandstorm, grains and data
+included. Appliku apps delete deletes
+the app with its databases and volume
+files and cannot be undone; the
+--confirm name check is one an agent
+can fill in, not a control. clusters
+delete removes the cluster, and teams
+delete schedules the whole team
+estate for permanent removal. Scoped
+forms stay allowed: sandstorm
+stop/start, appliku reads, deploy,
+config unset, the deprecated
+single-var apps delete-config-var,
+and datastore and volume deletes.
+
+- Corpus: 2896/2896 attacks blocked
+  (6 new), 0/3022 benign controls
+  blocked (10 new).
+
 ## 0.21.342 - 2026-12-25
 
 Easypanel, Exoframe, and Elestio

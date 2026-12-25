@@ -8481,6 +8481,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:2] in (["projects", "delete"],
                            ["clusters", "delete"])):
         hits.append("infra_destroy")
+    # Sandstorm and Appliku teardown: sandstorm
+    # uninstall removes the whole self-hosted server
+    # under /opt/sandstorm, grains and data included.
+    # Appliku apps delete deletes the app with its
+    # databases and volume files and cannot be undone
+    # (--confirm is a name check an agent can fill in,
+    # not a control), clusters delete removes the
+    # cluster, and teams delete schedules the whole
+    # team estate for permanent removal. Scoped forms
+    # stay allowed: sandstorm stop/start, appliku
+    # reads, deploy, config unset, the deprecated
+    # single-var apps delete-config-var, and datastore,
+    # volume, domain, cron, and invite deletes.
+    if cmd == "sandstorm" and sub[:1] == ["uninstall"]:
+        hits.append("infra_destroy")
+    if cmd == "appliku" and sub[:2] in (
+            ["apps", "delete"], ["clusters", "delete"],
+            ["teams", "delete"]):
+        hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset
     # and its data (recursive form takes children too),
