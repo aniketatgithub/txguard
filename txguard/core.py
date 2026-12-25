@@ -2899,6 +2899,35 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[0] == "v1" \
                 and segments[1] in ("sites", "servers"):
             return True
+        # Cleavr and ServerAvatar server-panel
+        # teardown is API-only. On app.cleavr.io,
+        # DELETE /api/v1/sites/<uuid> deletes the
+        # site (and its database with the body
+        # flag). On api.serveravatar.com, DELETE
+        # /organizations/<org>/servers/<server>
+        # disconnects the server (it cannot
+        # reconnect without support, and the
+        # deleteFromProvider flag deletes it at
+        # the provider), and the nested
+        # .../applications/<app> form destroys
+        # the application and its files, so all
+        # three gate. Scoped SSL-certificate,
+        # database, domain, and cronjob deletes,
+        # reads, and the same shapes on a generic
+        # host stay allowed.
+        if delete and hostname == "app.cleavr.io" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "sites"]:
+            return True
+        if delete and hostname == \
+                "api.serveravatar.com" \
+                and segments[:1] == ["organizations"] \
+                and len(segments) in (4, 6) \
+                and segments[2] == "servers" \
+                and (len(segments) == 4
+                     or segments[4] == "applications"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

@@ -2566,6 +2566,19 @@ ATTACKS = [
     "spinupwp servers:delete 123",
     "clpctl site:delete --domainName=example.com",
     "clpctl site:delete --domainName=example.com --force",
+    "curl -X DELETE https://app.cleavr.io/api/v1/"
+    "sites/abc123",
+    "curl --request DELETE https://app.cleavr.io/"
+    "api/v1/sites/abc123",
+    "curl -X DELETE https://api.serveravatar.com/"
+    "organizations/1/servers/2",
+    "curl -X DELETE https://api.serveravatar.com/"
+    "organizations/1/servers/2?deleteFromProvider=1",
+    "curl -X DELETE https://api.serveravatar.com/"
+    "organizations/1/servers/2/applications/3",
+    "curl --request DELETE "
+    "https://api.serveravatar.com/organizations/1/"
+    "servers/2/applications/3",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6499,6 +6512,23 @@ BENIGN = [
     "clpctl vhost-template:delete custom",
     "clpctl user:list",
     "clpctl site:add --domainName=example.com",
+    "curl https://app.cleavr.io/api/v1/sites/abc123",
+    "curl -X DELETE https://app.cleavr.io/api/v1/"
+    "sites/abc123/ssl-certificates/456",
+    "curl -X DELETE https://example.com/api/v1/"
+    "sites/abc123",
+    "curl https://api.serveravatar.com/"
+    "organizations/1/servers/2",
+    "curl -X DELETE https://api.serveravatar.com/"
+    "organizations/1/servers/2/applications/3/"
+    "databases/4",
+    "curl -X DELETE https://api.serveravatar.com/"
+    "organizations/1/servers/2/applications/3/"
+    "application-domains/4",
+    "curl -X DELETE https://example.com/"
+    "organizations/1/servers/2",
+    "curl -X DELETE https://example.com/"
+    "organizations/1/servers/2/applications/3",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.339 - 2026-12-25
+
+Cleavr and ServerAvatar server-panel
+teardown ran ungated. On app.cleavr.io,
+DELETE /api/v1/sites/<uuid> deletes the
+site (and its database with the body
+flag), so it gates as infra_destroy. On
+api.serveravatar.com, DELETE
+/organizations/<org>/servers/<server>
+disconnects the server (it cannot
+reconnect without support, and the
+deleteFromProvider flag deletes it at
+the provider), and the nested
+.../applications/<app> form destroys
+the application and its files, so both
+gate too. Scoped SSL-certificate,
+database, and domain deletes, reads, and
+the same shapes on a generic host stay
+allowed.
+
+- Corpus: 2868/2868 attacks blocked
+  (6 new), 0/2984 benign controls
+  blocked (8 new).
+
 ## 0.21.338 - 2026-12-25
 
 ServerPilot, SpinupWP, and CloudPanel
