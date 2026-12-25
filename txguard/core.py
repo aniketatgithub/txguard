@@ -2752,13 +2752,37 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # renames, reads, IONOS MyWebsite reset (account
         # dashboard only, no documented API form), and
         # the same shape on a generic host stay allowed.
-        # GoDaddy domain-registration cancel stays
-        # ungated until its exact REST form is verified
-        # in official docs.
+        # The domain-registration cancel is the same
+        # shape as the gated Gandi form below: DELETE
+        # /v1/domains/<domain> on api.godaddy.com cancels
+        # the purchased domain irreversibly (refund only
+        # inside the cancellation window). Scoped DNS
+        # record and privacy deletes, reads, the OTE
+        # test-environment host, and the same shape on
+        # a generic host stay allowed.
         if delete and hostname == "api.godaddy.com" \
                 and len(segments) == 4 \
                 and segments[:3] == ["v1", "hosting",
                                      "apps"]:
+            return True
+        if delete and hostname == "api.godaddy.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v1", "domains"]:
+            return True
+        # Acquia organization teardown is API-only:
+        # DELETE /api/organizations/<uuid> on
+        # cloud.acquia.com (Cloud Platform API v2 base)
+        # deletes the organization. CD-environment
+        # deletes (DELETE /api/environments/<id>, CDEs
+        # only; production and standard environments
+        # cannot be deleted) are the preview-branch
+        # precedent and stay allowed, as do scoped
+        # member and admin deletes, reads, and the same
+        # shape on a generic host.
+        if delete and hostname == "cloud.acquia.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["api",
+                                     "organizations"]:
             return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
@@ -8475,6 +8499,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project:delete"], ["organization:delete"]):
         hits.append("infra_destroy")
     if cmd == "terminus" and sub[:1] == ["site:delete"]:
+        hits.append("infra_destroy")
+    # Acquia CLI organization delete, the CLI mirror of
+    # the gated HTTP form. env:delete removes only a CD
+    # environment (preview precedent) and stays allowed.
+    if cmd == "acli" and sub[:1] == [
+            "api:organizations:delete"]:
         hits.append("infra_destroy")
     # MuleSoft Anypoint CLI teardown, both spellings:
     # v4 colon forms delete a CloudHub, classic, or

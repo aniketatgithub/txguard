@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.335 - 2026-12-25
+
+GoDaddy domain cancel and Acquia
+organization teardown ran ungated:
+DELETE /v1/domains/<domain> on
+api.godaddy.com now gates as
+infra_destroy; it cancels the
+purchased domain irreversibly, like
+the already gated Gandi form.
+DELETE /api/organizations/<uuid> on
+cloud.acquia.com and the acli
+api:organizations:delete CLI mirror
+delete the organization, so they
+gate too. Scoped DNS record,
+privacy, member, and admin deletes,
+Acquia CD-environment deletes
+(CDEs only, preview precedent),
+reads, the GoDaddy OTE test host,
+and the same shapes on a generic
+host stay allowed.
+
+- Corpus: 2839/2839 attacks blocked
+  (5 new), 0/2949 benign controls
+  blocked (8 new).
+
 ## 0.21.334 - 2026-12-25
 
 Pantheon and Pressable managed

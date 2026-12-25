@@ -2513,6 +2513,18 @@ ATTACKS = [
     "v1/hosting/apps/app123",
     "curl -XDELETE https://api.godaddy.com/v1/"
     "hosting/apps/app123",
+    "curl -X DELETE https://api.godaddy.com/v1/"
+    "domains/example.com",
+    "curl --request DELETE https://api.godaddy.com/"
+    "v1/domains/example.com",
+    "curl -X DELETE https://cloud.acquia.com/api/"
+    "organizations/1e7efab9-0fac-4a2c-ad94-"
+    "61efc78623ba",
+    "curl --request DELETE https://cloud.acquia.com/"
+    "api/organizations/1e7efab9-0fac-4a2c-ad94-"
+    "61efc78623ba",
+    "acli api:organizations:delete "
+    "1e7efab9-0fac-4a2c-ad94-61efc78623ba",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6388,6 +6400,22 @@ BENIGN = [
     "example.com",
     "curl -X DELETE https://example.com/v1/hosting/"
     "apps/app123",
+    "curl -X DELETE https://api.godaddy.com/v1/"
+    "domains/example.com/privacy",
+    "curl -X DELETE https://api.ote-godaddy.com/v1/"
+    "domains/example.com",
+    "curl -X DELETE https://example.com/v1/domains/"
+    "example.com",
+    "curl -X DELETE https://cloud.acquia.com/api/"
+    "environments/12345-abcd1234",
+    "acli env:delete myapp.cde1",
+    "curl -X DELETE https://cloud.acquia.com/api/"
+    "organizations/1e7efab9/members/2f8f0000",
+    "curl https://cloud.acquia.com/api/"
+    "organizations/1e7efab9-0fac-4a2c-ad94-"
+    "61efc78623ba",
+    "curl -X DELETE https://example.com/api/"
+    "organizations/1e7efab9",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
