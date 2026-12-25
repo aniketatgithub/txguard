@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.312 - 2026-12-24
+
+Stripe teardown ran ungated in its
+REST spellings: DELETE
+/v1/accounts/<id> on a stripe host now
+gates as infra_destroy, as do POST
+/v2/core/accounts/<id>/close and
+DELETE /v1/customers/<id>. The first
+permanently deletes the Connect
+managed account (live only at zero
+balance, exactly the accidental
+teardown state); the second closes the
+v2 account and removes access to it
+and its associated resources; the
+third permanently deletes the
+customer, immediately cancelling any
+active subscriptions and removing card
+details. Reads, immediate subscription
+cancel (routine billing ops),
+cancel_at_period_end updates, scoped
+subresource deletes, and the same path
+shapes on a generic host stay allowed.
+
+- Corpus: 2726/2726 attacks blocked
+  (8 new), 0/2740 benign controls
+  blocked (11 new).
+
 ## 0.21.311 - 2026-12-24
 
 Identity-provider teardown ran

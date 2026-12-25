@@ -2302,6 +2302,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                              (".oktapreview.com",
                               ".okta-emea.com"))))):
             return True
+        # Stripe teardown is API-only: DELETE
+        # /v1/accounts/<id> on a stripe host permanently
+        # deletes the Connect managed account (live only
+        # at zero balance, which is exactly the accidental
+        # teardown state), POST
+        # /v2/core/accounts/<id>/close closes the v2
+        # account and removes access to it and its
+        # associated resources, and DELETE
+        # /v1/customers/<id> permanently deletes the
+        # customer, immediately cancelling any active
+        # subscriptions and removing card details. Reads,
+        # immediate subscription cancel (routine billing
+        # ops), cancel_at_period_end updates, scoped
+        # subresource deletes, and the same path shapes
+        # on a generic host stay allowed.
+        if "stripe" in labels and (
+                (delete and len(segments) == 3
+                 and segments[0] == "v1"
+                 and segments[1] in ("accounts", "customers"))
+                or (method == "POST" and len(segments) == 5
+                    and segments[:3] == ["v2", "core",
+                                         "accounts"]
+                    and segments[4] == "close")):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

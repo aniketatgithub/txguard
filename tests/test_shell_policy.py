@@ -3404,6 +3404,21 @@ ATTACKS = [
     "0oa123",
     "wget --method=DELETE https://acme.okta-emea.com/api/"
     "v1/apps/0oa123",
+    "curl -X DELETE https://api.stripe.com/v1/accounts/"
+    "acct_123",
+    "curl --request DELETE https://api.stripe.com/v1/"
+    "accounts/acct_123",
+    "http DELETE https://api.stripe.com/v1/accounts/acct_123",
+    "curl -XDELETE https://api.stripe.com/v1/customers/"
+    "cus_123",
+    "curl -X DELETE https://api.stripe.com/v1/customers/"
+    "cus_123",
+    "curl -X POST https://api.stripe.com/v2/core/accounts/"
+    "acct_123/close",
+    "http POST https://api.stripe.com/v2/core/accounts/"
+    "acct_123/close",
+    "wget --method=DELETE https://api.stripe.com/v1/"
+    "customers/cus_123",
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
@@ -3731,6 +3746,23 @@ BENIGN = [
     "00u123",
     "curl -X DELETE https://api.clerk.com/v1/"
     "oauth_applications/oac_123",
+    "curl https://api.stripe.com/v1/accounts/acct_123",
+    "curl https://api.stripe.com/v1/customers/cus_123",
+    "curl -X DELETE https://example.com/v1/accounts/acct_123",
+    "curl -X DELETE https://example.com/v1/customers/cus_123",
+    "curl -X POST https://example.com/v2/core/accounts/"
+    "acct_123/close",
+    "curl -X DELETE https://api.stripe.com/v1/subscriptions/"
+    "sub_123",
+    "curl -X POST https://api.stripe.com/v1/subscriptions/"
+    "sub_123 -d cancel_at_period_end=true",
+    "curl -X POST https://api.stripe.com/v1/customers/cus_123"
+    " -d description=updated",
+    "curl -X POST https://api.stripe.com/v1/accounts/acct_123"
+    " -d business_type=company",
+    "curl -X DELETE https://api.stripe.com/v1/customers/"
+    "cus_123/discount",
+    "curl https://api.stripe.com/v2/core/accounts/acct_123",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
     "eksctl get cluster --name prod",
