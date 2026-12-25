@@ -2228,6 +2228,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["client", "v4", "zones"] \
                 and "cloudflare" in labels:
             return True
+        # PaaS project teardown through the vendor REST
+        # APIs, the spellings of the gated CLI forms
+        # (vercel project rm, netlify sites:delete, heroku
+        # apps:destroy, supabase projects delete, fly apps
+        # destroy): DELETE /v9/projects/<id> on a vercel
+        # host, /api/v1/sites/<id> on a netlify host,
+        # /apps/<app> on a heroku host, /v1/projects/<ref>
+        # on a supabase host, and /v1/apps/<app> on the Fly
+        # Machines API host each delete the whole project,
+        # site, or app with its deployments and data.
+        # Reads, scoped subresource deletes (one deployment,
+        # deploy, dyno, function, or secret), and the same
+        # path shapes on a generic host stay allowed.
+        if delete and (
+                (len(segments) == 3
+                 and segments[:2] == ["v9", "projects"]
+                 and "vercel" in labels)
+                or (len(segments) == 4
+                    and segments[:3] == ["api", "v1", "sites"]
+                    and "netlify" in labels)
+                or (len(segments) == 2
+                    and segments[0] == "apps"
+                    and "heroku" in labels)
+                or (len(segments) == 3
+                    and segments[:2] == ["v1", "projects"]
+                    and "supabase" in labels)
+                or (len(segments) == 3
+                    and segments[:2] == ["v1", "apps"]
+                    and hostname.endswith(".machines.dev"))):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

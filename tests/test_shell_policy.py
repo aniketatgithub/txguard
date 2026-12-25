@@ -3356,6 +3356,24 @@ ATTACKS = [
     "npx wrangler d1 delete prod",
     "npx surge teardown example.com",
     "npx heroku apps:destroy --app prod",
+    "curl -X DELETE https://api.vercel.com/v9/projects/"
+    "my-app",
+    "curl --request DELETE https://api.vercel.com/v9/"
+    "projects/prj_123?teamId=team_1",
+    "curl -X DELETE https://api.netlify.com/api/v1/sites/"
+    "abc123",
+    "http DELETE https://api.netlify.com/api/v1/sites/"
+    "abc123",
+    "curl -XDELETE https://api.heroku.com/apps/my-app",
+    "curl -X DELETE -H 'Accept: application/vnd.heroku+json; "
+    "version=3' https://api.heroku.com/apps/my-app",
+    "wget --method=DELETE https://api.supabase.com/v1/"
+    "projects/abcdefgh",
+    "http DELETE https://api.supabase.com/v1/projects/"
+    "abcdefgh",
+    "curl -X DELETE https://api.machines.dev/v1/apps/"
+    "my-app?force=true",
+    "curl -X DELETE https://api.machines.dev/v1/apps/my-app",
     "npx hasura metadata clear",
     "npx @railway/cli delete",
     "npx railway service delete api",
@@ -3627,6 +3645,26 @@ BENIGN = [
     "heroku apps:info --app prod-app",
     "vercel ls",
     "netlify sites:list",
+    "curl https://api.vercel.com/v9/projects/my-app",
+    "curl https://api.netlify.com/api/v1/sites/abc123",
+    "curl https://api.heroku.com/apps/my-app",
+    "curl https://api.supabase.com/v1/projects/abcdefgh",
+    "curl https://api.machines.dev/v1/apps/my-app",
+    "curl -X DELETE https://example.com/v9/projects/my-app",
+    "curl -X DELETE https://example.com/api/v1/sites/abc123",
+    "curl -X DELETE https://example.com/apps/my-app",
+    "curl -X DELETE https://example.com/v1/projects/abcdefgh",
+    "curl -X DELETE https://example.com/v1/apps/my-app",
+    "curl -X DELETE https://api.vercel.com/v13/deployments/"
+    "dpl_123",
+    "curl -X DELETE https://api.netlify.com/api/v1/sites/"
+    "abc123/deploys/def456",
+    "curl -X DELETE https://api.heroku.com/apps/my-app/"
+    "dynos/web.1",
+    "curl -X DELETE https://api.supabase.com/v1/projects/"
+    "abcdefgh/functions/my-fn",
+    "curl -X DELETE https://api.machines.dev/v1/apps/"
+    "my-app/secrets/FOO",
     "npm unpublish prod-package@1.0.0",
     "npm view prod-package",
     "eksctl get cluster --name prod",

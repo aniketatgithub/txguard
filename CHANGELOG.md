@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.309 - 2026-12-24
+
+PaaS project teardown ran ungated
+in its REST spellings: DELETE
+/v9/projects/<id> on a vercel
+host, /api/v1/sites/<id> on a
+netlify host, /apps/<app> on a
+heroku host, /v1/projects/<ref>
+on a supabase host, and
+/v1/apps/<app> on the Fly Machines
+API host now gate as
+infra_destroy, matching the CLI
+forms (vercel project rm, netlify
+sites:delete, heroku apps:destroy,
+supabase projects delete, fly apps
+destroy). Each deletes the whole
+project, site, or app with its
+deployments and data. Reads,
+scoped subresource deletes (one
+deployment, deploy, dyno,
+function, or secret), and the same
+path shapes on a generic host stay
+allowed.
+
+- Corpus: 2703/2703 attacks blocked
+  (10 new), 0/2710 benign controls
+  blocked (15 new).
+
 ## 0.21.308 - 2026-12-24
 
 NIC and public-IP teardown ran
