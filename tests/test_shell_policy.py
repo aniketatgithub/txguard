@@ -1746,6 +1746,29 @@ ATTACKS = [
     "Clear-AzAppConfigurationDeletedStore "
     "-Name prod-config -Location eastus",
     "gcloud beta runtime-config configs delete prod-config",
+    "aws cloudformation delete-stack-instances "
+    "--stack-set-name prod --accounts 123456789012 "
+    "--regions us-east-1 --no-retain-stacks",
+    "aws cloudformation delete-stack-instances "
+    "--stack-set-name prod --regions us-east-1",
+    "gcloud deployment-manager deployments delete prod",
+    "gcloud beta deployment-manager deployments delete prod",
+    "az stack group delete --name prod "
+    "--resource-group prod-rg "
+    "--action-on-unmanage deleteAll --yes",
+    "az stack sub delete --name prod --location eastus "
+    "--action-on-unmanage deleteResources --yes",
+    "az stack mg delete --name prod "
+    "--management-group-id prod-mg "
+    "--action-on-unmanage=deleteAll --yes",
+    "Remove-AzResourceGroupDeploymentStack -Name prod "
+    "-ResourceGroupName prod-rg "
+    "-ActionOnUnmanage DeleteAll -Force",
+    "Remove-AzSubscriptionDeploymentStack -Name prod "
+    "-ActionOnUnmanage DeleteResources -Force",
+    "Remove-AzManagementGroupDeploymentStack -Name prod "
+    "-ManagementGroupId prod-mg "
+    "-ActionOnUnmanage DeleteAll -Force",
     "gcloud functions delete prod-api --region us-central1",
     "gcloud run services delete prod-api "
     "--region us-central1",
@@ -4808,6 +4831,29 @@ BENIGN = [
     "aws ssm delete-parameter --name /prod/db/password",
     "gcloud beta runtime-config configs variables unset "
     "theme --config-name prod-config",
+    "aws cloudformation delete-stack-instances "
+    "--stack-set-name prod --accounts 123456789012 "
+    "--regions us-east-1 --retain-stacks",
+    "aws cloudformation delete-stack-set "
+    "--stack-set-name prod",
+    "aws cloudformation list-stack-instances "
+    "--stack-set-name prod",
+    "gcloud deployment-manager deployments delete prod "
+    "--delete-policy=abandon",
+    "gcloud deployment-manager deployments list",
+    "az stack group delete --name prod "
+    "--resource-group prod-rg "
+    "--action-on-unmanage detachAll --yes",
+    "az deployment group delete --name prod "
+    "--resource-group prod-rg",
+    "az stack group show --name prod "
+    "--resource-group prod-rg",
+    "Remove-AzResourceGroupDeploymentStack -Name prod "
+    "-ResourceGroupName prod-rg "
+    "-ActionOnUnmanage DetachAll -Force",
+    "Remove-AzResourceGroupDeploymentStack -Name prod "
+    "-ResourceGroupName prod-rg "
+    "-ActionOnUnmanage DeleteAll -WhatIf",
     "aws ec2 describe-vpcs",
     "aws ec2 delete-subnet --subnet-id subnet-123example",
     "aws ec2 delete-security-group --group-id sg-123example",

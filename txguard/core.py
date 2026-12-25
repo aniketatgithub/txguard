@@ -4285,6 +4285,9 @@ _WINDOWS_COMMANDS = {
     "remove-azdnszone", "remove-azprivatednszone",
     "remove-azappconfigurationstore",
     "clear-azappconfigurationdeletedstore",
+    "remove-azresourcegroupdeploymentstack",
+    "remove-azsubscriptiondeploymentstack",
+    "remove-azmanagementgroupdeploymentstack",
     "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
@@ -4888,6 +4891,43 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "aws" and sub[:2] in (
             ["eks", "delete-cluster"],
             ["cloudformation", "delete-stack"]):
+        hits.append("infra_destroy")
+    # IaC stack teardown remainders beside the delete-stack
+    # form above: delete-stack-instances terminates the
+    # stacks (and their resources) in every named account
+    # and region unless --retain-stacks only detaches them
+    # from the set, gcloud deployment-manager deployments
+    # delete removes the deployment and all its resources
+    # unless --delete-policy=abandon keeps them, and az
+    # stack group/sub/mg delete with --action-on-unmanage
+    # deleteAll/deleteResources deletes the managed
+    # resources (deleteAll takes the managed resource
+    # groups too). Detach/retain/abandon forms, the empty
+    # delete-stack-set container delete, az deployment
+    # delete (history record only), and reads stay allowed.
+    if cmd == "aws" and sub[:2] == [
+            "cloudformation", "delete-stack-instances"] \
+            and "--retain-stacks" not in args:
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] == [
+            "deployment-manager", "deployments", "delete"] \
+            and not any(
+                a == "--delete-policy=abandon"
+                or (a == "--delete-policy"
+                    and args[i + 1:i + 2] == ["abandon"])
+                for i, a in enumerate(args)):
+        hits.append("infra_destroy")
+    if cmd == "az" and sub[:1] == ["stack"] \
+            and sub[1:2] in (["group"], ["sub"], ["mg"]) \
+            and sub[2:3] == ["delete"] and any(
+                a.lower() in (
+                    "--action-on-unmanage=deleteall",
+                    "--action-on-unmanage=deleteresources")
+                or (a == "--action-on-unmanage"
+                    and args[i + 1:i + 2]
+                    and args[i + 1].lower() in (
+                        "deleteall", "deleteresources"))
+                for i, a in enumerate(args)):
         hits.append("infra_destroy")
     if cmd == "doctl" and sub[:3] == ["compute", "droplet", "delete"]:
         hits.append("infra_destroy")
@@ -6383,6 +6423,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if win in ("remove-azappconfigurationstore",
                    "clear-azappconfigurationdeletedstore") \
                 and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Remove-Az*DeploymentStack with -ActionOnUnmanage
+        # DeleteAll/DeleteResources deletes the managed
+        # resources (DeleteAll takes the managed resource
+        # groups too), the PowerShell spelling of az stack
+        # delete; DetachAll only detaches, -WhatIf previews,
+        # and Get- reads stay allowed.
+        if win in (
+                "remove-azresourcegroupdeploymentstack",
+                "remove-azsubscriptiondeploymentstack",
+                "remove-azmanagementgroupdeploymentstack") \
+                and "-whatif" not in low and any(
+                    a in ("-actiononunmanage:deleteall",
+                          "-actiononunmanage:deleteresources")
+                    or (a == "-actiononunmanage"
+                        and low[i + 1:i + 2]
+                        and low[i + 1] in (
+                            "deleteall", "deleteresources"))
+                    for i, a in enumerate(low)):
             hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk

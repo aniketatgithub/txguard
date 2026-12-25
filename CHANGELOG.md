@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.302 - 2026-12-24
+
+IaC stack teardown remainders
+ran ungated: aws cloudformation
+delete-stack-instances without
+--retain-stacks, gcloud
+deployment-manager deployments
+delete (incl. beta) without
+--delete-policy=abandon, az
+stack group/sub/mg delete with
+--action-on-unmanage deleteAll
+or deleteResources, and the
+Remove-Az*DeploymentStack
+PowerShell forms with
+-ActionOnUnmanage DeleteAll or
+DeleteResources now gate as
+infra_destroy. Retain, abandon,
+and detach forms, the empty
+delete-stack-set container
+delete, az deployment delete
+(history record only), reads,
+and -WhatIf previews stay
+allowed.
+
+- Corpus: 2625/2625 attacks blocked
+  (10 new), 0/2631 benign controls
+  blocked (10 new).
+
 ## 0.21.301 - 2026-12-24
 
 Domain registration, private CA
