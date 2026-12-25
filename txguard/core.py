@@ -2059,21 +2059,27 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 == "microsoft.domainregistration" \
                 and low_segments[6] == "domains":
             return True
-        # Azure snapshot and managed image teardown
-        # through ARM: DELETE .../providers/Microsoft.
-        # Compute/snapshots/<name> or .../images/<name>
-        # on a management host deletes the recovery point
-        # or machine image itself (the REST spellings of
-        # az snapshot delete and az image delete).
-        # Scoped subresource deletes, reads, and the same
-        # shapes on a generic host stay allowed.
+        # Azure snapshot, managed image, disk, and VM
+        # teardown through ARM: DELETE .../providers/
+        # Microsoft.Compute/snapshots/<name>,
+        # .../images/<name>, .../disks/<name>, or
+        # .../virtualMachines/<name> on a management
+        # host deletes the recovery point, machine
+        # image, primary disk copy, or VM itself (the
+        # REST spellings of the az snapshot/image/disk/
+        # vm deletes; attached disks follow their delete
+        # options). Scoped subresource deletes, reads,
+        # and the same shapes on a generic host stay
+        # allowed.
         if delete and labels[:1] == ["management"] \
                 and len(segments) == 8 \
                 and low_segments[0] == "subscriptions" \
                 and low_segments[2] == "resourcegroups" \
                 and low_segments[4] == "providers" \
                 and low_segments[5] == "microsoft.compute" \
-                and low_segments[6] in ("snapshots", "images"):
+                and low_segments[6] in ("snapshots", "images",
+                                        "disks",
+                                        "virtualmachines"):
             return True
         # Azure Compute Gallery version teardown through
         # ARM: DELETE .../providers/Microsoft.Compute/
@@ -2115,13 +2121,33 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
             return True
         # Regional spelling of the same template
         # teardown: DELETE /compute/v1/projects/<p>/
-        # regions/<r>/instanceTemplates/<name>.
+        # regions/<r>/instanceTemplates/<name>, and the
+        # regional disk form .../regions/<r>/disks/
+        # <name> (the REST spelling of gcloud compute
+        # disks delete --region).
         if delete and "googleapis" in labels \
                 and len(segments) == 8 \
                 and segments[:2] == ["compute", "v1"] \
                 and segments[2] == "projects" \
                 and segments[4] == "regions" \
-                and segments[6] == "instanceTemplates":
+                and segments[6] in ("instanceTemplates",
+                                    "disks"):
+            return True
+        # GCP instance and zonal disk teardown through
+        # the Compute API: DELETE /compute/v1/projects/
+        # <p>/zones/<z>/instances/<name> deletes the VM
+        # with its auto-delete disks, and .../zones/<z>/
+        # disks/<name> deletes the primary disk copy
+        # (the REST spellings of the gcloud compute
+        # instances/disks deletes). Reads, scoped
+        # subresource deletes, and the same shapes on a
+        # generic host stay allowed.
+        if delete and "googleapis" in labels \
+                and len(segments) == 8 \
+                and segments[:2] == ["compute", "v1"] \
+                and segments[2] == "projects" \
+                and segments[4] == "zones" \
+                and segments[6] in ("instances", "disks"):
             return True
         # GCP Certificate Authority Service teardown is
         # API-only in this spelling: DELETE /v1/projects/
@@ -4367,6 +4393,8 @@ _WINDOWS_COMMANDS = {
     "remove-azsnapshot", "remove-azimage",
     "remove-azgalleryimageversion",
     "remove-azgalleryapplicationversion", "remove-azvm",
+    "remove-azdisk", "remove-ec2instance",
+    "remove-ec2volume", "stop-ec2instance",
     "remove-ec2snapshot", "unregister-ec2image",
     "disable-azrecoveryservicesbackupprotection",
     "remove-azrecoveryservicesbackuprecoverypoint",
@@ -6565,6 +6593,26 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         # (attached disks follow their delete options).
         # -WhatIf previews and Get- reads stay allowed.
         if win == "remove-azvm" and "-whatif" not in low:
+            hits.append("infra_destroy")
+        # Instance and disk removal in PowerShell:
+        # Remove-EC2Instance terminates the instance
+        # (DeleteOnTermination volumes go with it),
+        # Remove-EC2Volume and Remove-AzDisk delete the
+        # primary volume/disk copy, the spellings of
+        # aws ec2 terminate-instances / delete-volume
+        # and az disk delete. Stop-EC2Instance only
+        # destroys with -Terminate; a plain stop is
+        # reversible and stays allowed, as do -WhatIf
+        # previews and Get- reads.
+        if win in ("remove-ec2instance", "remove-ec2volume",
+                   "remove-azdisk") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
+        if win == "stop-ec2instance" \
+                and "-whatif" not in low and any(
+                    a == "-terminate"
+                    or a.startswith("-terminate:")
+                    for a in low):
             hits.append("infra_destroy")
         if win == "unregister-ec2image" \
                 and "-whatif" not in low and any(

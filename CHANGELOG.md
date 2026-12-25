@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.307 - 2026-12-24
+
+Instance and disk teardown
+remainders ran ungated in their
+PowerShell and REST spellings:
+Remove-EC2Instance, Stop-EC2Instance
+with -Terminate, Remove-EC2Volume,
+and Remove-AzDisk, ARM DELETE for
+Microsoft.Compute disks and
+virtualMachines, and Compute API
+DELETE for zonal instances, zonal
+disks, and regional disks now gate
+as infra_destroy, matching the
+already gated CLI forms. A plain
+Stop-EC2Instance, stop-instances,
+instances stop, reads, generic-host
+REST shapes, and -WhatIf previews
+stay allowed.
+
+- Corpus: 2673/2673 attacks blocked
+  (9 new), 0/2679 benign controls
+  blocked (10 new).
+
 ## 0.21.306 - 2026-12-24
 
 Launch template and VM teardown

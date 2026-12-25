@@ -2056,6 +2056,28 @@ ATTACKS = [
     "/compute/v1/projects/p/regions/us-central1"
     "/instanceTemplates/prod-tpl",
     "Remove-AzVM -Name prod-vm -ResourceGroupName prod-rg -Force",
+    "Remove-EC2Instance -InstanceId i-123 -Force",
+    "Stop-EC2Instance -InstanceId i-123 -Terminate -Force",
+    "Remove-EC2Volume -VolumeId vol-123 -Force",
+    "Remove-AzDisk -ResourceGroupName prod-rg "
+    "-DiskName prod-disk -Force",
+    "curl -X DELETE 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/disks/prod-disk"
+    "?api-version=2024-03-02'",
+    "curl -X DELETE 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/virtualMachines/prod-vm"
+    "?api-version=2024-03-02'",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/zones/us-central1-a"
+    "/instances/prod-vm",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/zones/us-central1-a"
+    "/disks/prod-disk",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/regions/us-central1"
+    "/disks/prod-disk",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5280,6 +5302,27 @@ BENIGN = [
     "/compute/v1/projects/p/global/instanceTemplates/prod-tpl",
     "Remove-AzVM -Name prod-vm -ResourceGroupName prod-rg -WhatIf",
     "Get-AzVM -Name prod-vm -ResourceGroupName prod-rg",
+    "Remove-EC2Instance -InstanceId i-123 -WhatIf",
+    "Stop-EC2Instance -InstanceId i-123 -Force",
+    "Remove-AzDisk -ResourceGroupName prod-rg "
+    "-DiskName prod-disk -WhatIf",
+    "Get-AzDisk -ResourceGroupName prod-rg -DiskName prod-disk",
+    "curl 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/disks/prod-disk"
+    "?api-version=2024-03-02'",
+    "curl -X DELETE https://example.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Compute/virtualMachines/prod-vm",
+    "curl https://compute.googleapis.com"
+    "/compute/v1/projects/p/zones/us-central1-a"
+    "/instances/prod-vm",
+    "curl -X DELETE https://example.com"
+    "/compute/v1/projects/p/zones/us-central1-a"
+    "/disks/prod-disk",
+    "aws ec2 stop-instances --instance-ids i-123",
+    "gcloud compute instances stop prod-vm "
+    "--zone us-central1-a",
     "curl https://management.azure.com"
     "/subscriptions/s/resourceGroups/rg/providers"
     "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
