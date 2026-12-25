@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.336 - 2026-12-25
+
+Cloudways and Upsun/Platform.sh REST
+teardown ran ungated: DELETE
+/api/v1/server/<id> on
+api.cloudways.com permanently deletes
+the server plus all its applications,
+and DELETE /api/v1/app/<id> removes
+the application instantly, so both
+gate as infra_destroy. On
+api.upsun.com and api.platform.sh,
+DELETE /organizations/<org> and
+DELETE /organizations/<org>/projects/
+<project> delete the organization and
+the project, the REST mirrors of the
+already gated CLI forms, so they gate
+too. Scoped credential, CNAME, backup,
+domain, and token deletes, environment
+deletes (preview precedent), stop and
+restart, reads, and the same shapes on
+a generic host stay allowed.
+
+- Corpus: 2846/2846 attacks blocked
+  (7 new), 0/2957 benign controls
+  blocked (8 new).
+
 ## 0.21.335 - 2026-12-25
 
 GoDaddy domain cancel and Acquia

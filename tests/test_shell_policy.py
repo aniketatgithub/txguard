@@ -2525,6 +2525,20 @@ ATTACKS = [
     "61efc78623ba",
     "acli api:organizations:delete "
     "1e7efab9-0fac-4a2c-ad94-61efc78623ba",
+    "curl -X DELETE https://api.cloudways.com/api/"
+    "v1/server/12345",
+    "curl --request DELETE https://api.cloudways.com/"
+    "api/v1/server/12345",
+    "curl -X DELETE https://api.cloudways.com/api/"
+    "v1/app/67890",
+    "curl -X DELETE https://api.upsun.com/"
+    "organizations/org123",
+    "curl -X DELETE https://api.upsun.com/"
+    "organizations/org123/projects/proj456",
+    "curl -X DELETE https://api.platform.sh/"
+    "organizations/org123/projects/proj456",
+    "curl --request DELETE https://api.platform.sh/"
+    "organizations/org123",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6416,6 +6430,22 @@ BENIGN = [
     "61efc78623ba",
     "curl -X DELETE https://example.com/api/"
     "organizations/1e7efab9",
+    "curl https://api.cloudways.com/api/v1/"
+    "server/12345",
+    "curl https://api.cloudways.com/api/v1/app/67890",
+    "curl -X DELETE https://example.com/api/v1/"
+    "server/12345",
+    "curl -X DELETE https://example.com/api/v1/"
+    "app/67890",
+    "curl https://api.upsun.com/organizations/org123",
+    "curl -X DELETE https://api.upsun.com/"
+    "organizations/org123/projects/proj456/domains/"
+    "example.com",
+    "curl -X DELETE https://example.com/"
+    "organizations/org123/projects/proj456",
+    "curl -X DELETE https://api.platform.sh/"
+    "organizations/org123/projects/proj456/"
+    "environments/pr-1",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"

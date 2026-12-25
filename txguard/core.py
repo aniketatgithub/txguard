@@ -2784,6 +2784,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == ["api",
                                      "organizations"]:
             return True
+        # Cloudways and Upsun/Platform.sh REST
+        # teardown is API-only: DELETE
+        # /api/v1/server/<id> on api.cloudways.com
+        # permanently deletes the server plus all
+        # its applications, and DELETE
+        # /api/v1/app/<id> removes the application
+        # (site, database, files) instantly. On
+        # api.upsun.com and api.platform.sh, DELETE
+        # /organizations/<org> deletes the
+        # organization and DELETE
+        # /organizations/<org>/projects/<project>
+        # deletes the project, the REST mirrors of
+        # the already gated CLI forms. Scoped
+        # credential, CNAME, backup, domain, and
+        # token deletes, environment deletes
+        # (preview precedent), stop and restart,
+        # reads, and the same shapes on a generic
+        # host stay allowed.
+        if delete and hostname == "api.cloudways.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "server"]:
+            return True
+        if delete and hostname == "api.cloudways.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "app"]:
+            return True
+        if delete and hostname in ("api.upsun.com",
+                                   "api.platform.sh"):
+            if len(segments) == 2 \
+                    and segments[0] == "organizations":
+                return True
+            if len(segments) == 4 \
+                    and segments[0] == "organizations" \
+                    and segments[2] == "projects":
+                return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
