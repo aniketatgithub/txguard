@@ -2432,6 +2432,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                       "destroy_many"]
                      or segments[2] == "deleted_tickets"):
             return True
+        # Square and Shopify bulk commerce teardown is
+        # API-only: POST /v2/customers/bulk-delete on a
+        # squareup host permanently deletes many customer
+        # profiles across all locations in one call, and
+        # POST /v2/catalog/batch-delete deletes up to 200
+        # catalog objects cascading to children and
+        # variations. On a myshopify host, an admin
+        # GraphQL bulkOperationRunMutation whose inner
+        # mutation is productDelete replays permanent
+        # product deletion over a staged variables file,
+        # wiping the catalog in one request. Single
+        # product, customer, and catalog-object deletes
+        # (routine catalog hygiene), product archive,
+        # bulk query exports, reads, and the same shapes
+        # on a generic host stay allowed.
+        if method == "POST" and (
+                (hostname.endswith((".squareup.com",
+                                     ".squareupsandbox.com"))
+                 and segments in (["v2", "customers",
+                                   "bulk-delete"],
+                                  ["v2", "catalog",
+                                   "batch-delete"]))
+                or (hostname.endswith(".myshopify.com")
+                    and len(segments) >= 4
+                    and segments[:2] == ["admin", "api"]
+                    and segments[-1] in ("graphql.json",
+                                         "graphql")
+                    and "bulkOperationRunMutation" in stage
+                    and "productDelete" in stage)):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

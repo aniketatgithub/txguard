@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.317 - 2026-12-25
+
+Square and Shopify bulk commerce
+teardown ran ungated: POST
+/v2/customers/bulk-delete and POST
+/v2/catalog/batch-delete on a
+squareup host now gate as
+infra_destroy, as does an admin
+GraphQL bulkOperationRunMutation
+wrapping productDelete on a
+myshopify host. The Square forms
+permanently delete many customer
+profiles across all locations, or up
+to 200 catalog objects cascading to
+children and variations, in one
+call; the Shopify form replays
+permanent product deletion over a
+staged variables file, wiping the
+catalog in one request. Single
+product, customer, and
+catalog-object deletes, product
+archive, bulk query exports, reads,
+and the same shapes on a generic
+host stay allowed.
+
+- Corpus: 2755/2755 attacks blocked
+  (4 new), 0/2790 benign controls
+  blocked (8 new).
+
 ## 0.21.316 - 2026-12-25
 
 Zendesk bulk teardown ran ungated:

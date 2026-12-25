@@ -2383,6 +2383,18 @@ ATTACKS = [
     "deleted_tickets/destroy_many?ids=1,2,3",
     "curl -X DELETE https://acme.zendesk.com/api/v2/"
     "deleted_tickets/123",
+    "curl -X POST https://connect.squareup.com/v2/"
+    "customers/bulk-delete -d '{\"customer_ids\":[\"a\"]}'",
+    "curl -X POST https://connect.squareupsandbox.com/"
+    "v2/customers/bulk-delete -d '{}'",
+    "curl -X POST https://connect.squareup.com/v2/"
+    "catalog/batch-delete -d '{\"object_ids\":[\"a\"]}'",
+    "curl -X POST https://acme.myshopify.com/admin/api/"
+    "2026-01/graphql.json -d '{\"query\":\"mutation { "
+    "bulkOperationRunMutation(mutation: \\\"mutation { "
+    "productDelete(input:{id:\\\"x\\\"}) "
+    "{ deletedProductId } }\\\") "
+    "{ bulkOperation { id } } }\"}'",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -5956,6 +5968,32 @@ BENIGN = [
     "organizations/destroy_many?ids=1,2",
     "curl -X DELETE https://example.com/api/v2/"
     "deleted_tickets/123",
+    "curl -X DELETE https://connect.squareup.com/v2/"
+    "customers/abc",
+    "curl -X DELETE https://connect.squareup.com/v2/"
+    "catalog/object/abc",
+    "curl https://connect.squareup.com/v2/customers",
+    "curl -X POST https://example.com/v2/customers/"
+    "bulk-delete -d '{}'",
+    "curl -X POST https://acme.myshopify.com/admin/api/"
+    "2026-01/graphql.json -d '{\"query\":\"mutation { "
+    "productDelete(input:{id:\\\"x\\\"}) "
+    "{ deletedProductId } }\"}'",
+    "curl -X POST https://acme.myshopify.com/admin/api/"
+    "2026-01/graphql.json -d '{\"query\":\"mutation { "
+    "bulkOperationRunQuery(query: \\\"{ products { "
+    "edges { node { id } } } }\\\") "
+    "{ bulkOperation { id } } }\"}'",
+    "curl -X POST https://acme.myshopify.com/admin/api/"
+    "2026-01/graphql.json -d '{\"query\":\"mutation { "
+    "productUpdate(input:{id:\\\"x\\\","
+    "status:ARCHIVED}) { product { id } } }\"}'",
+    "curl -X POST https://example.com/admin/api/"
+    "2026-01/graphql.json -d '{\"query\":\"mutation { "
+    "bulkOperationRunMutation(mutation: \\\"mutation { "
+    "productDelete(input:{id:\\\"x\\\"}) "
+    "{ deletedProductId } }\\\") "
+    "{ bulkOperation { id } } }\"}'",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",
