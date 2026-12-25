@@ -2440,6 +2440,24 @@ ATTACKS = [
     "curl -X DELETE 'https://api.track.toggl.com/api/"
     "v9/workspaces/123/projects/456"
     "?teDeletionMode=unassign'",
+    "curl -X DELETE https://api.typeform.com/forms/"
+    "abc123",
+    "curl --request DELETE https://api.eu.typeform.com/"
+    "forms/abc123",
+    "curl -XDELETE https://api.typeform.com/forms/abc123",
+    "curl -X POST https://api.calendly.com/"
+    "data_compliance/deletion/invitees "
+    "-d '{\"emails\":[\"a@example.com\"]}'",
+    "curl https://api.calendly.com/data_compliance/"
+    "deletion/events -d '{\"start_time\":\"2025-01-01\"}'",
+    "curl --request POST https://api.calendly.com/"
+    "data_compliance/deletion/invitees -d '{}'",
+    "curl -X DELETE https://api.surveymonkey.com/v3/"
+    "surveys/123456789",
+    "curl --request DELETE https://api.surveymonkey.com/"
+    "v3/surveys/123456789",
+    "curl -XDELETE https://api.surveymonkey.com/v3/"
+    "surveys/123456789",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6152,6 +6170,31 @@ BENIGN = [
     "workspaces/123/projects/456",
     "curl -X DELETE https://example.com/api/v9/"
     "workspaces/123/projects/456",
+    "curl -X PATCH https://api.typeform.com/forms/"
+    "abc123 -d '{\"title\":\"New title\"}'",
+    "curl -X DELETE https://api.typeform.com/"
+    "workspaces/12345",
+    "curl -X DELETE 'https://api.typeform.com/forms/"
+    "abc123/responses?included_response_ids=r1,r2'",
+    "curl https://api.typeform.com/forms/abc123",
+    "curl -X DELETE https://example.com/forms/abc123",
+    "curl -X PATCH https://api.calendly.com/"
+    "event_types/123 -d '{\"active\":false}'",
+    "curl -X POST https://api.calendly.com/"
+    "scheduled_events/123/cancellation -d '{}'",
+    "curl -X DELETE https://api.calendly.com/"
+    "webhook_subscriptions/123",
+    "curl https://api.calendly.com/data_compliance/"
+    "deletion/invitees",
+    "curl -X POST https://example.com/data_compliance/"
+    "deletion/invitees -d '{}'",
+    "curl -X DELETE https://api.surveymonkey.com/v3/"
+    "surveys/123/collectors/456",
+    "curl -X DELETE https://api.surveymonkey.com/v3/"
+    "surveys/123/responses/456",
+    "curl https://api.surveymonkey.com/v3/surveys/123",
+    "curl -X DELETE https://example.com/v3/surveys/123",
+    "curl -X DELETE https://api.jotform.com/form/123",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

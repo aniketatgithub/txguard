@@ -2577,6 +2577,48 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "workspaces"] \
                 and segments[4] == "projects":
             return True
+        # Typeform form, Calendly data-compliance, and
+        # SurveyMonkey survey teardown is API-only:
+        # DELETE /forms/<id> on api.typeform.com (and
+        # the EU-residency api.eu.typeform.com)
+        # permanently deletes the form with all its
+        # responses and uploaded files, and DELETE
+        # /v3/surveys/<id> on api.surveymonkey.com
+        # permanently deletes the survey with all its
+        # responses, removing it from collaborators'
+        # accounts too; neither has a trash or restore
+        # form. Calendly has no event-type delete in
+        # the API, but its Enterprise data-compliance
+        # POSTs /data_compliance/deletion/invitees and
+        # /data_compliance/deletion/events on
+        # api.calendly.com submit irreversible erasure
+        # of invitee data org-wide or scheduled-event
+        # data across a past time range, with no undo
+        # window. Typeform workspace deletes (empty
+        # non-default workspaces only) and named
+        # response deletes, Calendly event-type
+        # deactivation, event cancellation, and
+        # webhook deletes, SurveyMonkey collector and
+        # single-response deletes, Jotform form
+        # deletes (30-day Trash restore), reads, and
+        # the same shapes on a generic host stay
+        # allowed.
+        if delete and hostname in ("api.typeform.com",
+                                   "api.eu.typeform.com") \
+                and len(segments) == 2 \
+                and segments[0] == "forms":
+            return True
+        if method == "POST" \
+                and hostname == "api.calendly.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["data_compliance",
+                                     "deletion"] \
+                and segments[2] in ("invitees", "events"):
+            return True
+        if delete and hostname == "api.surveymonkey.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v3", "surveys"]:
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.326 - 2026-12-25
+
+Typeform form, Calendly
+data-compliance, and SurveyMonkey
+survey teardown ran ungated:
+DELETE /forms/<id> on
+api.typeform.com and
+api.eu.typeform.com, POST
+/data_compliance/deletion/invitees
+and /data_compliance/deletion/events
+on api.calendly.com, and DELETE
+/v3/surveys/<id> on
+api.surveymonkey.com now gate as
+infra_destroy. Typeform and
+SurveyMonkey deletion permanently
+removes the form or survey with
+all its responses; Calendly
+data-compliance deletion submits
+irreversible erasure of invitee or
+scheduled-event data with no undo
+window. Typeform workspace and
+named-response deletes, Calendly
+deactivation, cancellation, and
+webhook deletes, SurveyMonkey
+collector and single-response
+deletes, Jotform form deletes
+(30-day Trash restore), reads, and
+the same shapes on a generic host
+stay allowed.
+
+- Corpus: 2787/2787 attacks blocked
+  (9 new), 0/2866 benign controls
+  blocked (15 new).
+
 ## 0.21.325 - 2026-12-25
 
 Harvest and Toggl project teardown
