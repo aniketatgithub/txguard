@@ -2544,6 +2544,16 @@ ATTACKS = [
     "recreate -d '{}'",
     "curl -X DELETE https://developers.hostinger.com/"
     "api/gpu/v1/instances/456",
+    "curl -X DELETE https://api.wpengineapi.com/v1/"
+    "sites/294deacc-d8b8-4005-82c4-0727ba8ddde0",
+    "curl --request DELETE https://api.wpengineapi."
+    "com/v1/installs/294deacc-d8b8-4005-82c4-"
+    "0727ba8ddde0",
+    "curl -X DELETE https://api.kinsta.com/v2/sites/"
+    "54fb80af-576c-4fdc-ba4f-b596c83f15a1",
+    "curl --request DELETE https://api.kinsta.com/v2/"
+    "sites/environments/54fb80af-576c-4fdc-ba4f-"
+    "b596c83f15a1",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6401,6 +6411,26 @@ BENIGN = [
     "v1/websites/example.com",
     "curl -X POST https://example.com/api/vps/v1/"
     "virtual-machines/123/recreate -d '{}'",
+    "curl https://api.wpengineapi.com/v1/sites/"
+    "294deacc-d8b8-4005-82c4-0727ba8ddde0",
+    "curl -X PATCH https://api.wpengineapi.com/v1/"
+    "sites/294deacc-d8b8-4005-82c4-0727ba8ddde0 "
+    "-d '{\"name\":\"new\"}'",
+    "curl -X DELETE https://api.wpengineapi.com/v1/"
+    "installs/294deacc-d8b8-4005-82c4-0727ba8ddde0/"
+    "domains/e41fa98f-ea80-4654-b229-a9b765d0863a",
+    "curl https://api.kinsta.com/v2/sites/"
+    "54fb80af-576c-4fdc-ba4f-b596c83f15a1",
+    "curl -X DELETE https://api.kinsta.com/v2/sites/"
+    "environments/54fb80af-576c-4fdc-ba4f-"
+    "b596c83f15a1/domains -d '{}'",
+    "curl -X DELETE https://api.kinsta.com/v2/sites/"
+    "environments/backups/54fb80af-576c-4fdc-ba4f-"
+    "b596c83f15a1",
+    "curl -X DELETE https://example.com/v1/sites/"
+    "294deacc-d8b8-4005-82c4-0727ba8ddde0",
+    "curl -X DELETE https://example.com/v2/sites/"
+    "54fb80af-576c-4fdc-ba4f-b596c83f15a1",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

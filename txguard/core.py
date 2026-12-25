@@ -2836,6 +2836,37 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:4] == ["api", "gpu", "v1",
                                          "instances"]:
                 return True
+        # WP Engine and Kinsta managed WordPress
+        # teardown is API-only: DELETE
+        # /v1/sites/<id> on api.wpengineapi.com
+        # deletes the site and all its installs,
+        # DELETE /v1/installs/<id> permanently
+        # deletes one install (own filesystem and
+        # database) with no confirmation prompt,
+        # DELETE /v2/sites/<id> on api.kinsta.com
+        # permanently deletes the site with all
+        # environments, files, and databases, and
+        # DELETE /v2/sites/environments/<id>
+        # permanently deletes one environment with
+        # its files and database. Scoped domain
+        # and backup deletes, cache purges, renames,
+        # reads, SiteGround site deletion and
+        # DreamHost website changes (no documented
+        # API delete form; DreamHost websites are
+        # read-only in its v1 API), and the same
+        # shapes on a generic host stay allowed.
+        if delete and hostname == "api.wpengineapi.com" \
+                and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("sites", "installs"):
+            return True
+        if delete and hostname == "api.kinsta.com" \
+                and segments[:2] == ["v2", "sites"] \
+                and (len(segments) == 3
+                     or (len(segments) == 4
+                         and segments[2]
+                         == "environments")):
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

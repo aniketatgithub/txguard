@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.333 - 2026-12-25
+
+WP Engine and Kinsta managed
+WordPress teardown ran ungated:
+DELETE /v1/sites/<id> on
+api.wpengineapi.com now gates as
+infra_destroy; it deletes the site
+and all its installs. DELETE
+/v1/installs/<id> permanently deletes
+one install with no confirmation
+prompt, DELETE /v2/sites/<id> on
+api.kinsta.com permanently deletes
+the site with all environments,
+files, and databases, and DELETE
+/v2/sites/environments/<id>
+permanently deletes one environment,
+so they gate too. Scoped domain and
+backup deletes, renames, reads, and
+the same shapes on a generic host
+stay allowed. SiteGround has no
+documented API site delete and
+DreamHost websites are read-only in
+its v1 API, so no gate ships there.
+
+- Corpus: 2830/2830 attacks blocked
+  (4 new), 0/2933 benign controls
+  blocked (8 new).
+
 ## 0.21.332 - 2026-12-25
 
 Hostinger hosting teardown ran
