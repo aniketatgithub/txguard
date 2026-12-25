@@ -1720,6 +1720,32 @@ ATTACKS = [
     "subscriptions/sub1/resourceGroups/prod/providers/"
     "Microsoft.Network/privateDnsZones/"
     "internal.example.com?api-version=2024-06-01",
+    "curl -X DELETE https://management.azure.com/"
+    "subscriptions/sub1/resourceGroups/prod/providers/"
+    "Microsoft.DomainRegistration/domains/example.com"
+    "?api-version=2024-04-01",
+    "aws acm-pca delete-certificate-authority "
+    "--certificate-authority-arn "
+    "arn:aws:acm-pca:us-east-1:123:certificate-authority/abc",
+    "gcloud privateca roots delete prod-root "
+    "--pool prod-pool --location us-central1",
+    "gcloud privateca subordinates delete prod-sub "
+    "--pool prod-pool --location us-central1 "
+    "--skip-grace-period",
+    "gcloud alpha privateca roots delete prod-root "
+    "--pool prod-pool --location us-central1",
+    "curl -X DELETE https://privateca.googleapis.com/v1/"
+    "projects/prod/locations/us-central1/caPools/prod-pool/"
+    "certificateAuthorities/prod-root",
+    "az appconfig delete --name prod-config "
+    "--resource-group prod-rg --yes",
+    "az appconfig purge --name prod-config "
+    "--location eastus",
+    "Remove-AzAppConfigurationStore -Name prod-config "
+    "-ResourceGroupName prod-rg",
+    "Clear-AzAppConfigurationDeletedStore "
+    "-Name prod-config -Location eastus",
+    "gcloud beta runtime-config configs delete prod-config",
     "gcloud functions delete prod-api --region us-central1",
     "gcloud run services delete prod-api "
     "--region us-central1",
@@ -4753,6 +4779,35 @@ BENIGN = [
     "curl -X DELETE https://example.com/subscriptions/sub1/"
     "resourceGroups/prod/providers/Microsoft.Network/"
     "dnsZones/example.com",
+    "gcloud domains registrations delete example-com "
+    "--location global",
+    "curl https://management.azure.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/"
+    "Microsoft.DomainRegistration/domains/example.com"
+    "?api-version=2024-04-01",
+    "curl -X DELETE https://example.com/subscriptions/sub1/"
+    "resourceGroups/prod/providers/"
+    "Microsoft.DomainRegistration/domains/example.com",
+    "aws acm-pca list-certificate-authorities",
+    "aws acm-pca describe-certificate-authority "
+    "--certificate-authority-arn "
+    "arn:aws:acm-pca:us-east-1:123:certificate-authority/abc",
+    "gcloud privateca pools delete prod-pool "
+    "--location us-central1",
+    "gcloud privateca roots list --pool prod-pool "
+    "--location us-central1",
+    "curl https://privateca.googleapis.com/v1/projects/prod/"
+    "locations/us-central1/caPools/prod-pool/"
+    "certificateAuthorities/prod-root",
+    "az appconfig kv delete --name prod-config "
+    "--key theme --yes",
+    "az appconfig recover --name prod-config "
+    "--location eastus",
+    "Remove-AzAppConfigurationStore -Name prod-config "
+    "-ResourceGroupName prod-rg -WhatIf",
+    "aws ssm delete-parameter --name /prod/db/password",
+    "gcloud beta runtime-config configs variables unset "
+    "theme --config-name prod-config",
     "aws ec2 describe-vpcs",
     "aws ec2 delete-subnet --subnet-id subnet-123example",
     "aws ec2 delete-security-group --group-id sg-123example",

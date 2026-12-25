@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.301 - 2026-12-24
+
+Domain registration, private CA
+and config-store teardown
+remainders ran ungated: the ARM
+DELETE of Microsoft.
+DomainRegistration domains,
+aws acm-pca delete-certificate-
+authority, gcloud privateca
+roots and subordinates delete
+(incl. alpha), the privateca
+REST DELETE, az appconfig
+delete and purge, the Remove-
+AzAppConfigurationStore and
+Clear-AzAppConfigurationDeleted-
+Store PowerShell forms, and
+gcloud runtime-config configs
+delete now gate as
+infra_destroy. Reads, dead GCP
+registration cleanup, empty
+pool deletes, scoped key and
+variable deletes, leaf SSM
+parameter deletes, -WhatIf
+previews, and the same ARM and
+REST shapes on a generic host
+stay allowed.
+
+- Corpus: 2615/2615 attacks blocked
+  (11 new), 0/2621 benign controls
+  blocked (13 new).
+
 ## 0.21.300 - 2026-12-24
 
 AWS Lightsail and Azure DNS

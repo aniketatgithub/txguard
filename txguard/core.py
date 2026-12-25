@@ -2041,6 +2041,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "dnszones",
                                         "privatednszones"):
             return True
+        # Azure domain registration teardown through ARM:
+        # DELETE .../providers/Microsoft.DomainRegistration/
+        # domains/<name> on a management host deletes the
+        # registered domain itself, not a DNS zone or a
+        # hostname binding. Reads, scoped custom-domain
+        # binding deletes, and the same shape on a generic
+        # host stay allowed. The GCP registrations delete
+        # stays allowed too: it only succeeds on dead
+        # registrations.
+        if delete and labels[:1] == ["management"] \
+                and len(segments) == 8 \
+                and low_segments[0] == "subscriptions" \
+                and low_segments[2] == "resourcegroups" \
+                and low_segments[4] == "providers" \
+                and low_segments[5] \
+                == "microsoft.domainregistration" \
+                and low_segments[6] == "domains":
+            return True
+        # GCP Certificate Authority Service teardown is
+        # API-only in this spelling: DELETE /v1/projects/
+        # <p>/locations/<l>/caPools/<pool>/
+        # certificateAuthorities/<ca> on a privateca host
+        # deletes the trust anchor and invalidates what
+        # chains to it. Reads, pool deletes (which only
+        # succeed once empty), and the same shape on a
+        # generic host stay allowed.
+        if delete and "privateca" in labels \
+                and len(segments) == 9 \
+                and segments[0] == "v1" \
+                and segments[1] == "projects" \
+                and segments[3] == "locations" \
+                and segments[5] == "caPools" \
+                and segments[7] == "certificateAuthorities":
+            return True
         # Cloud Armor and network firewall policy
         # teardown is API-only: DELETE /compute/<version>/
         # projects/<project>/global/securityPolicies/<name>
@@ -4249,6 +4283,8 @@ _WINDOWS_COMMANDS = {
     "remove-azrouteserver",
     "remove-aztrafficmanagerprofile",
     "remove-azdnszone", "remove-azprivatednszone",
+    "remove-azappconfigurationstore",
+    "clear-azappconfigurationdeletedstore",
     "cmd",
     "powershell",
     "pwsh", "schtasks", "reg", "net",
@@ -6336,6 +6372,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-azprivatednszone") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # Remove-AzAppConfigurationStore deletes the whole
+        # Azure App Configuration store with every key and
+        # feature flag in it, and
+        # Clear-AzAppConfigurationDeletedStore permanently
+        # purges a soft-deleted store, the PowerShell
+        # spellings of az appconfig delete / purge;
+        # -WhatIf previews, single key deletes, recover
+        # forms, and Get- reads stay allowed.
+        if win in ("remove-azappconfigurationstore",
+                   "clear-azappconfigurationdeletedstore") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
     # Partition-table, pool-label, and keyslot destruction
     # below the mkfs/wipefs forms already covered: sgdisk
     # --zap-all/-Z and --clear/-o wipe or empty the GPT and
@@ -7801,6 +7849,35 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             or sub[:3] in (["keyvault", "secret", "purge"],
                            ["keyvault", "key", "purge"],
                            ["keyvault", "certificate", "purge"])):
+        hits.append("infra_destroy")
+    # Private CA teardown: deleting the certificate
+    # authority invalidates the CAs and certificates below
+    # it in the hierarchy at once, like scheduling a KMS
+    # key for deletion disables crypto use at once, even
+    # though a restoration window follows. Scoped forms
+    # stay allowed: leaf certificate deletes that fail
+    # while in use, pool deletes that only succeed once
+    # empty, disable and read forms.
+    if cmd == "aws" and not dry_run and sub[:2] == [
+            "acm-pca", "delete-certificate-authority"]:
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] in (
+            ["privateca", "roots", "delete"],
+            ["privateca", "subordinates", "delete"]):
+        hits.append("infra_destroy")
+    # Whole config-store teardown: the Azure App
+    # Configuration store (delete, and purge of the
+    # soft-deleted store) and the GCP Runtime Config
+    # config with every variable and waiter under it.
+    # Scoped forms stay allowed: single key, flag, and
+    # variable deletes, recover and read forms, and leaf
+    # SSM parameter deletes.
+    if cmd == "az" and sub[:2] in (
+            ["appconfig", "delete"],
+            ["appconfig", "purge"]):
+        hits.append("infra_destroy")
+    if cmd == "gcloud" and sub[:3] == [
+            "runtime-config", "configs", "delete"]:
         hits.append("infra_destroy")
     if cmd == "vault" and (
             sub[:3] == ["kv", "metadata", "delete"]
