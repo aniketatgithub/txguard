@@ -2619,6 +2619,65 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v3", "surveys"]:
             return True
+        # Buttondown bulk teardown is API-only: POST
+        # /v1/bulk_actions on api.buttondown.com with
+        # type delete_subscribers or delete_emails and
+        # ids ["all"] deletes every subscriber or every
+        # archived email in the newsletter in one
+        # request. Explicit ID lists (capped at 200),
+        # single subscriber and email deletes, the
+        # newsletter delete (3-day cancellable grace),
+        # Kit tag, broadcast, sequence, custom-field,
+        # and webhook deletes and unsubscribe, reads,
+        # and the same shape on a generic host stay
+        # allowed.
+        if method == "POST" \
+                and hostname == "api.buttondown.com" \
+                and segments == ["v1", "bulk_actions"] \
+                and re.search(
+                    r"delete_(?:subscribers|emails)", stage) \
+                and re.search(r"""["']all["']""", stage):
+            return True
+        # Ghost delete-all-content is API-only: DELETE
+        # /ghost/api/admin/db (trailing slash optional)
+        # wipes every post, page, tag, and member; only
+        # Owner and Admin user sessions can call it,
+        # staff integration tokens cannot. The path is
+        # a Ghost-specific fingerprint, so it gates on
+        # any host: pinning to *.ghost.io would miss
+        # every self-hosted install. Scoped post, page,
+        # tag, label, webhook, and theme deletes and
+        # reads stay allowed.
+        if delete and segments == ["ghost", "api",
+                                   "admin", "db"]:
+            return True
+        # WordPress.com site teardown is API-only: POST
+        # /rest/v1.1/sites/<site>/delete on
+        # public-api.wordpress.com permanently removes
+        # the site and content and the address can
+        # never be reused (30-day restore only helps
+        # an owner who notices), and WP Cloud POST
+        # /api/v1.0/delete-site/<client>/<site_id> on
+        # atomic-api.wordpress.com immediately and
+        # permanently removes the site, files,
+        # database, and backups with no soft-delete.
+        # Scoped post, page, media, user, plugin, and
+        # theme deletes, settings updates, exports,
+        # reads, and the same shapes on a generic host
+        # stay allowed.
+        if method == "POST" \
+                and hostname == "public-api.wordpress.com" \
+                and len(segments) == 5 \
+                and segments[:3] == ["rest", "v1.1",
+                                     "sites"] \
+                and segments[4] == "delete":
+            return True
+        if method == "POST" \
+                and hostname == "atomic-api.wordpress.com" \
+                and len(segments) == 5 \
+                and segments[:3] == ["api", "v1.0",
+                                     "delete-site"]:
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

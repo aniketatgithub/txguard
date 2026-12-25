@@ -2458,6 +2458,28 @@ ATTACKS = [
     "v3/surveys/123456789",
     "curl -XDELETE https://api.surveymonkey.com/v3/"
     "surveys/123456789",
+    "curl -X POST https://api.buttondown.com/v1/"
+    "bulk_actions -d '{\"type\":\"delete_subscribers\","
+    "\"ids\":[\"all\"]}'",
+    "curl https://api.buttondown.com/v1/bulk_actions "
+    "-d '{\"type\":\"delete_emails\",\"ids\":[\"all\"]}'",
+    "curl --request POST https://api.buttondown.com/"
+    "v1/bulk_actions -d '{\"ids\":[\"all\"],"
+    "\"type\":\"delete_subscribers\"}'",
+    "curl -X DELETE https://mysite.ghost.io/ghost/"
+    "api/admin/db/",
+    "curl -XDELETE https://blog.example.com/ghost/"
+    "api/admin/db",
+    "curl -X POST https://public-api.wordpress.com/"
+    "rest/v1.1/sites/mysite.wordpress.com/delete "
+    "-d '{}'",
+    "curl https://public-api.wordpress.com/rest/"
+    "v1.1/sites/12345678/delete -d '{}'",
+    "curl -X POST https://atomic-api.wordpress.com/"
+    "api/v1.0/delete-site/partner/12345678 -d '{}'",
+    "curl --request POST https://atomic-api."
+    "wordpress.com/api/v1.0/delete-site/partner/"
+    "12345678 -d '{}'",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6195,6 +6217,37 @@ BENIGN = [
     "curl https://api.surveymonkey.com/v3/surveys/123",
     "curl -X DELETE https://example.com/v3/surveys/123",
     "curl -X DELETE https://api.jotform.com/form/123",
+    "curl -X POST https://api.buttondown.com/v1/"
+    "bulk_actions -d '{\"type\":\"delete_subscribers\","
+    "\"ids\":[\"sub_1\",\"sub_2\"]}'",
+    "curl -X DELETE https://api.buttondown.com/v1/"
+    "subscribers/reader@example.com",
+    "curl https://api.buttondown.com/v1/"
+    "bulk_actions/abc123",
+    "curl -X POST https://example.com/v1/"
+    "bulk_actions -d '{\"type\":\"delete_subscribers\","
+    "\"ids\":[\"all\"]}'",
+    "curl -X DELETE https://api.kit.com/v4/tags/123",
+    "curl -X POST https://api.kit.com/v4/"
+    "subscribers/123/unsubscribe -d '{}'",
+    "curl -X DELETE https://mysite.ghost.io/ghost/"
+    "api/admin/posts/abc123/",
+    "curl -X DELETE https://mysite.ghost.io/ghost/"
+    "api/admin/themes/my-theme/",
+    "curl https://mysite.ghost.io/ghost/api/admin/"
+    "site/",
+    "curl -X POST https://public-api.wordpress.com/"
+    "rest/v1.1/sites/mysite.wordpress.com/posts/"
+    "123/delete -d '{}'",
+    "curl -X POST https://public-api.wordpress.com/"
+    "rest/v1.1/sites/mysite.wordpress.com/settings "
+    "-d '{\"blogname\":\"New name\"}'",
+    "curl https://public-api.wordpress.com/rest/"
+    "v1.1/sites/mysite.wordpress.com",
+    "curl -X POST https://example.com/rest/v1.1/"
+    "sites/mysite.wordpress.com/delete -d '{}'",
+    "curl -X POST https://example.com/api/v1.0/"
+    "delete-site/partner/12345678 -d '{}'",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

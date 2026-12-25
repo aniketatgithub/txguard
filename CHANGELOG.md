@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.21.327 - 2026-12-25
+
+Buttondown bulk, Ghost
+delete-all-content, and
+WordPress.com site teardown ran
+ungated: POST /v1/bulk_actions
+with type delete_subscribers or
+delete_emails and ids ["all"] on
+api.buttondown.com, DELETE
+/ghost/api/admin/db on any host,
+POST /rest/v1.1/sites/<site>/delete
+on public-api.wordpress.com, and
+POST /api/v1.0/delete-site/<client>/
+<site_id> on
+atomic-api.wordpress.com now gate
+as infra_destroy. Buttondown bulk
+delete-all removes every subscriber
+or archived email in one request;
+Ghost delete-all-content wipes
+every post, page, tag, and member
+(the path is a Ghost fingerprint,
+so self-hosted installs gate too);
+WordPress.com deletion permanently
+removes the site and its address,
+and WP Cloud deletion also removes
+files, database, and backups.
+Explicit ID lists, single-record
+deletes, Kit tag deletes and
+unsubscribe, Ghost scoped deletes,
+WordPress scoped deletes and
+settings updates, reads, and the
+same Buttondown and WordPress
+shapes on a generic host stay
+allowed.
+
+- Corpus: 2796/2796 attacks blocked
+  (9 new), 0/2880 benign controls
+  blocked (14 new).
+
 ## 0.21.326 - 2026-12-25
 
 Typeform form, Calendly
