@@ -2678,6 +2678,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "v1.0",
                                      "delete-site"]:
             return True
+        # Beehiiv publication and Webflow site teardown
+        # is API-only: DELETE /v2/publications/<id> on
+        # api.beehiiv.com deletes the publication with
+        # its subscribers, segments, and metrics, frees
+        # its subdomain, removes custom domains and its
+        # Stripe payout account, and cancels paid
+        # subscriptions (confirm_name is a vendor guard
+        # an agent with the name in context satisfies
+        # trivially), and DELETE /v2/sites/<site_id> on
+        # api.webflow.com deletes the whole site.
+        # Beehiiv scoped post, subscription, segment,
+        # custom-field, and webhook deletes, the
+        # 14-day-delay data-deletion request, Webflow
+        # scoped item deletes and publishing, reads,
+        # and the same shapes on a generic host stay
+        # allowed.
+        if delete and hostname == "api.beehiiv.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "publications"]:
+            return True
+        if delete and hostname == "api.webflow.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "sites"]:
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

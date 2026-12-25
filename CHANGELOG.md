@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.328 - 2026-12-25
+
+Beehiiv publication and Webflow
+site teardown ran ungated: DELETE
+/v2/publications/<id> on
+api.beehiiv.com and DELETE
+/v2/sites/<site_id> on
+api.webflow.com now gate as
+infra_destroy. Beehiiv deletion
+removes the publication with its
+subscribers, segments, and metrics,
+frees its subdomain, removes custom
+domains and its Stripe payout
+account, and cancels paid
+subscriptions; Webflow deletion
+removes the whole site. Beehiiv
+scoped post, subscription, segment,
+custom-field, and webhook deletes,
+the 14-day-delay data-deletion
+request, Webflow scoped item
+deletes and publishing, reads, and
+the same shapes on a generic host
+stay allowed.
+
+- Corpus: 2802/2802 attacks blocked
+  (6 new), 0/2892 benign controls
+  blocked (12 new).
+
 ## 0.21.327 - 2026-12-25
 
 Buttondown bulk, Ghost

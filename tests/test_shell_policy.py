@@ -2480,6 +2480,19 @@ ATTACKS = [
     "curl --request POST https://atomic-api."
     "wordpress.com/api/v1.0/delete-site/partner/"
     "12345678 -d '{}'",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123 -d '{\"confirm_name\":"
+    "\"My News\"}'",
+    "curl --request DELETE https://api.beehiiv.com/"
+    "v2/publications/pub_123",
+    "curl -XDELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123",
+    "curl -X DELETE https://api.webflow.com/v2/"
+    "sites/abc123",
+    "curl --request DELETE https://api.webflow.com/"
+    "v2/sites/abc123",
+    "curl -XDELETE https://api.webflow.com/v2/"
+    "sites/abc123",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6248,6 +6261,30 @@ BENIGN = [
     "sites/mysite.wordpress.com/delete -d '{}'",
     "curl -X POST https://example.com/api/v1.0/"
     "delete-site/partner/12345678 -d '{}'",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123/posts/post_456",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123/subscriptions/sub_456",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123/segments/seg_456",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123/custom_fields/cf_456",
+    "curl -X DELETE https://api.beehiiv.com/v2/"
+    "publications/pub_123/webhooks/wh_456",
+    "curl -X POST https://api.beehiiv.com/v2/"
+    "publications/pub_123/data_deletion_requests "
+    "-d '{\"email\":\"a@example.com\"}'",
+    "curl https://api.beehiiv.com/v2/publications/"
+    "pub_123",
+    "curl -X DELETE https://example.com/v2/"
+    "publications/pub_123",
+    "curl -X DELETE https://api.webflow.com/v2/"
+    "collections/col_123/items/item_456",
+    "curl -X POST https://api.webflow.com/v2/sites/"
+    "abc123/publish -d '{}'",
+    "curl https://api.webflow.com/v2/sites/abc123",
+    "curl -X DELETE https://example.com/v2/sites/"
+    "abc123",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"
