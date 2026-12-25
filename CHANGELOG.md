@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.308 - 2026-12-24
+
+NIC and public-IP teardown ran
+ungated: aws ec2 release-address
+and delete-network-interface, az
+network nic delete and public-ip
+delete, and gcloud compute
+addresses delete now gate as
+infra_destroy, with their
+PowerShell spellings
+(Remove-AzNetworkInterface,
+Remove-AzPublicIpAddress,
+Remove-EC2Address,
+Remove-EC2NetworkInterface) and
+REST spellings (ARM DELETE for
+Microsoft.Network
+networkInterfaces and
+publicIPAddresses, Compute API
+DELETE for global and regional
+addresses and forwardingRules).
+Releasing the address returns it
+to the pool with no guaranteed
+recovery. Disassociate moves,
+reads, generic-host REST shapes,
+dry runs, and -WhatIf previews
+stay allowed.
+
+- Corpus: 2693/2693 attacks blocked
+  (20 new), 0/2695 benign controls
+  blocked (16 new).
+
 ## 0.21.307 - 2026-12-24
 
 Instance and disk teardown

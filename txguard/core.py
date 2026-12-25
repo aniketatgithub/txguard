@@ -2011,12 +2011,17 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # Virtual WAN, .../virtualHubs/<name> the whole
         # virtual hub, and .../vpnGateways/<name> or
         # .../expressRouteGateways/<name> the whole hub
-        # gateway, and .../trafficmanagerprofiles/<name>
-        # the whole Traffic Manager profile (the REST
+        # gateway, .../trafficmanagerprofiles/<name>
+        # the whole Traffic Manager profile,
+        # .../networkInterfaces/<name> the NIC with its
+        # IP reservations, and
+        # .../publicIPAddresses/<name> the public
+        # address itself back to the pool (the REST
         # spellings of the az network bastion / nat
         # gateway / vnet-gateway / express-route / vwan /
-        # vhub / vpn-gateway / traffic-manager profile
-        # deletes). Scoped subresource deletes under any
+        # vhub / vpn-gateway / traffic-manager profile /
+        # nic / public-ip deletes). Scoped subresource
+        # deletes under any
         # of them, reads, and the same shapes on a generic
         # host stay allowed.
         if delete and labels[:1] == ["management"] \
@@ -2039,7 +2044,9 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "trafficmanager"
                                         "profiles",
                                         "dnszones",
-                                        "privatednszones"):
+                                        "privatednszones",
+                                        "networkinterfaces",
+                                        "publicipaddresses"):
             return True
         # Azure domain registration teardown through ARM:
         # DELETE .../providers/Microsoft.DomainRegistration/
@@ -2107,7 +2114,11 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # global/snapshots/<name>, .../global/images/
         # <name>, or .../global/machineImages/<name> on
         # a googleapis host deletes the recovery point
-        # or machine image itself (the REST spellings
+        # or machine image itself, and
+        # .../global/addresses/<name> or
+        # .../global/forwardingRules/<name> releases
+        # the reserved global address or deletes the
+        # load-balancer entrypoint (the REST spellings
         # of the gcloud compute deletes). Reads and the
         # same shapes on a generic host stay allowed.
         if delete and "googleapis" in labels \
@@ -2117,21 +2128,27 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[4] == "global" \
                 and segments[5] in ("snapshots", "images",
                                     "machineImages",
-                                    "instanceTemplates"):
+                                    "instanceTemplates",
+                                    "addresses",
+                                    "forwardingRules"):
             return True
         # Regional spelling of the same template
         # teardown: DELETE /compute/v1/projects/<p>/
-        # regions/<r>/instanceTemplates/<name>, and the
+        # regions/<r>/instanceTemplates/<name>, the
         # regional disk form .../regions/<r>/disks/
         # <name> (the REST spelling of gcloud compute
-        # disks delete --region).
+        # disks delete --region), and the regional
+        # address and forwarding-rule forms
+        # .../regions/<r>/addresses/<name> and
+        # .../regions/<r>/forwardingRules/<name>.
         if delete and "googleapis" in labels \
                 and len(segments) == 8 \
                 and segments[:2] == ["compute", "v1"] \
                 and segments[2] == "projects" \
                 and segments[4] == "regions" \
                 and segments[6] in ("instanceTemplates",
-                                    "disks"):
+                                    "disks", "addresses",
+                                    "forwardingRules"):
             return True
         # GCP instance and zonal disk teardown through
         # the Compute API: DELETE /compute/v1/projects/
@@ -4395,6 +4412,9 @@ _WINDOWS_COMMANDS = {
     "remove-azgalleryapplicationversion", "remove-azvm",
     "remove-azdisk", "remove-ec2instance",
     "remove-ec2volume", "stop-ec2instance",
+    "remove-aznetworkinterface",
+    "remove-azpublicipaddress", "remove-ec2address",
+    "remove-ec2networkinterface",
     "remove-ec2snapshot", "unregister-ec2image",
     "disable-azrecoveryservicesbackupprotection",
     "remove-azrecoveryservicesbackuprecoverypoint",
@@ -6614,6 +6634,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     or a.startswith("-terminate:")
                     for a in low):
             hits.append("infra_destroy")
+        # NIC and public-IP removal in PowerShell:
+        # Remove-AzNetworkInterface and
+        # Remove-EC2NetworkInterface delete the
+        # interface holding the private-IP reservations
+        # and public-IP association, and
+        # Remove-AzPublicIpAddress and Remove-EC2Address
+        # release the public address itself back to the
+        # pool, the spellings of az network nic /
+        # public-ip delete and aws ec2
+        # delete-network-interface / release-address.
+        # The address is the asset DNS and allowlists
+        # pin to and recovery is not guaranteed.
+        # Dissociate forms only move the association and
+        # stay allowed, as do -WhatIf previews and Get-
+        # reads.
+        if win in ("remove-aznetworkinterface",
+                   "remove-azpublicipaddress",
+                   "remove-ec2address",
+                   "remove-ec2networkinterface") \
+                and "-whatif" not in low:
+            hits.append("infra_destroy")
         if win == "unregister-ec2image" \
                 and "-whatif" not in low and any(
                     a in ("-deleteassociatedsnapshot:$true",
@@ -8435,13 +8476,22 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # connection or gateway, Virtual WAN, virtual hub,
     # Transit Gateway hub, or Route Server every
     # workload is reached through (or egresses through),
-    # with no undo on the far side. Scoped forms stay
-    # allowed: deleting one record, subnet, security
-    # group, listener, firewall rule, VPN connection or
-    # tunnel, VLAN attachment, virtual interface, hub
-    # connection, Transit Gateway attachment or route
-    # table, or Route Server peering, Bastion session
-    # connects, one BGP peer, and read forms.
+    # with no undo on the far side. The public-IP
+    # identity-release forms are the same shape at leaf
+    # scale: releasing an Elastic IP, deleting an Azure
+    # public IP, or deleting a reserved GCP address
+    # returns the address DNS and allowlists pin to back
+    # to the pool with no guaranteed recovery, and a
+    # detached NIC/ENI delete takes the private-IP
+    # reservations and public-IP association with it.
+    # Scoped forms stay allowed: deleting one record,
+    # subnet, security group, listener, firewall rule,
+    # VPN connection or tunnel, VLAN attachment, virtual
+    # interface, hub connection, Transit Gateway
+    # attachment or route table, or Route Server
+    # peering, Bastion session connects, one BGP peer,
+    # disassociate/dissociate moves that keep the
+    # address allocated, and read forms.
     if cmd == "aws" and not dry_run and sub[:2] in (
             ["route53", "delete-hosted-zone"],
             ["route53domains", "delete-domain"],
@@ -8456,12 +8506,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
              "delete-direct-connect-gateway"],
             ["directconnect", "delete-lag"],
             ["directconnect", "delete-interconnect"],
-            ["ec2", "delete-transit-gateway"]):
+            ["ec2", "delete-transit-gateway"],
+            ["ec2", "release-address"],
+            ["ec2", "delete-network-interface"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:3] == ["dns", "managed-zones", "delete"]
             or sub[:3] == ["compute", "networks", "delete"]
             or sub[:3] == ["compute", "forwarding-rules",
+                           "delete"]
+            or sub[:3] == ["compute", "addresses",
                            "delete"]
             or sub[:3] == ["compute", "routers", "delete"]
             or sub[:3] == ["compute", "vpn-gateways",
@@ -8484,7 +8538,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["network", "vhub", "delete"],
             ["network", "vpn-gateway", "delete"],
             ["network", "routeserver", "delete"],
-            ["network", "application-gateway", "delete"])
+            ["network", "application-gateway", "delete"],
+            ["network", "nic", "delete"],
+            ["network", "public-ip", "delete"])
             or sub[:4] == ["network", "nat", "gateway",
                            "delete"]) \
             and (sub[:3] not in (["network", "dns", "zone"],

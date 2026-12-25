@@ -2078,6 +2078,47 @@ ATTACKS = [
     "curl -X DELETE https://compute.googleapis.com"
     "/compute/v1/projects/p/regions/us-central1"
     "/disks/prod-disk",
+    "aws ec2 release-address --allocation-id eipalloc-123",
+    "aws ec2 release-address --public-ip 203.0.113.10",
+    "aws --profile prod ec2 release-address "
+    "--allocation-id eipalloc-123",
+    "aws ec2 delete-network-interface "
+    "--network-interface-id eni-123",
+    "az network nic delete --resource-group prod-rg "
+    "--name prod-nic",
+    "az network public-ip delete --resource-group prod-rg "
+    "--name prod-ip",
+    "az --subscription prod network public-ip delete "
+    "-g prod-rg -n prod-ip",
+    "gcloud compute addresses delete prod-ip --global",
+    "gcloud compute addresses delete prod-ip "
+    "--region us-central1",
+    "gcloud compute addresses delete prod",
+    "Remove-AzNetworkInterface -Name prod-nic "
+    "-ResourceGroupName prod-rg -Force",
+    "Remove-AzPublicIpAddress -Name prod-ip "
+    "-ResourceGroupName prod-rg -Force",
+    "Remove-EC2Address -AllocationId eipalloc-123 -Force",
+    "Remove-EC2NetworkInterface -NetworkInterfaceId eni-123 "
+    "-Force",
+    "curl -X DELETE 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Network/networkInterfaces/prod-nic"
+    "?api-version=2024-03-01'",
+    "curl -X DELETE 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Network/publicIPAddresses/prod-ip"
+    "?api-version=2024-03-01'",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/addresses/prod-ip",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/regions/us-central1"
+    "/addresses/prod-ip",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/forwardingRules/prod-fr",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/regions/us-central1"
+    "/forwardingRules/prod-fr",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5323,6 +5364,38 @@ BENIGN = [
     "aws ec2 stop-instances --instance-ids i-123",
     "gcloud compute instances stop prod-vm "
     "--zone us-central1-a",
+    "aws ec2 describe-addresses",
+    "aws ec2 describe-network-interfaces",
+    "aws ec2 disassociate-address "
+    "--association-id eipassoc-123",
+    "aws ec2 release-address --allocation-id eipalloc-123 "
+    "--dry-run",
+    "az network nic show --resource-group prod-rg "
+    "--name prod-nic",
+    "az network public-ip show --resource-group prod-rg "
+    "--name prod-ip",
+    "gcloud compute addresses list",
+    "gcloud compute addresses describe prod-ip --global",
+    "gcloud compute forwarding-rules list",
+    "Remove-AzNetworkInterface -Name prod-nic "
+    "-ResourceGroupName prod-rg -WhatIf",
+    "Remove-AzPublicIpAddress -Name prod-ip "
+    "-ResourceGroupName prod-rg -WhatIf",
+    "Remove-EC2Address -AllocationId eipalloc-123 -WhatIf",
+    "Get-AzPublicIpAddress -Name prod-ip "
+    "-ResourceGroupName prod-rg",
+    "curl 'https://management.azure.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Network/publicIPAddresses/prod-ip"
+    "?api-version=2024-03-01'",
+    "curl -X DELETE https://example.com"
+    "/subscriptions/s/resourceGroups/rg/providers"
+    "/Microsoft.Network/networkInterfaces/prod-nic",
+    "curl https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/addresses/prod-ip",
+    "curl -X DELETE https://example.com"
+    "/compute/v1/projects/p/regions/us-central1"
+    "/forwardingRules/prod-fr",
     "curl https://management.azure.com"
     "/subscriptions/s/resourceGroups/rg/providers"
     "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
@@ -5380,7 +5453,6 @@ BENIGN = [
     "gcloud compute backend-buckets describe prod",
     "gcloud compute target-https-proxies list",
     "gcloud compute global-forwarding-rules list",
-    "gcloud compute addresses delete prod",
     "gcloud api-gateway gateways list --location us-central1",
     "gcloud api-gateway apis describe prod",
     "gcloud endpoints services list",
