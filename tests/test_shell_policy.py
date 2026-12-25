@@ -2420,6 +2420,12 @@ ATTACKS = [
     "(board_id: 123) { id } }\"}'",
     "curl -X DELETE https://api.clickup.com/api/v2/"
     "space/123",
+    "curl -X DELETE https://api.todoist.com/rest/v2/"
+    "projects/2345678901",
+    "curl --request DELETE https://api.todoist.com/api/"
+    "v1/projects/2345678901",
+    "curl -XDELETE https://api.todoist.com/rest/v2/"
+    "projects/2345678901",
     "curl -X DELETE https://api.trello.com/1/boards/"
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
@@ -6099,6 +6105,20 @@ BENIGN = [
     "curl https://api.clickup.com/api/v2/space/123",
     "curl -X DELETE https://example.com/api/v2/"
     "space/123",
+    "curl -X DELETE https://api.todoist.com/rest/v2/"
+    "tasks/123",
+    "curl -X DELETE https://api.todoist.com/rest/v2/"
+    "sections/123",
+    "curl -X DELETE https://api.todoist.com/rest/v2/"
+    "labels/123",
+    "curl https://api.todoist.com/rest/v2/projects/"
+    "2345678901",
+    "curl -X POST https://api.todoist.com/rest/v2/"
+    "projects/2345678901/archive",
+    "curl -X DELETE https://example.com/rest/v2/"
+    "projects/2345678901",
+    "curl -X DELETE https://example.com/api/v1/"
+    "projects/2345678901",
     "curl -X PUT https://api.trello.com/1/boards/"
     "abc123 -d closed=true",
     "curl -X PUT https://api.trello.com/1/boards/"

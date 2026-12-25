@@ -2537,6 +2537,21 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[:3] == ["api", "v2", "space"]:
             return True
+        # Todoist project teardown is API-only:
+        # DELETE /rest/v2/projects/<id> and the newer
+        # /api/v1/projects/<id> on api.todoist.com
+        # permanently delete the whole project with
+        # its sections and tasks; archiving is the
+        # restorable form. Single-task, section, and
+        # label deletes, project archive, reads, and
+        # the same path shapes on a generic host
+        # stay allowed.
+        if delete and hostname == "api.todoist.com" \
+                and len(segments) == 4 \
+                and segments[2] == "projects" \
+                and segments[:2] in (["rest", "v2"],
+                                     ["api", "v1"]):
+            return True
         # Trello board teardown is API-only: DELETE
         # /1/boards/<id> on api.trello.com permanently
         # deletes the whole board with its lists, cards,

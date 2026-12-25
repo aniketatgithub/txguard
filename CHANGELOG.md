@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.324 - 2026-12-25
+
+Todoist project teardown ran
+ungated: DELETE
+/rest/v2/projects/<id> and
+/api/v1/projects/<id> on
+api.todoist.com now gate as
+infra_destroy. Both permanently
+delete the whole project with
+its sections and tasks;
+archiving is the restorable form.
+Single-task, section, and label
+deletes, project archive, reads,
+and the same path shapes on a
+generic host stay allowed.
+
+- Corpus: 2772/2772 attacks blocked
+  (3 new), 0/2842 benign controls
+  blocked (7 new).
+
 ## 0.21.323 - 2026-12-25
 
 Wrike space and folder teardown
