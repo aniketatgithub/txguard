@@ -2552,6 +2552,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["1", "boards"]:
             return True
+        # Wrike space and folder teardown is API-only:
+        # DELETE /api/v4/spaces/<id> and
+        # /api/v4/folders/<id> on www.wrike.com
+        # permanently delete the whole space or
+        # folder/project estate with its tasks,
+        # subfolders, and documents, irreversibly;
+        # the recycle-bin move is the restorable form.
+        # Single-task deletes, Smartsheet workspace,
+        # folder, and sheet deletes (contained items
+        # recoverable from Deleted Items for 30 days),
+        # reads, and the same path shapes on a generic
+        # host stay allowed.
+        if delete and hostname == "www.wrike.com" \
+                and len(segments) == 4 \
+                and segments[:2] == ["api", "v4"] \
+                and segments[2] in ("spaces", "folders"):
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

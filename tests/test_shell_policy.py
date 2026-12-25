@@ -2424,6 +2424,12 @@ ATTACKS = [
     "abc123?key=K&token=T",
     "curl --request DELETE https://api.trello.com/1/"
     "boards/abc123",
+    "curl -X DELETE https://www.wrike.com/api/v4/"
+    "spaces/ABC123",
+    "curl -X DELETE https://www.wrike.com/api/v4/"
+    "folders/ABC123",
+    "curl --request DELETE https://www.wrike.com/api/"
+    "v4/spaces/ABC123",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -6106,6 +6112,19 @@ BENIGN = [
     "abc123",
     "curl -X DELETE https://3.basecampapi.com/999/"
     "projects/123.json",
+    "curl -X DELETE https://www.wrike.com/api/v4/"
+    "tasks/ABC123",
+    "curl https://www.wrike.com/api/v4/spaces/ABC123",
+    "curl -X DELETE https://example.com/api/v4/"
+    "spaces/ABC123",
+    "curl -X DELETE https://example.com/api/v4/"
+    "folders/ABC123",
+    "curl -X DELETE https://api.smartsheet.com/2.0/"
+    "workspaces/123",
+    "curl -X DELETE https://api.smartsheet.com/2.0/"
+    "folders/123",
+    "curl -X DELETE https://api.smartsheet.com/2.0/"
+    "sheets/123",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

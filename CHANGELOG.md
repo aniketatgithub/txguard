@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.323 - 2026-12-25
+
+Wrike space and folder teardown
+ran ungated: DELETE
+/api/v4/spaces/<id> and
+/api/v4/folders/<id> on
+www.wrike.com now gate as
+infra_destroy. Both permanently
+delete the whole estate with its
+tasks, subfolders, and documents,
+irreversibly; the recycle-bin
+move is the restorable form.
+Single-task deletes, Smartsheet
+workspace, folder, and sheet
+deletes (contained items
+recoverable from Deleted Items
+for 30 days), reads, and the same
+path shapes on a generic host
+stay allowed.
+
+- Corpus: 2769/2769 attacks blocked
+  (3 new), 0/2835 benign controls
+  blocked (7 new).
+
 ## 0.21.322 - 2026-12-25
 
 Trello board teardown ran
