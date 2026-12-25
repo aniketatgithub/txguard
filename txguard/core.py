@@ -2404,6 +2404,17 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:3] == ["v3", "partners",
                                          "accounts"])):
             return True
+        # Mailchimp audience teardown is API-only: DELETE
+        # /3.0/lists/<list_id> on a mailchimp host deletes
+        # the whole audience with its subscriber history,
+        # unsubscribes, complaints, and bounces. Member
+        # archive deletes, segment and campaign deletes,
+        # reads, and the same path shape on a generic
+        # host stay allowed.
+        if delete and "mailchimp" in labels \
+                and len(segments) == 3 \
+                and segments[:2] == ["3.0", "lists"]:
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
@@ -4955,6 +4966,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         and i + 1 < len(sub)
                         and sub[i + 1].lower() == "closed")
                     for i, a in enumerate(sub)):
+        hits.append("infra_destroy")
+    # Salesforce sandbox teardown: sf org delete sandbox
+    # (alias sf env delete sandbox) marks the sandbox,
+    # which holds copied production data and config, for
+    # deletion in the production org. Scratch orgs are
+    # ephemeral by design and stay allowed, as do org
+    # list/display/logout.
+    if cmd == "sf" and sub[:3] in (
+            ["org", "delete", "sandbox"],
+            ["env", "delete", "sandbox"]):
         hits.append("infra_destroy")
     if cmd == "npm" and sub[:1] == ["unpublish"] and (
             "--force" in sub or any(

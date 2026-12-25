@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.315 - 2026-12-25
+
+CRM and marketing teardown ran
+ungated: DELETE /3.0/lists/<list_id>
+on a mailchimp host now gates as
+infra_destroy, as do sf org delete
+sandbox and its sf env delete
+sandbox alias. The Mailchimp form
+deletes the whole audience with its
+subscriber history, unsubscribes,
+complaints, and bounces; the
+Salesforce form marks a sandbox
+holding copied production data and
+config for deletion in the
+production org. Member archive
+deletes, segment and campaign
+deletes, reads, scratch org deletes
+(ephemeral by design), single
+contact GDPR deletes, and the same
+path shape on a generic host stay
+allowed.
+
+- Corpus: 2748/2748 attacks blocked
+  (3 new), 0/2775 benign controls
+  blocked (8 new).
+
 ## 0.21.314 - 2026-12-24
 
 Cloudflare account-level teardown

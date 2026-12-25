@@ -2375,6 +2375,11 @@ ATTACKS = [
     "accounts/abc123/d1/database/db1",
     "curl -X DELETE https://api.cloudflare.com/client/v4/"
     "accounts/abc123/queues/q1",
+    "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
+    "lists/abc123",
+    "sf org delete sandbox --target-org prod-sandbox "
+    "--no-prompt",
+    "sf env delete sandbox --target-org prod-sandbox -p",
     "apic products:delete orders:1.0.0 --catalog prod",
     "apic products:clear --confirm prod",
     "curl -X DELETE https://gw.example.com/api/am/"
@@ -5924,6 +5929,19 @@ BENIGN = [
     "accounts/abc123/workers/scripts/prod",
     "curl -X DELETE https://example.com/client/v4/"
     "accounts/abc123/d1/database/db1",
+    "curl https://us1.api.mailchimp.com/3.0/lists/abc123",
+    "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
+    "lists/abc123/members/hash1",
+    "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
+    "lists/abc123/segments/seg1",
+    "curl -X DELETE https://us1.api.mailchimp.com/3.0/"
+    "campaigns/camp1",
+    "curl -X DELETE https://example.com/3.0/lists/abc123",
+    "sf org list",
+    "sf org delete scratch --target-org scratch1 "
+    "--no-prompt",
+    "curl -X POST https://api.hubapi.com/crm/v3/objects/"
+    "contacts/gdpr-delete -d '{}'",
     "apic products:list-all --catalog prod",
     "apic config:delete server",
     "curl https://gw.example.com/api/am/publisher/v4/"
