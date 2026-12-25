@@ -2110,7 +2110,18 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[2] == "projects" \
                 and segments[4] == "global" \
                 and segments[5] in ("snapshots", "images",
-                                    "machineImages"):
+                                    "machineImages",
+                                    "instanceTemplates"):
+            return True
+        # Regional spelling of the same template
+        # teardown: DELETE /compute/v1/projects/<p>/
+        # regions/<r>/instanceTemplates/<name>.
+        if delete and "googleapis" in labels \
+                and len(segments) == 8 \
+                and segments[:2] == ["compute", "v1"] \
+                and segments[2] == "projects" \
+                and segments[4] == "regions" \
+                and segments[6] == "instanceTemplates":
             return True
         # GCP Certificate Authority Service teardown is
         # API-only in this spelling: DELETE /v1/projects/
@@ -4355,7 +4366,7 @@ _WINDOWS_COMMANDS = {
     "disable-azsubscription",
     "remove-azsnapshot", "remove-azimage",
     "remove-azgalleryimageversion",
-    "remove-azgalleryapplicationversion",
+    "remove-azgalleryapplicationversion", "remove-azvm",
     "remove-ec2snapshot", "unregister-ec2image",
     "disable-azrecoveryservicesbackupprotection",
     "remove-azrecoveryservicesbackuprecoverypoint",
@@ -6549,6 +6560,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                    "remove-azgalleryapplicationversion") \
                 and "-whatif" not in low:
             hits.append("infra_destroy")
+        # VM removal in PowerShell: Remove-AzVM deletes
+        # the VM resource, the spelling of az vm delete
+        # (attached disks follow their delete options).
+        # -WhatIf previews and Get- reads stay allowed.
+        if win == "remove-azvm" and "-whatif" not in low:
+            hits.append("infra_destroy")
         if win == "unregister-ec2image" \
                 and "-whatif" not in low and any(
                     a in ("-deleteassociatedsnapshot:$true",
@@ -8472,7 +8489,9 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["rds", "delete-db-cluster-snapshot"],
             ["glacier", "delete-vault"],
             ["ec2", "delete-volume"],
-            ["ec2", "delete-snapshot"]):
+            ["ec2", "delete-snapshot"],
+            ["ec2", "delete-launch-template"],
+            ["ec2", "delete-launch-template-versions"]):
         hits.append("infra_destroy")
     if cmd == "gcloud" and (
             sub[:3] in (["storage", "buckets", "delete"],
@@ -8480,6 +8499,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         ["compute", "snapshots", "delete"],
                         ["compute", "images", "delete"],
                         ["compute", "machine-images", "delete"],
+                        ["compute", "instance-templates",
+                         "delete"],
                         ["backup-dr", "backup-vaults", "delete"],
                         ["sql", "backups", "delete"],
                         ["filestore", "instances", "delete"])

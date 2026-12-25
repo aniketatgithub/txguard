@@ -2039,6 +2039,23 @@ ATTACKS = [
     "/subscriptions/s/resourceGroups/rg/providers"
     "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"
     "?api-version=2024-03-02&bypassSoftDelete=true'",
+    "aws ec2 delete-launch-template --launch-template-id lt-123",
+    "aws ec2 delete-launch-template --launch-template-name prod",
+    "aws --region us-east-1 ec2 delete-launch-template "
+    "--launch-template-name prod",
+    "aws ec2 delete-launch-template-versions "
+    "--launch-template-id lt-1 --versions 1 2",
+    "gcloud compute instance-templates delete prod-tpl --quiet",
+    "gcloud compute instance-templates delete prod-tpl "
+    "--region us-central1",
+    "gcloud beta compute instance-templates delete prod-tpl",
+    "gcloud --project prod compute instance-templates delete prod-tpl",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/instanceTemplates/prod-tpl",
+    "curl -X DELETE https://compute.googleapis.com"
+    "/compute/v1/projects/p/regions/us-central1"
+    "/instanceTemplates/prod-tpl",
+    "Remove-AzVM -Name prod-vm -ResourceGroupName prod-rg -Force",
     "az billing invoice section delete --billing-account-name prod "
     "--billing-profile-name prod --invoice-section-name prod",
     "aws --profile prod organizations delete-organization",
@@ -5248,6 +5265,21 @@ BENIGN = [
     "-GalleryName g -GalleryImageDefinitionName d",
     "Remove-AzGallery -ResourceGroupName prod "
     "-GalleryName g -Force",
+    "aws ec2 describe-launch-templates",
+    "aws ec2 describe-launch-template-versions "
+    "--launch-template-name prod",
+    "aws ec2 modify-launch-template --launch-template-name prod "
+    "--default-version 2",
+    "aws ec2 delete-launch-template --launch-template-name prod "
+    "--dry-run",
+    "gcloud compute instance-templates list",
+    "gcloud compute instance-templates describe prod-tpl",
+    "curl https://compute.googleapis.com"
+    "/compute/v1/projects/p/global/instanceTemplates/prod-tpl",
+    "curl -X DELETE https://example.com"
+    "/compute/v1/projects/p/global/instanceTemplates/prod-tpl",
+    "Remove-AzVM -Name prod-vm -ResourceGroupName prod-rg -WhatIf",
+    "Get-AzVM -Name prod-vm -ResourceGroupName prod-rg",
     "curl https://management.azure.com"
     "/subscriptions/s/resourceGroups/rg/providers"
     "/Microsoft.Compute/galleries/g/images/d/versions/1.0.0"

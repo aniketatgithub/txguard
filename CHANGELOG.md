@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.306 - 2026-12-24
+
+Launch template and VM teardown
+remainders ran ungated: aws ec2
+delete-launch-template (which
+deletes every version) and
+delete-launch-template-versions,
+gcloud compute instance-templates
+delete including alpha/beta and
+regional forms, the Compute REST
+DELETE forms for global and
+regional instanceTemplates, and
+Remove-AzVM, the PowerShell
+spelling of the already gated
+az vm delete, now gate as
+infra_destroy. Describe/list,
+modify-launch-template default
+changes, --dry-run, generic-host
+REST shapes, and -WhatIf previews
+stay allowed.
+
+- Corpus: 2664/2664 attacks blocked
+  (11 new), 0/2669 benign controls
+  blocked (10 new).
+
 ## 0.21.305 - 2026-12-24
 
 Azure Compute Gallery version
