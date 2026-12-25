@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.337 - 2026-12-25
+
+Forge, Ploi, and RunCloud server-panel
+teardown ran ungated. On
+forge.laravel.com, DELETE
+/api/v1/servers/<id> and DELETE
+/api/orgs/<org>/servers/<id> delete the
+server and everything on it, and the
+nested .../sites/<site> forms delete the
+site, so all four gate as infra_destroy.
+On ploi.io, DELETE /api/servers/<id> and
+DELETE /api/servers/<id>/sites/<site> do
+the same and gate too. On
+manage.runcloud.io, DELETE
+/api/v2|v3/servers/<id>/webapps/<id>
+deletes the web application with its
+files and databases, irreversibly, so it
+gates. RunCloud server DELETE only
+removes the server from the dashboard by
+default, so it stays allowed, as do nested
+scoped deletes (ssh keys, domains,
+monitors, certificates, database users),
+reads, and the same shapes on a generic
+host.
+
+- Corpus: 2854/2854 attacks blocked
+  (8 new), 0/2966 benign controls
+  blocked (9 new).
+
 ## 0.21.336 - 2026-12-25
 
 Cloudways and Upsun/Platform.sh REST

@@ -2539,6 +2539,21 @@ ATTACKS = [
     "organizations/org123/projects/proj456",
     "curl --request DELETE https://api.platform.sh/"
     "organizations/org123",
+    "curl -X DELETE https://forge.laravel.com/api/"
+    "v1/servers/123",
+    "curl -X DELETE https://forge.laravel.com/api/"
+    "v1/servers/123/sites/456",
+    "curl -X DELETE https://forge.laravel.com/api/"
+    "orgs/acme/servers/123",
+    "curl --request DELETE https://forge.laravel.com/"
+    "api/orgs/acme/servers/123/sites/456",
+    "curl -X DELETE https://ploi.io/api/servers/123",
+    "curl -X DELETE https://ploi.io/api/servers/"
+    "123/sites/456",
+    "curl -X DELETE https://manage.runcloud.io/api/"
+    "v2/servers/123/webapps/456",
+    "curl --request DELETE https://manage.runcloud.io/"
+    "api/v3/servers/123/webapps/456",
     "curl -X DELETE https://api.gandi.net/v5/domain/"
     "domains/example.com",
     "curl --request DELETE https://api.gandi.net/v5/"
@@ -6446,6 +6461,21 @@ BENIGN = [
     "curl -X DELETE https://api.platform.sh/"
     "organizations/org123/projects/proj456/"
     "environments/pr-1",
+    "curl https://forge.laravel.com/api/v1/servers/123",
+    "curl -X DELETE https://forge.laravel.com/api/"
+    "v1/servers/123/keys/456",
+    "curl -X DELETE https://example.com/api/v1/"
+    "servers/123",
+    "curl https://ploi.io/api/servers/123",
+    "curl -X DELETE https://ploi.io/api/servers/"
+    "123/sites/456/domains/789",
+    "curl -X DELETE https://example.com/api/servers/123",
+    "curl -X DELETE https://manage.runcloud.io/api/"
+    "v2/servers/123",
+    "curl https://manage.runcloud.io/api/v2/servers/"
+    "123/webapps/456",
+    "curl -X DELETE https://example.com/api/v2/"
+    "servers/123/webapps/456",
     "curl https://api.gandi.net/v5/domain/domains/"
     "example.com",
     "curl -X DELETE https://api.gandi.net/v5/domain/"

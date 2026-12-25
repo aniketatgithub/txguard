@@ -2821,6 +2821,58 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[0] == "organizations" \
                     and segments[2] == "projects":
                 return True
+        # Forge, Ploi, and RunCloud server-panel
+        # teardown is API-only. On forge.laravel.com,
+        # DELETE /api/v1/servers/<id> (v1) and DELETE
+        # /api/orgs/<org>/servers/<id> (v2) delete the
+        # server and everything on it, and the nested
+        # .../sites/<site> forms delete the site. On
+        # ploi.io, DELETE /api/servers/<id> and DELETE
+        # /api/servers/<id>/sites/<site> do the same.
+        # On manage.runcloud.io, DELETE
+        # /api/v2|v3/servers/<id>/webapps/<id> deletes
+        # the web application with its files and
+        # databases, irreversibly. RunCloud server
+        # DELETE only removes the server from the
+        # dashboard by default, so it stays allowed,
+        # as do nested scoped deletes (ssh keys,
+        # domains, monitors, certificates, database
+        # users), reads, and the same shapes on a
+        # generic host.
+        if delete and hostname == "forge.laravel.com":
+            if len(segments) == 4 \
+                    and segments[:3] == ["api", "v1",
+                                         "servers"]:
+                return True
+            if len(segments) == 6 \
+                    and segments[:3] == ["api", "v1",
+                                         "servers"] \
+                    and segments[4] == "sites":
+                return True
+            if len(segments) == 5 \
+                    and segments[:2] == ["api", "orgs"] \
+                    and segments[3] == "servers":
+                return True
+            if len(segments) == 7 \
+                    and segments[:2] == ["api", "orgs"] \
+                    and segments[3] == "servers" \
+                    and segments[5] == "sites":
+                return True
+        if delete and hostname == "ploi.io":
+            if len(segments) == 3 \
+                    and segments[:2] == ["api", "servers"]:
+                return True
+            if len(segments) == 5 \
+                    and segments[:2] == ["api", "servers"] \
+                    and segments[3] == "sites":
+                return True
+        if delete and hostname == "manage.runcloud.io" \
+                and len(segments) == 6 \
+                and segments[0] == "api" \
+                and segments[1] in ("v2", "v3") \
+                and segments[2] == "servers" \
+                and segments[4] == "webapps":
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
