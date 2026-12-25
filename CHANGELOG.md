@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.318 - 2026-12-25
+
+Chargebee billing teardown ran
+ungated: POST /api/v2/customers/
+<id>/delete and POST
+/api/v2/subscriptions/<id>/delete
+on a chargebee host now gate as
+infra_destroy. The customer form
+deletes the customer and every
+linked subscription, invoice, and
+transaction below it; the
+subscription form deletes that
+subscription with its invoices and
+transactions, both irreversible.
+Cancel lifecycle forms,
+clear_personal_data compliance
+wipes, reads, Paddle archive and
+subscription-cancel forms, and the
+same shapes on a generic host stay
+allowed.
+
+- Corpus: 2757/2757 attacks blocked
+  (2 new), 0/2797 benign controls
+  blocked (7 new).
+
 ## 0.21.317 - 2026-12-25
 
 Square and Shopify bulk commerce

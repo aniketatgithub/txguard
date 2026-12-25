@@ -2395,6 +2395,10 @@ ATTACKS = [
     "productDelete(input:{id:\\\"x\\\"}) "
     "{ deletedProductId } }\\\") "
     "{ bulkOperation { id } } }\"}'",
+    "curl -X POST https://acme.chargebee.com/api/v2/"
+    "customers/cust_123/delete",
+    "curl -X POST https://acme-test.chargebee.com/"
+    "api/v2/subscriptions/sub_123/delete",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -5994,6 +5998,21 @@ BENIGN = [
     "productDelete(input:{id:\\\"x\\\"}) "
     "{ deletedProductId } }\\\") "
     "{ bulkOperation { id } } }\"}'",
+    "curl -X POST https://acme.chargebee.com/api/v2/"
+    "subscriptions/sub_123/cancel",
+    "curl -X POST https://acme.chargebee.com/api/v2/"
+    "customers/cust_123/clear_personal_data",
+    "curl https://acme.chargebee.com/api/v2/"
+    "customers/cust_123",
+    "curl -X POST https://example.com/api/v2/"
+    "customers/cust_123/delete",
+    "curl -X POST https://chargebee.example.com/"
+    "api/v2/customers/cust_123/delete",
+    "curl -X POST https://api.paddle.com/"
+    "subscriptions/sub_123/cancel "
+    "-d '{\"effective_from\":\"immediately\"}'",
+    "curl -X PATCH https://api.paddle.com/"
+    "customers/cus_123 -d '{\"status\":\"archived\"}'",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

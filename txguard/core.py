@@ -2462,6 +2462,25 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and "bulkOperationRunMutation" in stage
                     and "productDelete" in stage)):
             return True
+        # Chargebee billing teardown is API-only: POST
+        # /api/v2/customers/<id>/delete on a chargebee
+        # host deletes the customer and every linked
+        # subscription, invoice, and transaction below
+        # it, and POST /api/v2/subscriptions/<id>/delete
+        # deletes that subscription with its invoices
+        # and transactions, both irreversible. Cancel
+        # and pause lifecycle forms, clear_personal_data
+        # compliance wipes, reads, Paddle archive and
+        # subscription-cancel forms, and the same path
+        # shapes on a generic host stay allowed.
+        if method == "POST" \
+                and hostname.endswith(".chargebee.com") \
+                and len(segments) == 5 \
+                and segments[:2] == ["api", "v2"] \
+                and segments[2] in ("customers",
+                                    "subscriptions") \
+                and segments[4] == "delete":
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.
