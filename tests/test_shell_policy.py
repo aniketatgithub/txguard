@@ -2420,6 +2420,10 @@ ATTACKS = [
     "(board_id: 123) { id } }\"}'",
     "curl -X DELETE https://api.clickup.com/api/v2/"
     "space/123",
+    "curl -X DELETE https://api.trello.com/1/boards/"
+    "abc123?key=K&token=T",
+    "curl --request DELETE https://api.trello.com/1/"
+    "boards/abc123",
     "sf org delete sandbox --target-org prod-sandbox "
     "--no-prompt",
     "sf env delete sandbox --target-org prod-sandbox -p",
@@ -6089,6 +6093,19 @@ BENIGN = [
     "curl https://api.clickup.com/api/v2/space/123",
     "curl -X DELETE https://example.com/api/v2/"
     "space/123",
+    "curl -X PUT https://api.trello.com/1/boards/"
+    "abc123 -d closed=true",
+    "curl -X PUT https://api.trello.com/1/boards/"
+    "abc123 -d closed=false",
+    "curl -X DELETE https://api.trello.com/1/cards/"
+    "abc123",
+    "curl -X DELETE https://api.trello.com/1/boards/"
+    "abc123/members/xyz789",
+    "curl https://api.trello.com/1/boards/abc123",
+    "curl -X DELETE https://example.com/1/boards/"
+    "abc123",
+    "curl -X DELETE https://3.basecampapi.com/999/"
+    "projects/123.json",
     "sf org list",
     "sf org delete scratch --target-org scratch1 "
     "--no-prompt",

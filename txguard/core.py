@@ -2537,6 +2537,21 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[:3] == ["api", "v2", "space"]:
             return True
+        # Trello board teardown is API-only: DELETE
+        # /1/boards/<id> on api.trello.com permanently
+        # deletes the whole board with its lists, cards,
+        # and attachments; boards have no trash or
+        # soft-delete form, closing (PUT closed=true) is
+        # the reversible archive. Card deletes, board
+        # close and reopen, member and label deletes,
+        # Basecamp project deletes (trash only, restorable
+        # for weeks, no hard-delete API form), reads, and
+        # the same path shape on a generic host stay
+        # allowed.
+        if delete and hostname == "api.trello.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["1", "boards"]:
+            return True
         # WSO2 API Manager teardown is API-only: DELETE
         # /api/am/publisher/<version>/apis/<apiId> deletes
         # that API with its revisions and subscriptions.

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.322 - 2026-12-25
+
+Trello board teardown ran
+ungated: DELETE /1/boards/<id> on
+api.trello.com now gates as
+infra_destroy. Board deletion is
+permanent, with no trash or
+soft-delete form, and removes the
+board with its lists, cards, and
+attachments. Board close and
+reopen, card and member deletes,
+Basecamp project deletes (trash
+only, restorable for weeks),
+reads, and the same path shape on
+a generic host stay allowed.
+
+- Corpus: 2766/2766 attacks blocked
+  (2 new), 0/2828 benign controls
+  blocked (7 new).
+
 ## 0.21.321 - 2026-12-25
 
 Monday and ClickUp workspace
