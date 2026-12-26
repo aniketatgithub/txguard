@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.378 - 2026-12-26
+
+AWX and Ansible Automation Platform controller
+teardown ran ungated. Organization, inventory,
+project, and credential deletes now gate in
+both exact terminal API forms (/api/v2/ and
+the AAP gateway /api/controller/v2/, numeric
+id) and the awx CLI forms, with --conf.* global
+flags stripped. Inventory delete permanently
+removes every host and group in it, and project
+or credential delete breaks every template using
+them. Job and workflow template, host, group,
+team, user, schedule, and token deletes stay
+allowed, as do reads and launch forms. The
+Zendesk single-organization shape stays allowed
+on its pinned host.
+
+- Corpus: 3151/3151 attacks blocked
+  (8 new), 0/3372 benign controls
+  blocked (10 new).
+
 ## 0.21.377 - 2026-12-26
 
 Chef, Puppet, and SaltStack config-management

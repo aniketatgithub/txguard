@@ -4115,6 +4115,14 @@ ATTACKS = [
     "argocd app delete web --cascade",
     "argocd app delete web --cascade false",
     "argocd app delete web --cascade=false --cascade=true",
+    "curl -X DELETE https://awx.example.com/api/v2/organizations/3/",
+    "curl -X DELETE https://awx.example.com/api/v2/inventories/3/",
+    "curl -X DELETE https://aap.example.com/api/controller/v2/projects/3/",
+    "curl -X DELETE https://aap.example.com/api/controller/v2/credentials/3/",
+    "awx organizations delete 3",
+    "awx --conf.host https://awx.example.com inventories delete 3",
+    "awx projects delete 3",
+    "awx credentials delete 3",
 
 ]
 
@@ -8382,6 +8390,16 @@ BENIGN = [
     "flux suspend helmrelease web",
     "argocd app delete web --cascade=false",
     "argocd app get web",
+    "curl -X DELETE https://awx.example.com/api/v2/job_templates/3/",
+    "curl -X DELETE https://awx.example.com/api/v2/hosts/3/",
+    "curl -X DELETE https://awx.example.com/api/v2/users/3/",
+    "curl https://awx.example.com/api/v2/organizations/3/",
+    "curl -X POST https://awx.example.com/api/v2/job_templates/3/launch/",
+    "awx job_templates delete 3",
+    "awx hosts delete 3",
+    "awx schedules delete 3",
+    "awx organizations list",
+    "echo 'awx organizations delete is dangerous'",
 
 ]
 

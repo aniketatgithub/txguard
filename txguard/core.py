@@ -3560,6 +3560,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and (hostname.endswith(".grafana.net")
                          or "grafana" in labels))):
             return True
+        # AWX and the Ansible Automation Platform
+        # controller are self-hosted on arbitrary
+        # hosts, so no host pin exists; the exact
+        # terminal /api/v2/ (AWX) or
+        # /api/controller/v2/ (AAP gateway) shape
+        # with a numeric id is the fingerprint.
+        # Organization delete orphans its children,
+        # inventory delete permanently removes every
+        # host and group in it, and project or
+        # credential delete breaks every template
+        # using them. Job/workflow template, host,
+        # group, team, user, schedule, and token
+        # deletes are scoped and stay allowed, as
+        # do reads and launch/cancel POSTs. The
+        # Zendesk single-organization shape is
+        # excluded: that host is pinned benign.
+        if delete and "zendesk" not in labels and (
+                (len(segments) == 4
+                 and segments[:2] == ["api", "v2"]
+                 and segments[2] in ("organizations",
+                                     "inventories",
+                                     "projects",
+                                     "credentials")
+                 and segments[3].isdigit())
+                or (len(segments) == 5
+                    and segments[:3] == ["api",
+                                         "controller",
+                                         "v2"]
+                    and segments[3] in ("organizations",
+                                        "inventories",
+                                        "projects",
+                                        "credentials")
+                    and segments[4].isdigit())):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -5825,6 +5859,8 @@ _GLOBAL_VALUE_FLAGS = {
     "argo": {"-n", "--namespace", "--kubeconfig", "--context",
              "--as", "--as-group"},
     "flagsmith": {"--api-url"},
+    "awx": {"--conf.host", "--conf.username",
+            "--conf.password", "--conf.token"},
     "rancher": {"--profile"},
     "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
@@ -11275,6 +11311,19 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project", "delete"], ["environment", "delete"],
             ["env", "delete"], ["organisation", "delete"],
             ["org", "delete"]):
+        hits.append("infra_destroy")
+    # AWX CLI (awxkit) organization, inventory,
+    # project, and credential delete is the same
+    # estate teardown as the API form; --conf.*
+    # global flags can ride before the resource.
+    # Template, host, group, team, user, schedule,
+    # and token deletes, list/get, and launch
+    # forms stay allowed.
+    if cmd == "awx" and sub[:2] in (
+            ["organizations", "delete"],
+            ["inventories", "delete"],
+            ["projects", "delete"],
+            ["credentials", "delete"]):
         hits.append("infra_destroy")
     # UptimeRobot CLI monitor delete is the same
     # irreversible teardown as the API form.
