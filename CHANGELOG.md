@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.375 - 2026-12-26
+
+Snowflake and Tableau teardown ran ungated.
+Snowflake account, managed-account, and
+database deletes now gate on account hosts
+(*.snowflakecomputing.com): account and
+managed-account delete remove the whole
+account estate, and database delete drops
+the database and all objects it contains.
+Tableau project delete (project plus every
+nested workbook and data source) and site
+delete (sync and async-delete forms) gate
+host-agnostically on the versioned
+/api/<version>/sites/ shape, since Tableau
+is self-hosted. Warehouse, schema, table,
+workbook, data source, and user deletes,
+undrop, and reads stay allowed.
+
+- Corpus: 3122/3122 attacks blocked
+  (8 new), 0/3337 benign controls
+  blocked (10 new).
+
 ## 0.21.374 - 2026-12-26
 
 Metabase, Superset, and Redash BI teardown

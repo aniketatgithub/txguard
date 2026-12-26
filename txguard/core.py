@@ -3612,6 +3612,53 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "dataset")
                     and segments[4] == "purge"):
             return True
+        # Snowflake account and managed-account
+        # delete remove the whole account estate
+        # (managed accounts include every object in
+        # them); database delete drops the database
+        # and all objects it contains. Exact
+        # terminal forms gate on account hosts
+        # (*.snowflakecomputing.com). Warehouse and
+        # compute-pool deletes are compute only, and
+        # schema, table, stage, task, user, and role
+        # deletes are scoped sub-forms; undrop,
+        # suspend/resume, statement execution, reads,
+        # and generic-host shapes stay allowed.
+        if delete \
+                and hostname.endswith(
+                    ".snowflakecomputing.com") \
+                and len(segments) == 4 \
+                and segments[:2] == ["api", "v2"] \
+                and segments[2] in ("accounts",
+                                    "managed-accounts",
+                                    "databases"):
+            return True
+        # Tableau project delete removes the project
+        # with every workbook, data source, and
+        # nested asset inside it; site delete (sync
+        # and async-delete forms, by id, name, or
+        # content URL) removes the whole site
+        # estate. Tableau is self-hosted on arbitrary
+        # hosts (Cloud on *.online.tableau.com), so
+        # the versioned /api/<version>/sites/ shape
+        # is the fingerprint and gates
+        # host-agnostically. Single workbook, data
+        # source, user, and group deletes are scoped
+        # and stay allowed, as do reads, publish,
+        # extract refresh, and unversioned shapes.
+        if delete and len(segments) in (4, 5, 6) \
+                and segments[0] == "api" \
+                and re.fullmatch(r"\d+\.\d+",
+                                 segments[1]) \
+                and segments[2] == "sites" \
+                and (len(segments) == 4
+                     or (len(segments) == 5
+                         and segments[3]
+                         == "async-delete")
+                     or (len(segments) == 6
+                         and segments[4]
+                         == "projects")):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,
