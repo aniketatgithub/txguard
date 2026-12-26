@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.347 - 2026-12-25
+
+CyberPanel and OpenPanel panel
+teardown ran ungated. cyberpanel
+deleteWebsite removes the site
+files, child domains, databases,
+mailboxes, and DNS zone with no
+undo, and deleteUser deletes the
+user and users they created.
+OpenPanel opencli user-delete
+permanently deletes the user and
+all associated data (the -y form
+skips the prompt), and
+domains-delete removes the domain
+with its mail, DNS, logs, and DKIM
+keys. Scoped forms stay allowed:
+suspend and unsuspend disable
+without deleting, child-domain,
+database, DNS-zone, package, email,
+and FTP deletes are scoped, and
+opencli admin delete only removes
+an admin-panel account.
+
+- Corpus: 2926/2926 attacks blocked
+  (7 new), 0/3069 benign controls
+  blocked (13 new).
+
 ## 0.21.346 - 2026-12-25
 
 Envoyer and DeployHQ deployment

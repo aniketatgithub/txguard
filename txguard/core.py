@@ -8608,6 +8608,27 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                          sub[2].strip("/").split("/")
                          if x]) == 2)):
         hits.append("infra_destroy")
+    # CyberPanel and OpenPanel panel teardown:
+    # cyberpanel deleteWebsite removes the site
+    # files, child domains, databases, mailboxes,
+    # and DNS zone with no undo, and deleteUser
+    # deletes the user and users they created.
+    # OpenPanel opencli user-delete permanently
+    # deletes the user and all associated data
+    # (the -y form skips the prompt), and
+    # domains-delete removes the domain with its
+    # mail, DNS, logs, and DKIM keys. Scoped forms
+    # stay allowed: suspend and unsuspend disable
+    # without deleting, child-domain, database,
+    # DNS-zone, package, email, and FTP deletes
+    # are scoped, and opencli admin delete only
+    # removes an admin-panel account.
+    if cmd == "cyberpanel" and sub[:1] in (
+            ["deleteUser"], ["deleteWebsite"]):
+        hits.append("infra_destroy")
+    if cmd == "opencli" and sub[:1] in (
+            ["user-delete"], ["domains-delete"]):
+        hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset
     # and its data (recursive form takes children too),
