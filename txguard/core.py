@@ -3659,6 +3659,33 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[4]
                          == "projects")):
             return True
+        # Zabbix is self-hosted on arbitrary hosts;
+        # its JSON-RPC endpoint api_jsonrpc.php is
+        # the fingerprint, but reads and creates
+        # share it, so only a visible destructive
+        # method in the body gates: host.delete,
+        # hostgroup.delete, and template.delete
+        # (cascades to linked hosts) remove the
+        # monitoring estate. Maintenance, item,
+        # trigger, graph, action, and user deletes
+        # are scoped; massremove unlinks reversibly;
+        # get/create/update stay allowed. Nagios XI
+        # config delete under the nagiosxi/api/v1
+        # fingerprint permanently removes host or
+        # service config; objects reads, applyconfig,
+        # downtime, and deactivation stay allowed.
+        if method == "POST" \
+                and segments[-1] == "api_jsonrpc.php" \
+                and re.search(
+                    r"method\\?[\"']?\s*:\s*\\?[\"']"
+                    r"(?:host|hostgroup|template)"
+                    r"\.delete\\?[\"']", stage):
+            return True
+        if delete and len(segments) >= 5 \
+                and segments[-5:-1] == ["nagiosxi", "api",
+                                        "v1", "config"] \
+                and segments[-1] in ("host", "service"):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,
@@ -11049,6 +11076,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "glab" and sub[:2] == ["repo", "delete"]:
         hits.append("infra_destroy")
     if cmd == "jenkins-cli" and sub[:1] == ["delete-job"]:
+        hits.append("infra_destroy")
+    # Nagios XI on-server host-delete script
+    # removes the host config permanently; the
+    # service variant is scoped and stays allowed.
+    if cmd.startswith("php") and any(
+            a.rsplit("/", 1)[-1]
+            == "nagiosql_delete_host.php" for a in args):
         hits.append("infra_destroy")
     # Bitrise CLI escape hatch: bitrise api with a
     # DELETE method on /apps/<slug> (path relative to

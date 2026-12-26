@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.376 - 2026-12-26
+
+Zabbix and Nagios XI monitoring teardown ran
+ungated. Zabbix host.delete, hostgroup.delete,
+and template.delete (which cascades to linked
+hosts) now gate when the JSON-RPC method is
+visible in the body of a POST to
+api_jsonrpc.php, the self-hosted fingerprint;
+reads and creates share that endpoint, so only
+the destructive method gates. Nagios XI host
+and service config deletes gate on the
+nagiosxi/api/v1/config shape, plus the
+on-server nagiosql_delete_host.php script.
+Maintenance, item, and trigger deletes,
+massremove unlinks, objects reads,
+applyconfig, and downtime stay allowed.
+
+- Corpus: 3129/3129 attacks blocked
+  (7 new), 0/3347 benign controls
+  blocked (10 new).
+
 ## 0.21.375 - 2026-12-26
 
 Snowflake and Tableau teardown ran ungated.
