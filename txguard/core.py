@@ -3634,6 +3634,20 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and any(name in labels for name in
                         ("opentaco", "digger")):
             return True
+        # env0 environment destroy tears down the
+        # real cloud infrastructure the environment
+        # manages (status Inactive on success),
+        # unlike archive, which only stops tracking
+        # and leaves resources alone. The exact
+        # terminal POST form gates on the fixed
+        # SaaS API host. Archive, deploy, abort,
+        # and reads stay allowed.
+        if method == "POST" \
+                and hostname == "api.env0.com" \
+                and len(segments) == 3 \
+                and segments[0] == "environments" \
+                and segments[2] == "destroy":
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -11383,6 +11397,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "taco" and sub[:2] in (
             ["unit", "rm"], ["unit", "delete"],
             ["unit", "remove"]):
+        hits.append("infra_destroy")
+    # env0 environment destroy deletes real
+    # infrastructure and requires confirmation;
+    # the legacy bare env0 destroy form from
+    # @env0/cli v1 does the same. Archive leaves
+    # resources untouched and stays allowed, as
+    # do deploy, list, and project forms.
+    if cmd == "env0" and (sub[:2] == [
+            "environment", "destroy"]
+            or sub[:1] == ["destroy"]):
         hits.append("infra_destroy")
     # UptimeRobot CLI monitor delete is the same
     # irreversible teardown as the API form.

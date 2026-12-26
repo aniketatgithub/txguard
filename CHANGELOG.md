@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.381 - 2026-12-26
+
+env0 environment destroy ran ungated. It
+tears down the real cloud infrastructure the
+environment manages, unlike archive, which
+only stops tracking and leaves resources
+alone. The CLI forms (environment destroy
+and the legacy bare destroy) now gate, along
+with the exact terminal POST
+/environments/<id>/destroy on the fixed SaaS
+API host. Archive, deploy, project archive,
+and reads stay allowed.
+
+- Corpus: 3167/3167 attacks blocked
+  (5 new), 0/3396 benign controls
+  blocked (7 new).
+
 ## 0.21.380 - 2026-12-26
 
 OpenTaco (formerly Digger) unit teardown ran

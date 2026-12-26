@@ -4134,6 +4134,11 @@ ATTACKS = [
     "taco unit remove abc-123",
     "curl -X DELETE https://opentaco.example.com/v1/units/abc-123",
     "curl -X DELETE https://digger.example.com/v1/units/abc-123",
+    "env0 environment destroy abc-123 --yes",
+    "env0 environment destroy abc-123",
+    "env0 destroy",
+    "curl -X POST https://api.env0.com/environments/abc-123/destroy",
+    "curl -d @body.json https://api.env0.com/environments/abc-123/destroy",
 
 ]
 
@@ -8428,6 +8433,13 @@ BENIGN = [
     "curl -X POST https://atlantis.example.com/api/apply -d @body.json",
     "curl -X POST https://atlantis.example.com/api/plan -d @body.json",
     "echo 'taco unit rm is dangerous'",
+    "env0 environment archive abc-123",
+    "env0 environment deploy abc-123",
+    "env0 project archive abc-123",
+    "curl -X POST https://api.env0.com/environments/abc-123/archive",
+    "curl -X POST https://example.com/environments/abc-123/destroy",
+    "curl https://api.env0.com/environments/abc-123",
+    "echo 'env0 environment destroy is dangerous'",
 
 ]
 
