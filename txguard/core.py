@@ -3060,6 +3060,21 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 2 \
                 and segments[0] == "projects":
             return True
+        # Buddy CI/CD project teardown: DELETE
+        # /workspaces/<workspace>/projects/<name>
+        # on api.buddy.works deletes the project
+        # with its pipelines, environments, and
+        # repository. Scoped pipeline, environment,
+        # domain, sandbox, and member deletes only
+        # remove one piece, reads and pipeline runs
+        # stay allowed, as does the same shape on a
+        # generic host (on-prem Buddy endpoints are
+        # not host-pinnable).
+        if delete and hostname == "api.buddy.works" \
+                and len(segments) == 4 \
+                and segments[0] == "workspaces" \
+                and segments[2] == "projects":
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

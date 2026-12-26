@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.348 - 2026-12-25
+
+Buddy CI/CD project teardown ran
+ungated. DELETE
+/workspaces/<workspace>/projects/<name>
+on api.buddy.works deletes the
+project with its pipelines,
+environments, and repository.
+Scoped pipeline, environment,
+domain, and member deletes only
+remove one piece, and reads,
+pipeline runs, and the same shape
+on a generic host stay allowed.
+
+- Corpus: 2929/2929 attacks blocked
+  (3 new), 0/3077 benign controls
+  blocked (8 new).
+
 ## 0.21.347 - 2026-12-25
 
 CyberPanel and OpenPanel panel
