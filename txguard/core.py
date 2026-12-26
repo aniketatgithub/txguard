@@ -3433,6 +3433,22 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                                   "spaces"]
                              and segments[3] == "projects")))):
             return True
+        # Argo Workflows is self-hosted, so no host
+        # pin exists; the cron-workflows,
+        # workflow-templates, and
+        # cluster-workflow-templates segments are the
+        # fingerprint. DELETE on those exact terminal
+        # paths removes the schedule or template
+        # definition estate. Single run-instance
+        # deletes (DELETE /api/v1/workflows/<ns>/<name>),
+        # archived-workflow history deletes, and reads
+        # stay allowed.
+        if delete and segments[:2] == ["api", "v1"] and (
+                (len(segments) == 5 and segments[2] in (
+                    "cron-workflows", "workflow-templates"))
+                or (len(segments) == 4 and segments[2] ==
+                    "cluster-workflow-templates")):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -5285,6 +5301,8 @@ _GLOBAL_VALUE_FLAGS = {
            "--token", "--as", "--as-group", "--config"},
     "kubeadm": {"--kubeconfig", "--rootfs", "-v", "--v"},
     "tkn": {"-n", "--namespace", "--kubeconfig", "--context"},
+    "argo": {"-n", "--namespace", "--kubeconfig", "--context",
+             "--as", "--as-group"},
     "rancher": {"--profile"},
     "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
@@ -10643,6 +10661,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # list/describe/start stay allowed.
     if cmd == "tkn" and sub[:2] in (
             ["pipeline", "delete"], ["task", "delete"]):
+        hits.append("infra_destroy")
+    # Argo Workflows cron/template delete removes
+    # the schedule and definition estate the way
+    # tkn pipeline/task delete does, and bulk
+    # argo delete --all/-A wipes every run in the
+    # namespace (or all namespaces); -n/--namespace
+    # is a persistent flag and can ride before the
+    # subcommand. Named single-run deletes,
+    # suspend/resume, list/get/submit, and
+    # --dry-run forms stay allowed.
+    if cmd == "argo" and not dry_run and (
+            sub[:2] in (["cron", "delete"],
+                        ["template", "delete"])
+            or (sub[:1] == ["delete"]
+                and ("--all" in sub or "-A" in sub))):
         hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],

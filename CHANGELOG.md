@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.362 - 2026-12-26
+
+Argo Workflows teardown ran ungated. argo
+cron delete and argo template delete remove
+the schedule and definition estate, and bulk
+argo delete --all/-A wipes every run in the
+namespace, so they now gate, with the
+persistent -n/--namespace flag stripped when
+it rides before the subcommand. The HTTP
+forms gate too: DELETE
+/api/v1/cron-workflows/<ns>/<name>,
+/api/v1/workflow-templates/<ns>/<name>, and
+/api/v1/cluster-workflow-templates/<name>
+on any host (self-hosted, the path segment
+is the fingerprint). Named single-run
+deletes, suspend/resume, list/get/submit,
+and --dry-run forms stay allowed.
+
+- Corpus: 3022/3022 attacks blocked
+  (9 new), 0/3204 benign controls
+  blocked (9 new).
+
 ## 0.21.361 - 2026-12-26
 
 Tekton and Flux kubectl-CR teardown ran
