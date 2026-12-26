@@ -3017,6 +3017,25 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         # like /json-api/listaccts stay allowed.
         if segments[-2:] == ["json-api", "removeacct"]:
             return True
+        # DirectAdmin account teardown over HTTP:
+        # /CMD_API_SELECT_USERS (and the page form
+        # /CMD_SELECT_USERS) on an arbitrary panel host
+        # permanently deletes the account with its
+        # domains, files, mail, and databases, but only
+        # when delete=yes is sent; the same endpoint
+        # with suspend=Suspend/Unsuspend only disables
+        # or enables access. The path is a distinctive
+        # DirectAdmin fingerprint, so it gates
+        # host-agnostically when delete=yes is visible
+        # in the query string or the request body.
+        # Reads and scoped database deletes stay
+        # allowed.
+        if segments[-1] in ("CMD_API_SELECT_USERS",
+                            "CMD_SELECT_USERS") and (
+                "delete=yes" in query.lower()
+                or re.search(r"(?<![\w-])delete=yes"
+                             r"(?![\w-])", stage, re.I)):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -8532,6 +8551,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["bin", "subscription"], ["bin", "site"],
             ["bin", "domain"]) and sub[2:3] in (
             ["--remove"], ["-r"]):
+        hits.append("infra_destroy")
+    # HestiaCP panel teardown: the v-* wrappers run
+    # as root with no confirmation prompt.
+    # v-delete-user deletes the user and all their
+    # resources (domains, databases, cron, mail,
+    # files); v-delete-domain removes web, dns, and
+    # mail for the domain; v-delete-web-domain
+    # removes the domain folder contents, SSL, and
+    # statistics. Scoped forms stay allowed: suspend
+    # and unsuspend disable without deleting, and
+    # single database, mail, cron, alias, and
+    # account-setting deletes are scoped.
+    if cmd in ("v-delete-user", "v-delete-domain",
+               "v-delete-web-domain"):
         hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset

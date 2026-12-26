@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.345 - 2026-12-25
+
+DirectAdmin and HestiaCP panel
+teardown ran ungated. HestiaCP
+v-delete-user deletes the user and
+all their resources with no
+confirmation prompt, v-delete-domain
+removes web, dns, and mail for the
+domain, and v-delete-web-domain
+removes the domain folder contents,
+SSL, and statistics. DirectAdmin
+/CMD_API_SELECT_USERS and the page
+form /CMD_SELECT_USERS permanently
+delete the account on an arbitrary
+panel host, but only when delete=yes
+is sent, so the gate keys on that
+field in the query string or body;
+the same endpoint with
+suspend=Suspend/Unsuspend only
+disables or enables access. Scoped
+forms stay allowed: suspend and
+unsuspend, single database, mail,
+cron, and alias deletes, reads, and
+scoped DirectAdmin database deletes.
+
+- Corpus: 2913/2913 attacks blocked
+  (8 new), 0/3043 benign controls
+  blocked (11 new).
+
 ## 0.21.344 - 2026-12-25
 
 cPanel/WHM and Plesk panel teardown
