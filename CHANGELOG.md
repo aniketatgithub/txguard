@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.384 - 2026-12-26
+
+Infisical and Doppler project teardown ran
+ungated over HTTP. Infisical project delete
+removes the project and all associated secret
+data, and even the soft form hides the estate
+and schedules permanent deletion; environment
+delete does the same to one environment. The
+exact terminal DELETE /api/v1/projects/<id>
+and /api/v1/projects/<id>/environments/<id>
+forms now gate on us.infisical.com and
+eu.infisical.com, with or without hardDelete.
+The generic shape stays allowed on other
+hosts, so self-hosted Infisical is a known
+gap, and legacy workspace and CLI forms stay
+ungated until verified from official docs.
+Doppler project delete is permanent unless
+Enterprise Deletion Recovery was enabled; the
+exact terminal DELETE /v3/projects/project
+form now gates on api.doppler.com, joining the
+CLI form that already gated. Config delete is
+routine branch cleanup and stays allowed, as
+do reads and creates.
+
+- Corpus: 3183/3183 attacks blocked
+  (6 new), 0/3420 benign controls
+  blocked (8 new).
+
 ## 0.21.383 - 2026-12-26
 
 HCP Terraform workspace force delete ran

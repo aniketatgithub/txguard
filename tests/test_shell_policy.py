@@ -4149,6 +4149,12 @@ ATTACKS = [
     "curl -X DELETE https://app.eu.terraform.io/api/v2/workspaces/ws-123",
     "curl --request DELETE https://app.eu.terraform.io/api/v2/organizations/acme/workspaces/prod",
     "curl -X DELETE https://app.terraform.io/api/v2/workspaces/ws-456",
+    "curl -X DELETE https://us.infisical.com/api/v1/projects/abc123",
+    "curl -X DELETE https://eu.infisical.com/api/v1/projects/abc123?hardDelete=true",
+    "curl -X DELETE https://us.infisical.com/api/v1/projects/abc123/environments/env1",
+    "curl --request DELETE https://eu.infisical.com/api/v1/projects/abc123/environments/env1?hardDelete=true",
+    "curl -X DELETE https://api.doppler.com/v3/projects/project -d @body.json",
+    "curl --request DELETE https://api.doppler.com/v3/projects/project",
 
 ]
 
@@ -8466,6 +8472,14 @@ BENIGN = [
     "curl -X DELETE https://example.com/api/v2/workspaces/ws-123",
     "curl -X DELETE https://app.terraform.io/api/v2/workspaces/ws-123/extra",
     "echo 'terraform workspace force delete is dangerous'",
+    "curl https://us.infisical.com/api/v1/projects/abc123",
+    "curl -X POST https://us.infisical.com/api/v1/projects -d @body.json",
+    "curl -X DELETE https://example.com/api/v1/projects/abc123",
+    "curl -X DELETE https://us.infisical.com/api/v1/projects/abc123/extra",
+    "curl -X DELETE https://api.doppler.com/v3/configs/config?project=prod&config=dev",
+    "doppler configs delete dev",
+    "curl https://api.doppler.com/v3/projects",
+    "echo 'infisical project delete is dangerous'",
 
 ]
 

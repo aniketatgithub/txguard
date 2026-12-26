@@ -3687,6 +3687,42 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                               "organizations"]
                          and segments[4] == "workspaces")):
             return True
+        # Infisical project delete removes the
+        # project and all associated secret data;
+        # even the soft form hides the estate and
+        # schedules permanent deletion, and
+        # environment delete does the same to one
+        # environment. The exact terminal DELETE
+        # forms gate on the SaaS hosts (US and EU);
+        # the generic /api/v1/projects shape stays
+        # allowed on other hosts, so self-hosted
+        # Infisical is a known gap. Legacy workspace
+        # and CLI forms were not verified from
+        # official docs and stay ungated. Reads and
+        # creates stay allowed.
+        if delete and hostname in (
+                "us.infisical.com",
+                "eu.infisical.com") \
+                and segments[:3] == ["api", "v1",
+                                     "projects"] \
+                and (len(segments) == 4
+                     or (len(segments) == 6
+                         and segments[4]
+                         == "environments")):
+            return True
+        # Doppler project delete permanently
+        # removes the project and its configs;
+        # Deletion Recovery is Enterprise opt-in and
+        # off by default. The target rides in the
+        # body, so the exact terminal path on the
+        # API host is the fingerprint. The CLI form
+        # already gates. Config delete is routine
+        # branch cleanup and stays allowed, as do
+        # reads.
+        if delete and hostname == "api.doppler.com" \
+                and segments == ["v3", "projects",
+                                 "project"]:
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
