@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.346 - 2026-12-25
+
+Envoyer and DeployHQ deployment
+teardown ran ungated. DELETE
+/api/projects/<id> on envoyer.io
+irreversibly deletes the whole
+deployment project, and DELETE
+.../environment wipes the stored
+environment data and secrets.
+DeployHQ dhq projects delete (binary
+deployhq) and its raw dhq api DELETE
+/projects/<id> escape hatch delete
+the project, as does DELETE
+/projects/<id> on the per-account
+<account>.deployhq.com host. Scoped
+server, server-group, hook, and
+folder deletes only remove deployment
+configuration (the servers and their
+files survive), so they stay allowed
+with reads, deploy triggers, dhq api
+GET forms, and the same shapes on a
+generic host.
+
+- Corpus: 2919/2919 attacks blocked
+  (6 new), 0/3056 benign controls
+  blocked (13 new).
+
 ## 0.21.345 - 2026-12-25
 
 DirectAdmin and HestiaCP panel

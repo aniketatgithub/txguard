@@ -3036,6 +3036,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 or re.search(r"(?<![\w-])delete=yes"
                              r"(?![\w-])", stage, re.I)):
             return True
+        # Envoyer and DeployHQ deployment teardown:
+        # DELETE /api/projects/<id> on envoyer.io
+        # irreversibly deletes the whole deployment
+        # project, and DELETE .../environment wipes
+        # the stored environment data and secrets.
+        # DeployHQ project deletion queues over REST
+        # at DELETE /projects/<id> on the per-account
+        # <account>.deployhq.com host. Scoped server,
+        # server-group, hook, and folder deletes only
+        # remove deployment configuration (the servers
+        # and their files survive), reads and deploy
+        # triggers stay allowed, as do the same shapes
+        # on a generic host.
+        if delete and hostname == "envoyer.io" \
+                and segments[:2] == ["api", "projects"] \
+                and (len(segments) == 3
+                     or (len(segments) == 4
+                         and segments[3]
+                         == "environment")):
+            return True
+        if delete and hostname.endswith(".deployhq.com") \
+                and len(segments) == 2 \
+                and segments[0] == "projects":
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -8565,6 +8589,24 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # account-setting deletes are scoped.
     if cmd in ("v-delete-user", "v-delete-domain",
                "v-delete-web-domain"):
+        hits.append("infra_destroy")
+    # DeployHQ CLI teardown: dhq (binary deployhq)
+    # projects delete irreversibly deletes the
+    # project, and the raw dhq api escape hatch
+    # reaches the same REST delete. Scoped server
+    # and server-group deletes only remove a
+    # deployment target config, and reads, deploys,
+    # and dhq api GET forms stay allowed. Envoyer
+    # has no CLI; its deletes gate over HTTP above.
+    if cmd in ("dhq", "deployhq") and (
+            sub[:2] == ["projects", "delete"]
+            or (sub[:1] == ["api"] and len(sub) >= 3
+                and sub[1].upper() == "DELETE"
+                and [x for x in sub[2].strip("/").split("/")
+                     if x][:1] == ["projects"]
+                and len([x for x in
+                         sub[2].strip("/").split("/")
+                         if x]) == 2)):
         hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset
