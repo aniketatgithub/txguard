@@ -5284,6 +5284,7 @@ _GLOBAL_VALUE_FLAGS = {
            "--user", "-s", "--server", "--kubeconfig",
            "--token", "--as", "--as-group", "--config"},
     "kubeadm": {"--kubeconfig", "--rootfs", "-v", "--v"},
+    "tkn": {"-n", "--namespace", "--kubeconfig", "--context"},
     "rancher": {"--profile"},
     "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
@@ -6096,7 +6097,18 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                     "customresourcedefinitions",
                     # A Cluster API Cluster delete tears down
                     # the workload cluster's infrastructure.
-                    "cluster", "clusters"} \
+                    "cluster", "clusters",
+                    # A Flux Kustomization delete with prune
+                    # garbage-collects the whole managed
+                    # inventory, and a HelmRelease delete
+                    # uninstalls the release; both bypass
+                    # the gated flux delete CLI forms. The
+                    # kustomize.config.k8s.io Kustomization
+                    # is a local build config, not a cluster
+                    # resource, so the kind name in a
+                    # kubectl delete is the Flux CR.
+                    "kustomization", "kustomizations",
+                    "helmrelease", "helmreleases"} \
                 or (cmd == "oc"
                     and kinds & {"project", "projects"}) \
                 or "--all" in sub:
@@ -10622,6 +10634,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if (cmd == "octopus" and sub[:2] == ["project", "delete"]) \
             or (cmd == "octo"
                 and sub[:1] == ["delete-project"]):
+        hits.append("infra_destroy")
+    # Tekton tkn pipeline/task delete removes the
+    # definition estate the way spin pipeline delete
+    # does; -n/--namespace is a persistent flag and
+    # can ride before the subcommand. Run-history
+    # deletes (pipelinerun/taskrun, incl. --all) and
+    # list/describe/start stay allowed.
+    if cmd == "tkn" and sub[:2] in (
+            ["pipeline", "delete"], ["task", "delete"]):
         hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],

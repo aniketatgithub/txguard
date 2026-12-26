@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.361 - 2026-12-26
+
+Tekton and Flux kubectl-CR teardown ran
+ungated. tkn pipeline delete and tkn task
+delete remove the definition estate, so
+they now gate, with the persistent
+-n/--namespace flag stripped when it rides
+before the subcommand. kubectl/oc delete
+of a Flux Kustomization (prune
+garbage-collects the whole managed
+inventory) or HelmRelease (uninstalls the
+release) now gates too, closing the bypass
+around the gated flux delete CLI forms;
+group-qualified kind spellings included.
+Run-history deletes (tkn pipelinerun and
+taskrun, including --all), source-config
+deletes (gitrepository), reads, starts,
+and dry runs stay allowed.
+
+- Corpus: 3013/3013 attacks blocked
+  (9 new), 0/3195 benign controls
+  blocked (9 new).
+
 ## 0.21.360 - 2026-12-26
 
 Octopus Deploy project teardown ran
