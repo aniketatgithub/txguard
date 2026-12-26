@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.372 - 2026-12-26
+
+ConfigCat and DevCycle feature-flag teardown
+ran ungated. On api.configcat.com, DELETE
+/v1/products/<id> permanently removes the
+product with every config, flag, environment,
+and segment in it, and DELETE
+/v1/environments/<id> permanently removes
+every flag value in that environment. On
+api.devcycle.com, DELETE /v1/projects/<key>
+removes the project with its features,
+variables, environments, and audiences, and
+DELETE /v1/projects/<project>/environments/<key>
+removes all targeting rules so SDKs fall back
+to code defaults. The exact terminal forms
+now gate. Config, feature, variable, audience,
+and other scoped deletes, plus reads, stay
+allowed.
+
+- Corpus: 3097/3097 attacks blocked
+  (6 new), 0/3309 benign controls
+  blocked (8 new).
+
 ## 0.21.371 - 2026-12-26
 
 Split.io (Harness FME) environment teardown

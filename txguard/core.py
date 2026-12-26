@@ -3492,6 +3492,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "v2", "environments",
                                      "ws"]:
             return True
+        # ConfigCat product delete permanently
+        # removes the product with every config,
+        # flag, environment, and segment in it;
+        # environment delete permanently removes
+        # every flag value in that environment.
+        # Exact terminal forms on the fixed SaaS
+        # host gate. Config, setting, segment, tag,
+        # webhook, and member deletes are scoped
+        # and stay allowed, as do reads.
+        if delete and hostname == "api.configcat.com" \
+                and len(segments) == 3 \
+                and segments[0] == "v1" \
+                and segments[1] in ("products",
+                                    "environments"):
+            return True
+        # DevCycle project delete removes the
+        # project with its features, variables,
+        # environments, and audiences; environment
+        # delete removes all targeting rules so SDKs
+        # fall back to code defaults, with
+        # support-only recovery. Exact terminal
+        # forms on the fixed SaaS host gate (paths
+        # match the official CLI resource pattern).
+        # Feature, variable, audience, and webhook
+        # deletes are scoped and stay allowed.
+        if delete and hostname == "api.devcycle.com" \
+                and segments[:2] == ["v1", "projects"] \
+                and (len(segments) == 3
+                     or (len(segments) == 5
+                         and segments[3]
+                         == "environments")):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,
