@@ -3407,6 +3407,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                            for label
                                            in labels)):
                 return True
+        # Octopus Deploy project delete is permanent
+        # (vendor warns it cannot be undone). The
+        # /api/Spaces-<n>/projects/<id> form carries
+        # the distinctive space-id shape, so it gates
+        # host-agnostically (self-hosted included);
+        # the bare /api/projects/<id> and
+        # /api/spaces/<space>/projects/<id> forms are
+        # generic REST, so they gate only on
+        # *.octopus.app cloud hosts. Release, package,
+        # and variable deletes, disable, reads, and
+        # deployment creates stay allowed.
+        if delete and (
+                (len(segments) == 4
+                 and segments[0] == "api"
+                 and re.fullmatch(r"Spaces-\d+",
+                                  segments[1], re.I)
+                 and segments[2] == "projects")
+                or (hostname.endswith(".octopus.app")
+                    and ((len(segments) == 3
+                          and segments[:2] == ["api",
+                                               "projects"])
+                         or (len(segments) == 5
+                             and segments[:2] == ["api",
+                                                  "spaces"]
+                             and segments[3] == "projects")))):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -10587,6 +10613,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # execute stay allowed.
     if cmd == "spin" and sub[:2] in (
             ["pipeline", "delete"], ["pipeline", "del"]):
+        hits.append("infra_destroy")
+    # Octopus Deploy project delete is permanent:
+    # new CLI octopus project delete and legacy
+    # octo delete-project. Release/package deletes
+    # and the reversible octo disable-project stay
+    # allowed.
+    if (cmd == "octopus" and sub[:2] == ["project", "delete"]) \
+            or (cmd == "octo"
+                and sub[:1] == ["delete-project"]):
         hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.360 - 2026-12-26
+
+Octopus Deploy project teardown ran
+ungated. Project delete is permanent
+(vendor warns it cannot be undone), so
+octopus project delete and legacy octo
+delete-project now gate, as does DELETE
+/api/Spaces-<n>/projects/<id> on any host
+(the space-id shape is the fingerprint,
+self-hosted included). The bare
+/api/projects/<id> and
+/api/spaces/<space>/projects/<id> forms
+are generic REST, so they gate only on
+*.octopus.app cloud hosts and stay
+allowed on a generic host. Release,
+package, and variable deletes, the
+reversible octo disable-project, reads,
+and deployment creates stay allowed.
+
+- Corpus: 3004/3004 attacks blocked
+  (8 new), 0/3186 benign controls
+  blocked (10 new).
+
 ## 0.21.359 - 2026-12-26
 
 Spinnaker and Argo CD HTTP teardown ran
