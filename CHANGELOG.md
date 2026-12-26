@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.368 - 2026-12-26
+
+Rootly incident-management teardown ran
+ungated. DELETE /v1/services/<id>,
+/v1/schedules/<id> (schedule delete is
+permanent), and
+/v1/escalation_policies/<id> remove the
+service catalog and on-call estate, and
+the June 2026 POST bulk_delete endpoints
+for services, functionalities,
+environments, and teams plus POST
+/v1/catalogs/<id>/entities/bulk_delete
+wipe up to 100 records per request, so
+the exact terminal forms now gate on
+api.rootly.com. Single incident and
+schedule-rotation-active-day deletes,
+bulk_upsert, create, update, and reads
+stay allowed. Blameless has no public
+documented API, so nothing gates there.
+
+- Corpus: 3064/3064 attacks blocked
+  (7 new), 0/3265 benign controls
+  blocked (10 new).
+
 ## 0.21.367 - 2026-12-26
 
 incident.io catalog and schedule teardown

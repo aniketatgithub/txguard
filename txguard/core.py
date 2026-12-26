@@ -3613,6 +3613,45 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     == ["v3", "catalog_entries",
                         "actions", "bulk_archive"])):
             return True
+        # Rootly incident-management teardown is
+        # API-only on api.rootly.com: DELETE
+        # /v1/services/<id>, /v1/schedules/<id>
+        # (schedule delete is permanent), and
+        # /v1/escalation_policies/<id> remove the
+        # service catalog and on-call estate, and
+        # the June 2026 POST bulk_delete endpoints
+        # for services, functionalities,
+        # environments, and teams plus POST
+        # /v1/catalogs/<id>/entities/bulk_delete
+        # wipe up to 100 records per request, with
+        # a managed_by mode that prunes every
+        # record from one source. The exact
+        # terminal forms gate. Single incident and
+        # schedule-rotation-active-day deletes,
+        # bulk_upsert, create, update, reads, and
+        # the same shapes on a generic host stay
+        # allowed. Blameless has no public
+        # documented API, so nothing gates there.
+        if hostname == "api.rootly.com" and (
+                (delete and len(segments) == 3
+                 and segments[0] == "v1"
+                 and segments[1] in (
+                     "services", "schedules",
+                     "escalation_policies"))
+                or (method == "POST" and (
+                    (len(segments) == 3
+                     and segments[0] == "v1"
+                     and segments[1] in (
+                         "services", "functionalities",
+                         "environments", "teams")
+                     and segments[2] == "bulk_delete")
+                    or (len(segments) == 5
+                        and segments[0] == "v1"
+                        and segments[1] == "catalogs"
+                        and segments[3:] == [
+                            "entities",
+                            "bulk_delete"])))):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
