@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.355 - 2026-12-26
+
+TeamCity and Bamboo CI teardown ran
+ungated. Both are self-hosted, so no host
+pin exists. TeamCity DELETE
+/app/rest/projects/<locator> deletes the
+project and DELETE
+/app/rest/buildTypes/<locator> deletes the
+build configuration, under the optional
+httpAuth prefix and optional latest
+version segment. Bamboo DELETE
+/rest/api/latest/plan/<PROJECT-PLAN>
+deletes the plan and DELETE
+/rest/api/latest/project/<key> deletes the
+project, under the optional bamboo
+context path. The /app/rest/ plus
+buildTypes and singular plan/project
+under latest fingerprints gate
+host-agnostically at the exact terminal
+path. Scoped parameter, vcs-root,
+template, queue, label, and build-history
+deletes, disable forms, build triggers,
+and reads stay allowed.
+
+- Corpus: 2963/2963 attacks blocked
+  (7 new), 0/3134 benign controls
+  blocked (10 new).
+
 ## 0.21.354 - 2026-12-26
 
 GoCD and Concourse CI teardown ran

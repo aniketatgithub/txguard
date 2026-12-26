@@ -3201,6 +3201,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "admin",
                                      "pipelines"]:
             return True
+        # TeamCity and Bamboo CI teardown is
+        # API-only and self-hosted, so no host
+        # pin exists. TeamCity: DELETE
+        # /app/rest/projects/<locator> deletes
+        # the project and DELETE
+        # /app/rest/buildTypes/<locator> deletes
+        # the build configuration, under the
+        # optional httpAuth prefix and optional
+        # latest version segment. Bamboo: DELETE
+        # /rest/api/latest/plan/<PROJECT-PLAN>
+        # deletes the plan and DELETE
+        # /rest/api/latest/project/<key> deletes
+        # the project, under the optional bamboo
+        # context path. The /app/rest/ plus
+        # buildTypes and singular plan/project
+        # under latest fingerprints are
+        # distinctive enough to gate
+        # host-agnostically at the exact terminal
+        # path. Scoped parameter, vcs-root,
+        # template, queue, label, and
+        # build-history deletes, disable forms,
+        # build triggers, and reads stay allowed.
+        tc = segments[1:] if segments[:1] == ["httpAuth"] \
+            else segments
+        if delete and tc[:2] == ["app", "rest"]:
+            rest = tc[2:]
+            if rest[:1] == ["latest"]:
+                rest = rest[1:]
+            if len(rest) == 2 and rest[0] in (
+                    "projects", "buildTypes"):
+                return True
+        bb = segments[1:] if segments[:1] == ["bamboo"] \
+            else segments
+        if delete and len(bb) == 5 \
+                and bb[:3] == ["rest", "api", "latest"] \
+                and bb[3] in ("plan", "project"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
