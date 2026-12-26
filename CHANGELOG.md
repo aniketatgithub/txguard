@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.349 - 2026-12-25
+
+aaPanel site teardown over HTTP ran
+ungated. POST /site?action=DeleteSite
+(v2 base /v2/site) on an arbitrary
+panel host deletes the website, and
+the v1 ftp, database, and path flags
+take the associated FTP account,
+database, and site files with it.
+The checkDeleteSite preview, site
+stop, and scoped domain-binding and
+database deletes stay allowed.
+
+- Corpus: 2933/2933 attacks blocked
+  (4 new), 0/3083 benign controls
+  blocked (6 new).
+
 ## 0.21.348 - 2026-12-25
 
 Buddy CI/CD project teardown ran

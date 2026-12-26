@@ -3036,6 +3036,25 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 or re.search(r"(?<![\w-])delete=yes"
                              r"(?![\w-])", stage, re.I)):
             return True
+        # aaPanel site teardown over HTTP: POST
+        # /site?action=DeleteSite (v2 moves the base
+        # to /v2/site) on an arbitrary panel host
+        # deletes the website, and the v1 ftp,
+        # database, and path flags take the
+        # associated FTP account, database, and
+        # site files with it. The action name is a
+        # distinctive aaPanel fingerprint, so it
+        # gates host-agnostically when visible in
+        # the query string or the request body.
+        # The checkDeleteSite preview, site stop
+        # (disable-only), and scoped domain-binding,
+        # backup, FTP, and database deletes stay
+        # allowed.
+        if method == "POST" \
+                and segments in (["site"], ["v2", "site"]) \
+                and re.search(r"(?<![\w-])action=deletesite"
+                              r"(?![\w-])", stage, re.I):
+            return True
         # Envoyer and DeployHQ deployment teardown:
         # DELETE /api/projects/<id> on envoyer.io
         # irreversibly deletes the whole deployment
