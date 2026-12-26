@@ -3367,6 +3367,46 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == ["v4", "pipelines"] \
                 and segments[2].isdigit():
             return True
+        # Spinnaker Gate and Argo CD are self-hosted,
+        # so no host pin exists; the exact terminal
+        # path shape is the fingerprint. Gate DELETE
+        # /pipelines/<app>/<pipeline> deletes the
+        # pipeline definition permanently (the
+        # one-segment DELETE /pipelines/<id> form
+        # deletes only an execution record and stays
+        # allowed, as do reads and the trigger POST
+        # on the same path). Argo CD DELETE
+        # /api/v1/applications/<name> cascades to
+        # every managed resource when cascade is
+        # absent or true (server code: cascade nil
+        # or true sets cascaded deletion); the
+        # record-only cascade=false form stays
+        # allowed, matching the argocd CLI gate.
+        # The bare /api/v1/applications/<name>
+        # shape is generic REST (the benign corpus
+        # pins it allowed on a generic host), so
+        # the Argo form needs an argo-named host
+        # label or an explicit cascade=true, which
+        # is distinctive on any host. Operation
+        # terminate, sync, reads, and
+        # project/cluster/repository deletes stay
+        # allowed.
+        if delete and len(segments) == 3 \
+                and segments[0] == "pipelines":
+            return True
+        if delete and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "applications"]:
+            cascade = None
+            for pair in query.lower().split("&"):
+                if pair.startswith("cascade="):
+                    cascade = pair.split("=", 1)[1] \
+                        not in ("false", "0")
+            if cascade is True or (cascade is None
+                                   and any("argo" in label
+                                           for label
+                                           in labels)):
+                return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -5504,6 +5544,9 @@ _GLOBAL_VALUE_FLAGS = {
             "--config-env"},
     "argocd": {"--server", "--auth-token", "--config",
                "--kube-context"},
+    "spin": {"--config", "--gate-endpoint",
+             "--default-headers", "--retry-timeout",
+             "-o", "--output"},
     "flux": {"-n", "--namespace", "--context", "--kubeconfig"},
     "jenkins-cli": {"-s", "-auth", "-i"},
     "scw": {"-p", "--profile", "-o", "--output", "--region",
@@ -10536,6 +10579,15 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 cascade = a.split("=", 1)[1] not in ("false", "0")
         if cascade:
             hits.append("infra_destroy")
+    # Spinnaker spin pipeline delete (alias del)
+    # permanently removes the pipeline definition;
+    # -a/--application and -n/--name ride after the
+    # subcommand, global --gate-endpoint/--config
+    # before it. List, get, save, update, and
+    # execute stay allowed.
+    if cmd == "spin" and sub[:2] in (
+            ["pipeline", "delete"], ["pipeline", "del"]):
+        hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],
                                          ["delete", "helmrelease"])

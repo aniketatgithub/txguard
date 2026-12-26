@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.359 - 2026-12-26
+
+Spinnaker and Argo CD HTTP teardown ran
+ungated (argocd app/proj delete CLI was
+already gated). Both are self-hosted, so
+no host pin exists. spin pipeline delete
+(alias del) and Gate DELETE
+/pipelines/<app>/<pipeline> delete the
+pipeline definition permanently, gated at
+the exact terminal path; the one-segment
+execution-record delete, reads, and the
+trigger POST stay allowed. Argo CD DELETE
+/api/v1/applications/<name> cascades to
+every managed resource when cascade is
+absent or true; the record-only
+cascade=false form stays allowed. The
+bare applications shape is generic REST,
+so the Argo form needs an argo-named host
+label or an explicit cascade=true.
+Operation terminate, sync, reads, and
+project deletes stay allowed.
+
+- Corpus: 2996/2996 attacks blocked
+  (9 new), 0/3176 benign controls
+  blocked (11 new).
+
 ## 0.21.358 - 2026-12-26
 
 Harness and Screwdriver CI teardown ran

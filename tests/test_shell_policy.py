@@ -1523,6 +1523,19 @@ ATTACKS = [
     "http DELETE app.harness.io/gateway/pipeline/api/pipelines/mypipe",
     "curl -X DELETE https://api.screwdriver.cd/v4/pipelines/12345",
     "curl --request DELETE https://sd.example.com/v4/pipelines/678",
+    "spin pipeline delete --application myapp --name mypipe",
+    "spin pipeline del -a myapp -n mypipe",
+    "spin --gate-endpoint https://gate.example.com pipeline "
+    "delete -a myapp -n mypipe",
+    "curl -X DELETE https://gate.example.com/pipelines/myapp/mypipe",
+    "wget --method=DELETE "
+    "https://spinnaker.example.com/pipelines/myapp/mypipe",
+    "curl -X DELETE https://argocd.example.com/api/v1/applications/myapp",
+    "curl -X DELETE "
+    "'https://argocd.example.com/api/v1/applications/myapp?cascade=true'",
+    "http DELETE argocd.example.com/api/v1/applications/myapp",
+    "curl -X DELETE "
+    "'https://cd.example.com/api/v1/applications/myapp?cascade=true'",
     "casaos-cli -u localhost:18080 app-management uninstall jellyfin",
     "casaos-uninstall",
     "Remove-VM -Name prod-vm -Force",
@@ -5523,6 +5536,20 @@ BENIGN = [
     "curl -X DELETE https://api.screwdriver.cd/v4/secrets/42",
     "curl -X POST https://api.screwdriver.cd/v4/builds -d '{}'",
     "curl -X DELETE https://api.example.com/v4/pipelines/my-pipeline",
+    "spin pipeline list --application myapp",
+    "spin pipeline get -a myapp -n mypipe",
+    "spin pipeline save --file pipeline.json",
+    "curl https://gate.example.com/pipelines/myapp/mypipe",
+    "curl -X POST https://gate.example.com/pipelines/myapp/mypipe -d '{}'",
+    "curl -X DELETE https://gate.example.com/pipelines/12345",
+    "curl https://argocd.example.com/api/v1/applications/myapp",
+    "curl -X DELETE "
+    "'https://argocd.example.com/api/v1/applications/myapp?cascade=false'",
+    "curl -X DELETE "
+    "https://argocd.example.com/api/v1/applications/myapp/operation",
+    "curl -X POST "
+    "https://argocd.example.com/api/v1/applications/myapp/sync -d '{}'",
+    "curl -X DELETE https://argocd.example.com/api/v1/projects/myproj",
     "casaos-cli app-management list apps",
     "casaos-cli app-management stop jellyfin",
     "Remove-VM -Name prod-vm -WhatIf",
