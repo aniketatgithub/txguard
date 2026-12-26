@@ -3145,6 +3145,26 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[:2] == ["api", "projects"]:
             return True
+        # Bitrise mobile CI teardown is API-only:
+        # DELETE /v0.1/apps/<slug> on api.bitrise.io
+        # deletes the app, and DELETE
+        # /release-management/v2/apps/v1/<id> removes
+        # it from Release Management with all releases,
+        # artifacts, and configuration, irreversibly.
+        # Scoped artifact, file, keystore, certificate,
+        # secret, webhook, and cache deletes, reads,
+        # build triggers/aborts, and the same shapes on
+        # a generic host stay allowed. Codemagic has no
+        # officially documented app-delete endpoint, so
+        # no Codemagic form gates.
+        if delete and hostname == "api.bitrise.io" \
+                and ((len(segments) == 3
+                      and segments[:2] == ["v0.1", "apps"])
+                     or (len(segments) == 5
+                         and segments[:4] == [
+                             "release-management", "v2",
+                             "apps", "v1"])):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -10251,6 +10271,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "jenkins-cli" and sub[:1] == ["delete-job"]:
         hits.append("infra_destroy")
+    # Bitrise CLI escape hatch: bitrise api with a
+    # DELETE method on /apps/<slug> (path relative to
+    # https://api.bitrise.io/v0.1) deletes the app.
+    # Reads and scoped subpath deletes stay allowed.
+    if cmd == "bitrise" and sub[:1] == ["api"]:
+        method_delete = any(
+            a.upper() in ("-XDELETE", "--request=DELETE")
+            or (a in ("-X", "--request")
+                and i + 1 < len(args)
+                and args[i + 1].upper() == "DELETE")
+            for i, a in enumerate(args))
+        app_path = any(
+            re.fullmatch(r"/apps/[^/]+", a) for a in args)
+        if method_delete and app_path:
+            hits.append("infra_destroy")
     # Argo CD app delete cascades by default: the app
     # plus every managed resource. The record-only
     # --cascade=false form (last flag wins) stays

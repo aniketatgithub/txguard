@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.352 - 2026-12-25
+
+Bitrise mobile CI teardown ran ungated.
+DELETE /v0.1/apps/<slug> on api.bitrise.io
+deletes the app, DELETE
+/release-management/v2/apps/v1/<id>
+removes it from Release Management with
+all releases and artifacts, and the
+bitrise api CLI form with a DELETE method
+on /apps/<slug> does the same. Scoped
+artifact, secret, and cache deletes,
+reads, and build triggers stay allowed.
+Codemagic has no officially documented
+app-delete endpoint, so no Codemagic
+form gates.
+
+- Corpus: 2946/2946 attacks blocked
+  (4 new), 0/3108 benign controls
+  blocked (8 new).
+
 ## 0.21.351 - 2026-12-25
 
 AppVeyor CI teardown ran ungated.
