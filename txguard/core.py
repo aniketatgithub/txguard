@@ -3271,6 +3271,62 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and any(_job_tail(segments[k:])
                         for k in range(len(segments))):
             return True
+        # Azure DevOps HTTP teardown: az pipelines
+        # delete and az repos delete were already
+        # gated, but the REST forms ran ungated.
+        # Host-pinned to dev.azure.com,
+        # vsrm.dev.azure.com, and the legacy
+        # <org>.visualstudio.com form. DELETE
+        # /<org>/_apis/projects/<id> queues whole
+        # project deletion (28-day restore window
+        # does not save it), DELETE
+        # /<org>/[<project>/]_apis/git/repositories/
+        # <id> soft-deletes the repo and the
+        # recycleBin form hard-deletes it, DELETE
+        # /<org>/<project>/_apis/build/definitions/
+        # <id> deletes the pipeline and all its
+        # builds, and on vsrm DELETE
+        # /<org>/<project>/_apis/release/
+        # definitions/<id> and release/folders/
+        # <path> delete the release definition or
+        # a folder with all definitions in it.
+        # Team, single build/release, and work-item
+        # deletes, reads, queue forms, PATCH
+        # restore forms, and the same shapes on a
+        # generic host stay allowed.
+        if delete and (hostname in (
+                "dev.azure.com", "vsrm.dev.azure.com")
+                or hostname.endswith(
+                    ".visualstudio.com")):
+            # Legacy host carries the org in the
+            # hostname, so its paths start at the
+            # project (or _apis) segment.
+            ado = ["org"] + segments if hostname \
+                .endswith(".visualstudio.com") \
+                else segments
+            if len(ado) == 4 and ado[1:3] == [
+                    "_apis", "projects"]:
+                return True
+            if ado[1:2] == ["_apis"] \
+                    or ado[2:3] == ["_apis"]:
+                tail = ado[2:] if ado[1:2] == [
+                    "_apis"] else ado[3:]
+                if tail[:2] == ["git", "repositories"] \
+                        and len(tail) == 3:
+                    return True
+                if tail[:3] == ["git", "recycleBin",
+                                "repositories"] \
+                        and len(tail) == 4:
+                    return True
+                if len(ado) == 6 and tail[:2] in (
+                        ["build", "definitions"],
+                        ["release", "definitions"]) \
+                        and len(tail) == 3:
+                    return True
+                if len(ado) >= 6 and tail[:2] == [
+                        "release", "folders"] \
+                        and len(tail) >= 3:
+                    return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

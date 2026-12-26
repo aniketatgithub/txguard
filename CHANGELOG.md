@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.357 - 2026-12-26
+
+Azure DevOps HTTP teardown ran ungated
+(az pipelines delete and az repos delete
+were already gated). Host-pinned to
+dev.azure.com, vsrm.dev.azure.com, and
+the legacy <org>.visualstudio.com form.
+DELETE /<org>/_apis/projects/<id> queues
+whole project deletion, DELETE
+/<org>/[<project>/]_apis/git/repositories/
+<id> soft-deletes the repo and the
+recycleBin form hard-deletes it, DELETE
+/<org>/<project>/_apis/build/definitions/
+<id> deletes the pipeline and all its
+builds, and DELETE release definitions
+and release folders delete the release
+definition or a folder with all
+definitions in it. Team, single
+build/release, and work-item deletes,
+reads, queue forms, PATCH restore forms,
+and the same shapes on a generic host
+stay allowed.
+
+- Corpus: 2979/2979 attacks blocked
+  (9 new), 0/3154 benign controls
+  blocked (10 new).
+
 ## 0.21.356 - 2026-12-26
 
 Jenkins HTTP job teardown ran ungated
