@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.377 - 2026-12-26
+
+Chef, Puppet, and SaltStack config-management
+teardown ran ungated. Bulk and estate forms
+now gate: knife cookbook and node bulk delete,
+cookbook delete --all, environment delete, and
+chef-server-ctl cleanse. Puppet node purge and
+puppetserver ca clean gate, and the PuppetDB
+admin command endpoint gates only when a delete
+command or purge_nodes operation is visible in
+the body. Salt salt-key delete-all and glob
+deletes gate. Single named knife deletes, one
+exact salt-key delete or reject, list and show
+forms, ca list and sign, and agent runs stay
+allowed.
+
+- Corpus: 3143/3143 attacks blocked
+  (14 new), 0/3362 benign controls
+  blocked (15 new).
+
 ## 0.21.376 - 2026-12-26
 
 Zabbix and Nagios XI monitoring teardown ran

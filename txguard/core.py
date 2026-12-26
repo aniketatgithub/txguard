@@ -3686,6 +3686,24 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "v1", "config"] \
                 and segments[-1] in ("host", "service"):
             return True
+        # PuppetDB admin command endpoint is
+        # self-hosted and shared by routine
+        # commands, so the path alone never gates:
+        # only a visible delete command (removes
+        # all data for a certname immediately) or
+        # a purge_nodes clean operation (purges
+        # deactivated nodes estate-wide) in the
+        # body gates. Replace, store, clean with
+        # other operations, and queries stay
+        # allowed.
+        if method == "POST" \
+                and segments[-4:] == ["pdb", "admin",
+                                      "v1", "cmd"] \
+                and re.search(
+                    r"command\\?[\"']?\s*:\s*\\?[\"']"
+                    r"delete\\?[\"']|purge_nodes",
+                    stage):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,
@@ -11084,6 +11102,60 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             a.rsplit("/", 1)[-1]
             == "nagiosql_delete_host.php" for a in args):
         hits.append("infra_destroy")
+    # Chef/Puppet/SaltStack config-management
+    # teardown is CLI-first. Bulk and estate
+    # forms gate: knife cookbook/node bulk
+    # delete (regex-matched), cookbook delete
+    # --all/-a (every version), environment
+    # delete (estate-wide config, prior
+    # environment-delete precedent), and
+    # chef-server-ctl cleanse (stops services,
+    # deletes server data/logs/config). Puppet
+    # node purge revokes the cert and removes
+    # the node from PuppetDB/console;
+    # puppetserver ca clean removes the agent
+    # certificate. Salt salt-key -D/--delete-all
+    # deletes every minion key and forces fleet
+    # re-auth, and a glob delete matches many
+    # minions at once. Single named knife
+    # node/client/role/data-bag/cookbook
+    # deletes, one exact salt-key delete or
+    # reject, list/show/upload, ca list/sign,
+    # and agent runs stay allowed.
+    if cmd == "knife" and (
+            sub[:3] in (["cookbook", "bulk", "delete"],
+                        ["node", "bulk", "delete"])
+            or sub[:2] == ["environment", "delete"]
+            or (sub[:2] == ["cookbook", "delete"]
+                and any(a == "--all"
+                        or re.fullmatch(r"-[a-z]*a[a-z]*", a)
+                        for a in sub[2:]))):
+        hits.append("infra_destroy")
+    if cmd == "chef-server-ctl" and sub[:1] == ["cleanse"]:
+        hits.append("infra_destroy")
+    if (cmd == "puppet" and sub[:2] == ["node", "purge"]) \
+            or (cmd == "puppetserver"
+                and sub[:2] == ["ca", "clean"]):
+        hits.append("infra_destroy")
+    if cmd == "salt-key":
+        delete_all = any(
+            a == "--delete-all"
+            or (re.fullmatch(r"-[A-Za-z]*D[A-Za-z]*", a)
+                and not a.startswith("-d"))
+            for a in args)
+        glob_delete = False
+        for i, a in enumerate(args):
+            value = None
+            if a in ("-d", "--delete") and i + 1 < len(args):
+                value = args[i + 1]
+            elif a.startswith("--delete="):
+                value = a.split("=", 1)[1]
+            elif a.startswith("-d") and len(a) > 2:
+                value = a[2:]
+            if value and any(ch in value for ch in "*?["):
+                glob_delete = True
+        if delete_all or glob_delete:
+            hits.append("infra_destroy")
     # Bitrise CLI escape hatch: bitrise api with a
     # DELETE method on /apps/<slug> (path relative to
     # https://api.bitrise.io/v0.1) deletes the app.
