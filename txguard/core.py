@@ -3007,6 +3007,16 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == ["api", "stacks"] \
                 and "endpointid=" in query.lower():
             return True
+        # WHM account teardown over HTTP: the
+        # /json-api/removeacct path on an arbitrary
+        # WHM host permanently deletes the hosting
+        # account and its data. The path is a
+        # distinctive WHM fingerprint, so it gates
+        # host-agnostically at any method (the API
+        # is normally called with GET); read forms
+        # like /json-api/listaccts stay allowed.
+        if segments[-2:] == ["json-api", "removeacct"]:
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -8499,6 +8509,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "appliku" and sub[:2] in (
             ["apps", "delete"], ["clusters", "delete"],
             ["teams", "delete"]):
+        hits.append("infra_destroy")
+    # cPanel/WHM and Plesk panel teardown: whmapi1
+    # removeacct (and the /scripts/removeacct root form)
+    # permanently deletes the hosting account, home
+    # files, databases, mail, cron, and DNS zone
+    # included (keepdns=1 keeps the zone only). Plesk
+    # bin subscription --remove deletes the whole
+    # subscription with its sites, files, databases,
+    # and mail; site --remove deletes the website, and
+    # the legacy domain --remove spelling is the same
+    # utility. Scoped forms stay allowed: suspend and
+    # unsuspend disable access without deleting data,
+    # --remove-subscription only unbinds the service
+    # plan, site --off disables, and subdomain removes
+    # are scoped.
+    if cmd == "whmapi1" and sub[:1] == ["removeacct"]:
+        hits.append("infra_destroy")
+    if cmd == "removeacct" and sub:
+        hits.append("infra_destroy")
+    if cmd == "plesk" and sub[:2] in (
+            ["bin", "subscription"], ["bin", "site"],
+            ["bin", "domain"]) and sub[2:3] in (
+            ["--remove"], ["-r"]):
         hits.append("infra_destroy")
     # TrueNAS middleware teardown: midclt call
     # pool.dataset.delete runs zfs destroy on the dataset

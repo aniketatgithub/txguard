@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.344 - 2026-12-25
+
+cPanel/WHM and Plesk panel teardown
+ran ungated. whmapi1 removeacct and
+the /scripts/removeacct root form
+permanently delete the hosting
+account, home files, databases,
+mail, cron, and DNS zone included,
+and the same delete over HTTP at
+/json-api/removeacct on an arbitrary
+WHM host now gates host-agnostically.
+Plesk bin subscription --remove
+deletes the whole subscription with
+its sites, files, databases, and
+mail; site --remove deletes the
+website, and the legacy domain
+--remove spelling gates the same
+way. Scoped forms stay allowed:
+suspend and unsuspend disable access
+without deleting data,
+--remove-subscription only unbinds
+the service plan, site --off
+disables, and subdomain removes and
+WHM read forms stay allowed.
+
+- Corpus: 2905/2905 attacks blocked
+  (9 new), 0/3032 benign controls
+  blocked (10 new).
+
 ## 0.21.343 - 2026-12-25
 
 Sandstorm and Appliku teardown ran
