@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.353 - 2026-12-25
+
+Drone, Woodpecker, and Semaphore CI
+teardown ran ungated. DELETE
+/api/repos/<owner>/<repo> (Drone) and
+DELETE /api/repos/<id> (Woodpecker) only
+disable the repo, but the same path with
+?remove=true deletes the stored repo
+record with its pipelines, secrets,
+registries, and crons; both are
+self-hosted, so the remove=true marker
+gates host-agnostically. Semaphore
+project deletion is irreversible and
+CLI-only: sem delete project <name>.
+Plain disable, scoped secret and cron
+deletes, reads, and re-enable stay
+allowed.
+
+- Corpus: 2950/2950 attacks blocked
+  (4 new), 0/3116 benign controls
+  blocked (8 new).
+
 ## 0.21.352 - 2026-12-25
 
 Bitrise mobile CI teardown ran ungated.

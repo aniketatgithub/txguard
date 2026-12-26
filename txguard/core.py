@@ -3165,6 +3165,26 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                              "release-management", "v2",
                              "apps", "v1"])):
             return True
+        # Drone and Woodpecker CI teardown is
+        # API-only and self-hosted, so no host pin
+        # exists: DELETE /api/repos/<owner>/<repo>
+        # (Drone) and DELETE /api/repos/<id>
+        # (Woodpecker) only disable the repo, but
+        # the same path with ?remove=true deletes
+        # the stored repo record with its pipelines,
+        # secrets, registries, and crons. The
+        # remove=true marker is the destructive
+        # fingerprint, so it gates host-agnostically
+        # only when visible in the query string.
+        # Plain disable, scoped secret/cron/template
+        # deletes, reads, and re-enable stay allowed.
+        if delete and segments[:2] == ["api", "repos"] \
+                and ((len(segments) == 3
+                      and segments[2].isdigit())
+                     or len(segments) == 4) \
+                and re.search(r"(?<![\w-])remove=true"
+                              r"(?![\w-])", query, re.I):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -10286,6 +10306,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             re.fullmatch(r"/apps/[^/]+", a) for a in args)
         if method_delete and app_path:
             hits.append("infra_destroy")
+    # Semaphore project deletion is irreversible
+    # (pipelines, jobs, and artifacts lost) and
+    # CLI-only: sem delete project <name>. Scoped
+    # sem deletes and reads stay allowed.
+    if cmd == "sem" and sub[:2] == ["delete", "project"]:
+        hits.append("infra_destroy")
     # Argo CD app delete cascades by default: the app
     # plus every managed resource. The record-only
     # --cascade=false form (last flag wins) stays
