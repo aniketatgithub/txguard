@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.365 - 2026-12-26
+
+UptimeRobot, Pingdom, and Checkly check
+teardown ran ungated. Monitor and check
+delete destroys the alerting object plus
+its collected history irreversibly, so
+the exact terminal forms now gate on the
+pinned API hosts: UptimeRobot DELETE
+/v3/monitors/<id>, the legacy form POSTs
+/v2/deleteMonitor and /v2/resetMonitor
+(stats wipe), and the uptimerobot CLI
+monitors delete; Pingdom DELETE
+/api/3.1/checks/<id> and bulk DELETE
+/api/3.1/checks with the delcheckids
+query marker; Checkly DELETE
+/v1/checks/<id>. Pause/start, bulk pause,
+status-page, check-group, and
+alert-channel deletes, reads, and
+generic-host shapes stay allowed.
+
+- Corpus: 3047/3047 attacks blocked
+  (8 new), 0/3234 benign controls
+  blocked (10 new).
+
 ## 0.21.364 - 2026-12-26
 
 Honeycomb and New Relic observability

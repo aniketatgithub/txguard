@@ -3524,6 +3524,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         r"agentApplicationDelete)\b",
                         stage))):
             return True
+        # UptimeRobot/Pingdom/Checkly check delete
+        # destroys the alerting object plus its
+        # collected history irreversibly (Datadog
+        # monitor precedent), so the exact terminal
+        # forms gate on the pinned API hosts.
+        # UptimeRobot legacy v2 is form POST:
+        # deleteMonitor deletes, resetMonitor wipes
+        # all stats for the monitor. Pingdom bulk
+        # DELETE /checks gates only with the
+        # delcheckids query marker (Drone remove=true
+        # precedent). Pause/start, bulk pause PUT,
+        # status-page/group/channel deletes, reads,
+        # and generic-host shapes stay allowed.
+        if hostname == "api.uptimerobot.com" and (
+                (delete and len(segments) == 3
+                 and segments[:2] == ["v3", "monitors"])
+                or (method == "POST"
+                    and segments in (["v2", "deleteMonitor"],
+                                     ["v2", "resetMonitor"]))):
+            return True
+        if delete and hostname == "api.pingdom.com" \
+                and segments[:3] == ["api", "3.1", "checks"] \
+                and (len(segments) == 4
+                     or (len(segments) == 3
+                         and re.search(
+                             r"(?<![\w-])delcheckids=",
+                             query, re.I))):
+            return True
+        if delete and hostname == "api.checklyhq.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v1", "checks"]:
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -10763,6 +10795,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["project", "delete"], ["environment", "delete"],
             ["env", "delete"], ["organisation", "delete"],
             ["org", "delete"]):
+        hits.append("infra_destroy")
+    # UptimeRobot CLI monitor delete is the same
+    # irreversible teardown as the API form.
+    # List/get/pause/start stay allowed.
+    if cmd == "uptimerobot" and sub[:2] == [
+            "monitors", "delete"]:
         hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],
