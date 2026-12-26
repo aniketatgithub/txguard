@@ -3524,6 +3524,42 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[3]
                          == "environments")):
             return True
+        # Grafana is self-hosted on arbitrary hosts
+        # (also Grafana Cloud *.grafana.net), so no
+        # host pin exists; the /uid/ segment is the
+        # fingerprint. DELETE /api/dashboards/uid/
+        # <uid> and /api/datasources/uid/<uid>
+        # permanently remove the dashboard or data
+        # source, and the newer folder form carries
+        # the folder.grafana.app group name. Folder
+        # delete wipes its dashboards and alerts and
+        # org delete wipes the whole organization,
+        # but those paths are generic REST shapes,
+        # so they gate only on Grafana-shaped hosts
+        # (cloud suffix or a grafana hostname label).
+        # Alert-rule, annotation, team, user,
+        # api-key, snapshot, and playlist deletes
+        # are scoped and stay allowed, as do reads
+        # and dashboard create/update.
+        if delete and (
+                (len(segments) == 4
+                 and segments[:2] == ["api", "dashboards"]
+                 and segments[2] == "uid")
+                or (len(segments) == 4
+                    and segments[:2] == ["api",
+                                         "datasources"]
+                    and segments[2] == "uid")
+                or (len(segments) == 7
+                    and segments[:4] == [
+                        "apis", "folder.grafana.app",
+                        "v1", "namespaces"]
+                    and segments[5] == "folders")
+                or (len(segments) == 3
+                    and segments[0] == "api"
+                    and segments[1] in ("folders", "orgs")
+                    and (hostname.endswith(".grafana.net")
+                         or "grafana" in labels))):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,

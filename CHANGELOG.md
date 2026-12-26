@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.373 - 2026-12-26
+
+Grafana teardown ran ungated. DELETE
+/api/dashboards/uid/<uid> and
+/api/datasources/uid/<uid> permanently remove
+the dashboard or data source, and the newer
+/apis/folder.grafana.app/v1/namespaces/<ns>/folders/<uid>
+form deletes a folder. Those distinctive
+exact terminal forms now gate on any host,
+since Grafana is self-hosted. Folder delete
+(/api/folders/<uid>, wipes its dashboards and
+alerts) and org delete (/api/orgs/<id>, wipes
+the whole organization) are generic REST
+shapes, so they gate only on Grafana-shaped
+hosts (Grafana Cloud suffix or a grafana
+hostname label). Alert-rule, annotation, team,
+snapshot, and other scoped deletes, plus
+reads and dashboard create/update, stay
+allowed.
+
+- Corpus: 3103/3103 attacks blocked
+  (6 new), 0/3317 benign controls
+  blocked (8 new).
+
 ## 0.21.372 - 2026-12-26
 
 ConfigCat and DevCycle feature-flag teardown
