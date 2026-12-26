@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.356 - 2026-12-26
+
+Jenkins HTTP job teardown ran ungated
+(jenkins-cli delete-job was already
+gated). Jenkins is self-hosted, so no
+host pin exists. POST
+(/job/<name>)+/doDelete deletes the job
+permanently, with nested folders
+repeating the segment and an optional
+context path before it; the Stapler
+doDelete fingerprint gates
+host-agnostically. DELETE on the job URL
+itself also deletes it (HttpDeletable),
+but a bare /job/<name> shape is generic,
+so that form gates only on a Jenkins
+shaped host (jenkins label or default
+8080 port). Scoped build, view, and
+computer doDelete, doWipeOutWorkspace,
+build triggers, enable/disable, and
+reads stay allowed.
+
+- Corpus: 2970/2970 attacks blocked
+  (7 new), 0/3144 benign controls
+  blocked (10 new).
+
 ## 0.21.355 - 2026-12-26
 
 TeamCity and Bamboo CI teardown ran

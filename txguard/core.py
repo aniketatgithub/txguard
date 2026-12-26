@@ -3238,6 +3238,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and bb[:3] == ["rest", "api", "latest"] \
                 and bb[3] in ("plan", "project"):
             return True
+        # Jenkins job teardown is HTTP-only and
+        # self-hosted, so no host pin exists.
+        # POST (/job/<name>)+/doDelete deletes
+        # the job permanently; nested folders
+        # repeat the segment and an optional
+        # context path may precede it. The
+        # Stapler doDelete fingerprint is
+        # distinctive enough to gate
+        # host-agnostically. AbstractItem is
+        # HttpDeletable, so DELETE on the job
+        # URL itself also deletes it, but a
+        # bare /job/<name> shape is generic, so
+        # that form gates only on a Jenkins
+        # shaped host (jenkins label or the
+        # default 8080 port). Scoped build,
+        # view, and computer doDelete,
+        # doWipeOutWorkspace, build triggers,
+        # enable/disable, and reads stay allowed.
+        def _job_tail(parts: list[str]) -> bool:
+            return len(parts) >= 2 \
+                and len(parts) % 2 == 0 \
+                and all(parts[k] == "job"
+                        for k in range(0, len(parts), 2))
+
+        if method == "POST" \
+                and segments[-1:] == ["doDelete"] \
+                and any(_job_tail(segments[k:-1])
+                        for k in range(len(segments) - 1)):
+            return True
+        if delete and shaped("8080", "jenkins") \
+                and any(_job_tail(segments[k:])
+                        for k in range(len(segments))):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
