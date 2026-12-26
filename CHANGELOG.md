@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.371 - 2026-12-26
+
+Split.io (Harness FME) environment teardown
+ran ungated. On api.split.io, DELETE
+/internal/api/v2/environments/ws/<workspaceId>/<environmentId>
+permanently removes the environment with
+every flag state and targeting definition
+in it, so the exact terminal form now
+gates. Single-flag delete, one-environment
+definition delete, segment delete,
+kill/restore, archive, and reads stay
+allowed.
+
+- Corpus: 3091/3091 attacks blocked
+  (3 new), 0/3301 benign controls
+  blocked (6 new).
+
 ## 0.21.370 - 2026-12-26
 
 Better Stack and Axiom observability

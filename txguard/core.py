@@ -3475,6 +3475,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[2] in ("projects", "environments"):
             return True
+        # Split.io (Harness FME) environment delete
+        # permanently removes every environment
+        # flag state and targeting definition; the
+        # exact terminal path is from the official
+        # splitapiclient (DELETE
+        # environments/ws/<workspaceId>/
+        # <environmentId> under /internal/api/v2),
+        # pinned to the SaaS admin host. Single-flag
+        # delete, one-environment definition delete,
+        # segment delete, kill/restore, archive, and
+        # reads stay allowed.
+        if delete and hostname == "api.split.io" \
+                and len(segments) == 7 \
+                and segments[:5] == ["internal", "api",
+                                     "v2", "environments",
+                                     "ws"]:
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,
