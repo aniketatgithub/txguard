@@ -3691,6 +3691,56 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "1",
                                      "project"]:
             return True
+        # Better Stack and Axiom observability
+        # teardown is API-only. On
+        # telemetry.betterstack.com, DELETE
+        # /api/v7/sources/<id> deletes a telemetry
+        # source permanently with its stored data
+        # and child applications, and DELETE
+        # /api/v5/collectors/<id> deletes a
+        # collector plus its source and all its
+        # data. On errors.betterstack.com, DELETE
+        # /api/v4/applications/<id> deletes an
+        # error-tracking application permanently
+        # with stored data removed. On
+        # *.betterstackcloud.com, DELETE
+        # /v1/servers/<id> destroys a cloud server.
+        # On api.axiom.co, DELETE
+        # /v2/datasets/<id> permanently deletes a
+        # dataset and all its data. The exact
+        # terminal forms gate. Single monitor,
+        # field, and other scoped deletes, routine
+        # Axiom retention trims (a near-zero
+        # maxDuration wipe is a known gap: body
+        # inspection cannot yet tell it from a
+        # routine trim), reads, and the same shapes
+        # on a generic host stay allowed. Other
+        # Better Stack cloud kinds stay ungated
+        # until their exact DELETE paths are
+        # verified from official cloud docs.
+        if delete and (
+                (hostname == "telemetry.betterstack.com"
+                 and len(segments) == 4
+                 and segments[:2] == ["api", "v7"]
+                 and segments[2] == "sources")
+                or (hostname
+                    == "telemetry.betterstack.com"
+                    and len(segments) == 4
+                    and segments[:2] == ["api", "v5"]
+                    and segments[2] == "collectors")
+                or (hostname == "errors.betterstack.com"
+                    and len(segments) == 4
+                    and segments[:3]
+                    == ["api", "v4", "applications"])
+                or (hostname.endswith(
+                        ".betterstackcloud.com")
+                    and len(segments) == 3
+                    and segments[:2] == ["v1", "servers"])
+                or (hostname == "api.axiom.co"
+                    and len(segments) == 3
+                    and segments[:2]
+                    == ["v2", "datasets"])):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -10895,6 +10945,11 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if (cmd == "octopus" and sub[:2] == ["project", "delete"]) \
             or (cmd == "octo"
                 and sub[:1] == ["delete-project"]):
+        hits.append("infra_destroy")
+    # Axiom dataset delete permanently removes
+    # the dataset and all its data. Routine
+    # retention trim and list stay allowed.
+    if cmd == "axiom" and sub[:2] == ["dataset", "delete"]:
         hits.append("infra_destroy")
     # Tekton tkn pipeline/task delete removes the
     # definition estate the way spin pipeline delete

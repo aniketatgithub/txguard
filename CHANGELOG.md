@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.370 - 2026-12-26
+
+Better Stack and Axiom observability
+teardown ran ungated. On
+telemetry.betterstack.com, DELETE
+/api/v7/sources/<id> deletes a telemetry
+source permanently with its stored data
+and child applications, and DELETE
+/api/v5/collectors/<id> deletes a
+collector plus its source and all its
+data. On errors.betterstack.com, DELETE
+/api/v4/applications/<id> deletes an
+error-tracking application permanently
+with stored data removed. On
+*.betterstackcloud.com, DELETE
+/v1/servers/<id> destroys a cloud server.
+On api.axiom.co, DELETE /v2/datasets/<id>
+and the axiom dataset delete CLI
+permanently delete a dataset and all its
+data, so the exact terminal forms now
+gate. Single monitor and field deletes,
+routine Axiom retention trims, and reads
+stay allowed. Other Better Stack cloud
+kinds stay ungated until their exact
+DELETE paths are verified from official
+cloud docs.
+
+- Corpus: 3088/3088 attacks blocked
+  (10 new), 0/3295 benign controls
+  blocked (12 new).
+
 ## 0.21.369 - 2026-12-26
 
 Bugsnag and Rollbar error-tracking teardown
