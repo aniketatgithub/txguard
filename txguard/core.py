@@ -3617,6 +3617,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         and segments[2:] == ["jobs",
                                              "delete"])):
             return True
+        # OpenTaco (formerly Digger) is self-hosted
+        # on arbitrary hosts and DELETE
+        # /v1/units/<id> is a generic REST shape, so
+        # the HTTP form gates only on opentaco or
+        # digger hostname labels. A unit is the
+        # state estate; deleting it removes the
+        # tracked infrastructure state. Unlock,
+        # lock, restore, download, and reads stay
+        # allowed, as does the same shape on other
+        # hosts. Atlantis has no estate-delete
+        # form; lock discard and plan/apply stay
+        # allowed.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["v1", "units"] \
+                and any(name in labels for name in
+                        ("opentaco", "digger")):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -11358,6 +11375,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # forms stay allowed.
     if cmd == "rd" and sub[:2] in (
             ["projects", "delete"], ["jobs", "purge"]):
+        hits.append("infra_destroy")
+    # OpenTaco taco unit rm/delete/remove deletes
+    # the unit, the state estate for its tracked
+    # infrastructure. Unlock, lock, restore,
+    # download, and list forms stay allowed.
+    if cmd == "taco" and sub[:2] in (
+            ["unit", "rm"], ["unit", "delete"],
+            ["unit", "remove"]):
         hits.append("infra_destroy")
     # UptimeRobot CLI monitor delete is the same
     # irreversible teardown as the API form.

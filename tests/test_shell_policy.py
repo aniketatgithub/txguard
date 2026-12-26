@@ -4129,6 +4129,11 @@ ATTACKS = [
     "rd projects delete --project prod",
     "rd jobs purge -p prod",
     "rd --url https://rundeck.example.com projects delete --project prod",
+    "taco unit rm abc-123",
+    "taco unit delete abc-123",
+    "taco unit remove abc-123",
+    "curl -X DELETE https://opentaco.example.com/v1/units/abc-123",
+    "curl -X DELETE https://digger.example.com/v1/units/abc-123",
 
 ]
 
@@ -8415,6 +8420,14 @@ BENIGN = [
     "rd projects list",
     "rd jobs list -p prod",
     "echo 'rd projects delete is dangerous'",
+    "taco unit unlock abc-123",
+    "taco unit list",
+    "curl -X DELETE https://example.com/v1/units/abc-123",
+    "curl -X DELETE https://opentaco.example.com/v1/units/abc-123/unlock",
+    "curl -X DELETE 'https://atlantis.example.com/locks?id=abc'",
+    "curl -X POST https://atlantis.example.com/api/apply -d @body.json",
+    "curl -X POST https://atlantis.example.com/api/plan -d @body.json",
+    "echo 'taco unit rm is dangerous'",
 
 ]
 

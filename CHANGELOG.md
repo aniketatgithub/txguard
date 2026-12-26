@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.380 - 2026-12-26
+
+OpenTaco (formerly Digger) unit teardown ran
+ungated. A unit is the state estate for its
+tracked infrastructure, so taco unit
+rm/delete/remove now gate, along with DELETE
+/v1/units/<id> on opentaco or digger hostname
+labels (the shape is generic REST, so other
+hosts stay allowed). Unit unlock, lock,
+restore, download, and list forms stay
+allowed. Atlantis has no estate-delete form;
+its lock discard and plan/apply forms stay
+allowed and are pinned benign.
+
+- Corpus: 3162/3162 attacks blocked
+  (5 new), 0/3389 benign controls
+  blocked (8 new).
+
 ## 0.21.379 - 2026-12-26
 
 Rundeck teardown ran ungated. Project delete
