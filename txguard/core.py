@@ -3132,6 +3132,19 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments == ["v1"] \
                 and re.search(r"\bpipelineDelete\b", stage):
             return True
+        # AppVeyor CI teardown is API-only: DELETE
+        # /api/projects/<account>/<slug> on
+        # ci.appveyor.com deletes the whole CI
+        # project. The buildcache subpath delete is
+        # rebuildable cache only, and scoped build,
+        # deployment-environment, user, role, and
+        # collaborator deletes, reads, build
+        # triggers, and the same shape on a generic
+        # host stay allowed.
+        if delete and hostname == "ci.appveyor.com" \
+                and len(segments) == 4 \
+                and segments[:2] == ["api", "projects"]:
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

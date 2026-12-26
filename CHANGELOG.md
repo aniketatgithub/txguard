@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.351 - 2026-12-25
+
+AppVeyor CI teardown ran ungated.
+DELETE /api/projects/<account>/<slug>
+on ci.appveyor.com deletes the whole
+CI project. The buildcache subpath
+delete is rebuildable cache only, and
+scoped build deletes, reads, and build
+triggers stay allowed.
+
+- Corpus: 2942/2942 attacks blocked
+  (3 new), 0/3100 benign controls
+  blocked (6 new).
+
 ## 0.21.350 - 2026-12-25
 
 CircleCI and Buildkite CI teardown

@@ -226,7 +226,7 @@ CHANGELOG.md for its history. Reproduce the demo rows with
 |---|---|
 | Demo attacks blocked (freeze drop, secret exfiltration, MCP rug pull) | 3/3 |
 | Bench attack scenarios blocked (6 encoded-secret egress, 8 shell spelling variants) | 24/24 |
-| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 2939/2939 attacks blocked, 0/3094 benign controls blocked |
+| Shell denylist corpus (split/long flags, $IFS, quote splices, wrappers, variables, pipe-to-interpreter, find -delete, force push, infra destroy) | 2942/2942 attacks blocked, 0/3100 benign controls blocked |
 | Benign legit tool calls falsely blocked | 0/60 |
 | Rollback restores hash-identical state | yes, verified by SHA-256 |
 | Rollback with a concurrent human edit | human edit preserved, conflict reported, hash mismatch explained |
@@ -611,8 +611,8 @@ hashes, and the before-image blobs undo needs.
   denylist normalizes spelling variants ($IFS, quote/backslash
   splices, hex quoting, variable expansion) and matches on command
   position, so `echo 'rm -rf / is dangerous'` runs while
-  `a=rm; $a -rf /` does not; the measured corpus is 2939/2939 attacks
-  blocked, 0/3094 benign controls. It is still a seatbelt, not
+  `a=rm; $a -rf /` does not; the measured corpus is 2942/2942 attacks
+  blocked, 0/3100 benign controls. It is still a seatbelt, not
   containment: writing a script file and running it, an interpreter
   API the list does not name, or deeper encoding gets past any
   denylist. Recursive force delete and whole-stack infra destroy
