@@ -3580,6 +3580,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[-1] in ("delete",
                                      "bulk_delete"):
             return True
+        # incident.io catalog and schedule teardown
+        # is API-only on api.incident.io: DELETE
+        # /v3/catalog_types/<id> (and the deprecated
+        # v2 form) archives a catalog type with all
+        # its entries, POST
+        # /v3/catalog_entries/actions/bulk_archive
+        # archives up to 250 entries of one type in
+        # one request, and DELETE /v2/schedules/<id>
+        # archives an on-call schedule. The official
+        # API reference documents no unarchive or
+        # restore endpoint for types or schedules,
+        # so the exact terminal forms gate. Single
+        # catalog entry archive, escalation path,
+        # incident role, severity, schedule override
+        # and replica deletes, incident create and
+        # edit, schedule create, update and preview,
+        # reads, and the same shapes on a generic
+        # host stay allowed. FireHydrant incident
+        # archive is reversible and its service and
+        # runbook delete paths are unverified, so
+        # nothing gates there.
+        if hostname == "api.incident.io" and (
+                (delete and len(segments) == 3
+                 and ((segments[0] in ("v2", "v3")
+                       and segments[1]
+                       == "catalog_types")
+                      or segments[:2]
+                      == ["v2", "schedules"]))
+                or (method == "POST"
+                    and segments
+                    == ["v3", "catalog_entries",
+                        "actions", "bulk_archive"])):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

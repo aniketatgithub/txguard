@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.367 - 2026-12-26
+
+incident.io catalog and schedule teardown
+ran ungated. DELETE /v3/catalog_types/<id>
+(and the deprecated v2 form) archives a
+catalog type with all its entries, POST
+/v3/catalog_entries/actions/bulk_archive
+archives up to 250 entries of one type in
+one request, and DELETE /v2/schedules/<id>
+archives an on-call schedule, with no
+unarchive or restore endpoint in the
+official API reference, so the exact
+terminal forms now gate on api.incident.io.
+Single catalog entry archive, escalation
+path, incident role, severity, schedule
+override and replica deletes, incident
+create and edit, schedule create, update
+and preview, and reads stay allowed.
+FireHydrant incident archive is reversible
+and its service and runbook delete paths
+are unverified, so nothing gates there.
+
+- Corpus: 3057/3057 attacks blocked
+  (5 new), 0/3255 benign controls
+  blocked (13 new).
+
 ## 0.21.366 - 2026-12-26
 
 SonarQube and SonarCloud project teardown
