@@ -3449,6 +3449,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 or (len(segments) == 4 and segments[2] ==
                     "cluster-workflow-templates")):
             return True
+        # Flagsmith project/environment delete removes
+        # the flag estate for every environment; the
+        # /api/v1/projects/<id> shape is generic (Argo CD
+        # uses it too), so pin the hosted API host and
+        # the numeric project id from the official Go
+        # client (DELETE /projects/<id>/ and
+        # /environments/<apiKey>/ under /api/v1).
+        # Feature/segment deletes and reads stay allowed.
+        if delete and hostname == "api.flagsmith.com" \
+                and segments[:2] == ["api", "v1"] \
+                and len(segments) == 4 and (
+                    (segments[2] == "projects"
+                     and segments[3].isdigit())
+                    or segments[2] == "environments"):
+            return True
+        # Unleash is self-hosted or hosted, so no host
+        # pin exists; the /api/admin/ prefix plus the
+        # terminal projects/environments segment is the
+        # fingerprint. DELETE on those exact paths
+        # removes the project (all toggles) or the
+        # environment estate. Scoped feature/strategy
+        # deletes and reads stay allowed.
+        if delete and segments[:2] == ["api", "admin"] \
+                and len(segments) == 4 \
+                and segments[2] in ("projects", "environments"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -5303,6 +5329,7 @@ _GLOBAL_VALUE_FLAGS = {
     "tkn": {"-n", "--namespace", "--kubeconfig", "--context"},
     "argo": {"-n", "--namespace", "--kubeconfig", "--context",
              "--as", "--as-group"},
+    "flagsmith": {"--api-url"},
     "rancher": {"--profile"},
     "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
@@ -10676,6 +10703,17 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                         ["template", "delete"])
             or (sub[:1] == ["delete"]
                 and ("--all" in sub or "-A" in sub))):
+        hits.append("infra_destroy")
+    # Flagsmith project/environment/organisation
+    # delete removes the flag estate; --api-url is a
+    # global flag and can ride before the subcommand
+    # on self-hosted instances. Feature/segment
+    # deletes, environment key delete, flag override
+    # deletes, and list/get stay allowed.
+    if cmd == "flagsmith" and sub[:2] in (
+            ["project", "delete"], ["environment", "delete"],
+            ["env", "delete"], ["organisation", "delete"],
+            ["org", "delete"]):
         hits.append("infra_destroy")
     if cmd == "flux" and (sub[:1] == ["uninstall"]
                           or sub[:2] in (["delete", "kustomization"],

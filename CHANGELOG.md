@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.363 - 2026-12-26
+
+Flagsmith and Unleash feature-flag teardown
+ran ungated. flagsmith project, environment
+(env), and organisation (org) delete remove
+the flag estate, so they now gate, with the
+global --api-url flag stripped when it rides
+before the subcommand. The HTTP forms gate
+too: DELETE /api/v1/projects/<id> and
+/api/v1/environments/<key> on
+api.flagsmith.com (host-pinned, the project
+path shape is generic), and DELETE
+/api/admin/projects/<id> and
+/api/admin/environments/<name> on any host
+(Unleash is self-hosted, the /api/admin/
+prefix is the fingerprint). Feature and
+segment deletes, environment key delete,
+flag override deletes, scoped feature
+deletes, and reads stay allowed.
+
+- Corpus: 3031/3031 attacks blocked
+  (9 new), 0/3214 benign controls
+  blocked (10 new).
+
 ## 0.21.362 - 2026-12-26
 
 Argo Workflows teardown ran ungated. argo
