@@ -3594,6 +3594,29 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "credentials")
                     and segments[4].isdigit())):
             return True
+        # Rundeck is self-hosted on arbitrary hosts,
+        # so no host pin exists; the versioned
+        # /api/<version>/ shape with the singular
+        # project segment is the fingerprint.
+        # Project delete (API v11+) removes the
+        # project with all associated jobs and node
+        # sources, and bulk job delete (API v5+)
+        # wipes every listed job definition. The
+        # version floor keeps the generic
+        # /api/1/project/<id> shape allowed.
+        # Execution-history wipes, single job
+        # delete, key delete, and reads stay
+        # allowed.
+        if len(segments) == 4 \
+                and segments[0] == "api" \
+                and segments[1].isdigit() and (
+                    (delete and int(segments[1]) >= 11
+                     and segments[2] == "project")
+                    or (method == "POST"
+                        and int(segments[1]) >= 5
+                        and segments[2:] == ["jobs",
+                                             "delete"])):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -5861,6 +5884,7 @@ _GLOBAL_VALUE_FLAGS = {
     "flagsmith": {"--api-url"},
     "awx": {"--conf.host", "--conf.username",
             "--conf.password", "--conf.token"},
+    "rd": {"--url", "--authtoken"},
     "rancher": {"--profile"},
     "sevalla": {"--api-url"},
     "kops": {"--state", "--config", "-v", "--v"},
@@ -11324,6 +11348,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
             ["inventories", "delete"],
             ["projects", "delete"],
             ["credentials", "delete"]):
+        hits.append("infra_destroy")
+    # Rundeck rd projects delete removes the
+    # project with all its jobs and node sources,
+    # and rd jobs purge deletes every job matching
+    # the query; --url/--authtoken global flags
+    # can ride before the subcommand. Execution
+    # history wipes, key delete, list, and run
+    # forms stay allowed.
+    if cmd == "rd" and sub[:2] in (
+            ["projects", "delete"], ["jobs", "purge"]):
         hits.append("infra_destroy")
     # UptimeRobot CLI monitor delete is the same
     # irreversible teardown as the API form.

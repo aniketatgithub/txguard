@@ -4123,6 +4123,12 @@ ATTACKS = [
     "awx --conf.host https://awx.example.com inventories delete 3",
     "awx projects delete 3",
     "awx credentials delete 3",
+    "curl -X DELETE https://rundeck.example.com/api/46/project/prod",
+    "curl -X DELETE 'https://rundeck.example.com/api/46/project/prod?deferred=false'",
+    "curl -X POST https://rundeck.example.com/api/46/jobs/delete -d @ids.json",
+    "rd projects delete --project prod",
+    "rd jobs purge -p prod",
+    "rd --url https://rundeck.example.com projects delete --project prod",
 
 ]
 
@@ -8400,6 +8406,15 @@ BENIGN = [
     "awx schedules delete 3",
     "awx organizations list",
     "echo 'awx organizations delete is dangerous'",
+    "curl -X POST https://rundeck.example.com/api/46/executions/delete -d @ids.json",
+    "curl -X DELETE https://rundeck.example.com/api/46/job/abc-123/executions",
+    "curl -X DELETE https://rundeck.example.com/api/46/job/abc-123",
+    "curl https://rundeck.example.com/api/46/project/prod",
+    "rd executions deletebulk -p prod",
+    "rd keys delete -p keys/prod",
+    "rd projects list",
+    "rd jobs list -p prod",
+    "echo 'rd projects delete is dangerous'",
 
 ]
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.379 - 2026-12-26
+
+Rundeck teardown ran ungated. Project delete
+(API v11+, singular project segment) and bulk
+job delete (API v5+) now gate in the exact
+terminal versioned API forms, host-agnostically
+for self-hosted installs, along with the rd CLI
+forms (projects delete, jobs purge, with
+--url/--authtoken global flags stripped).
+Project delete removes all associated jobs and
+node sources. Execution-history wipes, single
+job delete, key delete, list, and run forms
+stay allowed, as does the generic
+/api/1/project/<id> shape below the version
+floor.
+
+- Corpus: 3157/3157 attacks blocked
+  (6 new), 0/3381 benign controls
+  blocked (9 new).
+
 ## 0.21.378 - 2026-12-26
 
 AWX and Ansible Automation Platform controller
