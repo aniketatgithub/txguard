@@ -3327,6 +3327,46 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         "release", "folders"] \
                         and len(tail) >= 3:
                     return True
+        # Harness and Screwdriver CI teardown is
+        # API-only. Harness is host-pinned to
+        # app.harness.io, with an optional
+        # /gateway prefix: DELETE
+        # /ng/api/organizations/<id> deletes the
+        # organization, DELETE
+        # /ng/api/projects/<id> deletes the
+        # project, and DELETE
+        # /pipeline/api/pipelines/<id> deletes
+        # the pipeline (account/org/project ride
+        # as query params, so the terminal path
+        # shape is stable). Screwdriver is
+        # self-hosted, so no host pin exists:
+        # DELETE /v4/pipelines/<numeric-id>
+        # deletes a single pipeline permanently,
+        # and the v4 prefix plus numeric id is
+        # distinctive enough to gate
+        # host-agnostically at the exact
+        # terminal path. Scoped connector,
+        # environment, service, secret, trigger,
+        # input-set, file-store, filter, and
+        # identity deletes, Screwdriver secret,
+        # cache, and token deletes, reads,
+        # pipeline execute/start/stop/sync, and
+        # the Harness shapes on a generic host
+        # stay allowed.
+        if delete and hostname == "app.harness.io":
+            hn = segments[1:] if segments[:1] == [
+                "gateway"] else segments
+            if len(hn) == 4 and hn[:2] == ["ng", "api"] \
+                    and hn[2] in ("organizations",
+                                  "projects"):
+                return True
+            if len(hn) == 4 and hn[:3] == [
+                    "pipeline", "api", "pipelines"]:
+                return True
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["v4", "pipelines"] \
+                and segments[2].isdigit():
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.358 - 2026-12-26
+
+Harness and Screwdriver CI teardown ran
+ungated. Harness is host-pinned to
+app.harness.io, with an optional /gateway
+prefix: DELETE /ng/api/organizations/<id>
+deletes the organization, DELETE
+/ng/api/projects/<id> deletes the project,
+and DELETE /pipeline/api/pipelines/<id>
+deletes the pipeline. Screwdriver is
+self-hosted, so no host pin exists: DELETE
+/v4/pipelines/<numeric-id> deletes a
+single pipeline permanently, gated
+host-agnostically at the exact terminal
+path. Scoped connector, environment,
+service, secret, trigger, and identity
+deletes, Screwdriver secret, cache, and
+token deletes, reads, pipeline
+execute/start/stop/sync, and the Harness
+shapes on a generic host stay allowed.
+
+- Corpus: 2987/2987 attacks blocked
+  (8 new), 0/3165 benign controls
+  blocked (11 new).
+
 ## 0.21.357 - 2026-12-26
 
 Azure DevOps HTTP teardown ran ungated
