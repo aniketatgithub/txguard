@@ -4139,6 +4139,11 @@ ATTACKS = [
     "env0 destroy",
     "curl -X POST https://api.env0.com/environments/abc-123/destroy",
     "curl -d @body.json https://api.env0.com/environments/abc-123/destroy",
+    "scalr delete-workspace ws-123",
+    "scalr delete-environment env-123",
+    "curl -X DELETE https://acme.scalr.io/api/iacp/v3/workspaces/ws-123",
+    "curl -X DELETE https://acme.scalr.io/api/iacp/v3/environments/env-123",
+    "curl --request DELETE https://other.scalr.io/api/iacp/v3/workspaces/ws-456",
 
 ]
 
@@ -8440,6 +8445,14 @@ BENIGN = [
     "curl -X POST https://example.com/environments/abc-123/destroy",
     "curl https://api.env0.com/environments/abc-123",
     "echo 'env0 environment destroy is dangerous'",
+    "curl https://acme.scalr.io/api/iacp/v3/workspaces/ws-123",
+    "curl https://acme.scalr.io/api/iacp/v3/environments/env-123",
+    "curl -X POST https://acme.scalr.io/api/iacp/v3/runs -d @body.json",
+    "curl -X POST https://acme.scalr.io/api/iacp/v3/workspaces -d @body.json",
+    "curl -X DELETE https://acme.scalr.io/api/iacp/v3/variables/var-123",
+    "curl -X DELETE https://example.com/api/iacp/v3/workspaces/ws-123",
+    "curl -X DELETE https://acme.scalr.io/api/iacp/v3/workspaces/ws-123/extra",
+    "echo 'scalr delete-workspace is dangerous'",
 
 ]
 

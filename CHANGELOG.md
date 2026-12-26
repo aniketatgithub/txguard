@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.382 - 2026-12-26
+
+Scalr workspace and environment delete ran
+ungated. Workspace delete removes the state
+estate for its tracked infrastructure, and
+environment delete cascades its workspaces.
+The CLI forms (delete-workspace and
+delete-environment) now gate, along with the
+exact terminal DELETE
+/api/iacp/v3/workspaces/<id> and
+/environments/<id> forms on account
+subdomains of scalr.io. A destroy run is
+body-shaped (is-destroy on POST /runs) and
+stays a known gap; normal run creates,
+scoped variable deletes, and reads stay
+allowed.
+
+- Corpus: 3172/3172 attacks blocked
+  (5 new), 0/3404 benign controls
+  blocked (8 new).
+
 ## 0.21.381 - 2026-12-26
 
 env0 environment destroy ran ungated. It

@@ -3648,6 +3648,22 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[0] == "environments" \
                 and segments[2] == "destroy":
             return True
+        # Scalr workspace delete removes the state
+        # estate for its tracked infrastructure and
+        # environment delete cascades its workspaces.
+        # The exact terminal DELETE forms gate on
+        # account subdomains of the SaaS host. A
+        # destroy run is body-shaped (is-destroy on
+        # POST /runs) and stays a known gap; normal
+        # run creates, scoped variable deletes, and
+        # reads stay allowed.
+        if delete and (hostname == "scalr.io"
+                       or hostname.endswith(".scalr.io")) \
+                and len(segments) == 5 \
+                and segments[:3] == ["api", "iacp", "v3"] \
+                and segments[3] in ("workspaces",
+                                    "environments"):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -11407,6 +11423,12 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "env0" and (sub[:2] == [
             "environment", "destroy"]
             or sub[:1] == ["destroy"]):
+        hits.append("infra_destroy")
+    # Scalr CLI delete-workspace removes the state
+    # estate and delete-environment cascades its
+    # workspaces. Reads and run forms stay allowed.
+    if cmd == "scalr" and sub[:1] in (
+            ["delete-workspace"], ["delete-environment"]):
         hits.append("infra_destroy")
     # UptimeRobot CLI monitor delete is the same
     # irreversible teardown as the API form.
