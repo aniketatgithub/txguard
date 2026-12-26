@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.369 - 2026-12-26
+
+Bugsnag and Rollbar error-tracking teardown
+ran ungated. On api.bugsnag.com and
+api.bugsnag.smartbear.com, with or without
+the /2 prefix, DELETE /projects/<id> deletes
+the project with all errors and settings,
+DELETE /organizations/<id> deletes the org
+with all projects, and DELETE
+/projects/<id>/errors deletes every error in
+the project, so the exact terminal forms now
+gate. On api.rollbar.com, DELETE
+/api/1/project/<id> permanently deletes the
+project with every item and occurrence, so it
+gates too. Single error and occurrence
+deletes, api_key regeneration, collaborator,
+team, saved-search, feature-flag,
+access-token, and notification-rule deletes,
+item PATCH, and reads stay allowed.
+
+- Corpus: 3078/3078 attacks blocked
+  (14 new), 0/3283 benign controls
+  blocked (18 new).
+
 ## 0.21.368 - 2026-12-26
 
 Rootly incident-management teardown ran

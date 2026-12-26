@@ -3652,6 +3652,45 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                             "entities",
                             "bulk_delete"])))):
             return True
+        # Bugsnag and Rollbar error-tracking teardown
+        # is API-only. On api.bugsnag.com and
+        # api.bugsnag.smartbear.com (Data Access API
+        # v2, with or without the /2 prefix), DELETE
+        # /projects/<id> deletes the project with all
+        # errors, events, and settings and kills the
+        # notifier key, DELETE /organizations/<id>
+        # deletes the org with all projects and
+        # collaborators, and DELETE
+        # /projects/<id>/errors deletes every error
+        # in the project, documented irreversible
+        # with no filters. On api.rollbar.com, DELETE
+        # /api/1/project/<id> permanently deletes the
+        # project with every item and occurrence and
+        # kills its access tokens. The exact terminal
+        # forms gate. Single error, event, and
+        # occurrence deletes, api_key and auth_token
+        # regeneration, collaborator, team,
+        # saved-search, feature-flag, access-token,
+        # and notification-rule deletes, item PATCH,
+        # reads, and the same shapes on a generic
+        # host stay allowed.
+        if delete and hostname in (
+                "api.bugsnag.com",
+                "api.bugsnag.smartbear.com"):
+            rest = segments[1:] if segments[:1] == ["2"] \
+                else segments
+            if (len(rest) == 2
+                    and rest[0] in ("projects",
+                                    "organizations")) \
+                    or (len(rest) == 3
+                        and rest[0] == "projects"
+                        and rest[2] == "errors"):
+                return True
+        if delete and hostname == "api.rollbar.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "1",
+                                     "project"]:
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
