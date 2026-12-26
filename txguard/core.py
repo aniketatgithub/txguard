@@ -3094,6 +3094,44 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[0] == "workspaces" \
                 and segments[2] == "projects":
             return True
+        # CircleCI and Buildkite CI teardown is
+        # API-only: DELETE /api/v2/project/<slug> on
+        # circleci.com deletes the project and its
+        # complete build history (the vcs/org/repo
+        # slug may ride raw or URL-escaped), and
+        # DELETE /api/v2/organization/<id> deletes
+        # the organization. On Buildkite, DELETE
+        # /v2/organizations/<org>/pipelines/<slug>
+        # on api.buildkite.com and the GraphQL
+        # pipelineDelete mutation on
+        # graphql.buildkite.com delete the pipeline;
+        # archive is the reversible form. Scoped
+        # context, envvar, checkout-key, schedule,
+        # member, and trigger deletes, reads, build
+        # triggers, and the same shapes on a generic
+        # host stay allowed.
+        if delete and hostname == "circleci.com" \
+                and segments[:2] == ["api", "v2"] \
+                and len(segments) >= 4 \
+                and ((segments[2] == "organization"
+                      and len(segments) == 4)
+                     or (segments[2] == "project"
+                         and sum(seg.lower().count("%2f")
+                                 + 1
+                                 for seg in segments[3:])
+                         == 3)):
+            return True
+        if delete and hostname == "api.buildkite.com" \
+                and len(segments) == 5 \
+                and segments[0] == "v2" \
+                and segments[1] == "organizations" \
+                and segments[3] == "pipelines":
+            return True
+        if method == "POST" \
+                and hostname == "graphql.buildkite.com" \
+                and segments == ["v1"] \
+                and re.search(r"\bpipelineDelete\b", stage):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted

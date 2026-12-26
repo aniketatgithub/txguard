@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.350 - 2026-12-25
+
+CircleCI and Buildkite CI teardown
+ran ungated. DELETE
+/api/v2/project/<slug> on
+circleci.com deletes the project and
+its complete build history (raw or
+URL-escaped slug), and DELETE
+/api/v2/organization/<id> deletes the
+organization. DELETE
+/v2/organizations/<org>/pipelines/<slug>
+on api.buildkite.com and the GraphQL
+pipelineDelete mutation delete the
+pipeline. Scoped context, envvar,
+checkout-key, member, and trigger
+deletes, reads, build triggers, and
+pipeline archive stay allowed.
+
+- Corpus: 2939/2939 attacks blocked
+  (6 new), 0/3094 benign controls
+  blocked (11 new).
+
 ## 0.21.349 - 2026-12-25
 
 aaPanel site teardown over HTTP ran
