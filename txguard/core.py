@@ -3185,6 +3185,22 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and re.search(r"(?<![\w-])remove=true"
                               r"(?![\w-])", query, re.I):
             return True
+        # GoCD CI teardown is API-only and
+        # self-hosted, so no host pin exists:
+        # DELETE /go/api/admin/pipelines/<name>
+        # deletes the pipeline from the config
+        # estate. The /go/api/admin/ fingerprint
+        # is distinctive enough to gate
+        # host-agnostically at the exact terminal
+        # path. Pipeline-group, template,
+        # environment, agent, and other scoped
+        # admin deletes, pause/trigger/cancel,
+        # and reads stay allowed.
+        if delete and len(segments) == 5 \
+                and segments[:4] == ["go", "api",
+                                     "admin",
+                                     "pipelines"]:
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
@@ -5140,7 +5156,8 @@ _GLOBAL_VALUE_FLAGS = {
                "--scope", "--team"},
     "netlify": {"-a", "--auth", "--cwd", "--site"},
     "fly": {"-a", "--app", "-c", "--config", "-o", "--org",
-            "-r", "--region", "-t", "--access-token"},
+            "-r", "--region", "-t", "--access-token",
+            "--target"},
     "flyctl": {"-a", "--app", "-c", "--config", "-o", "--org",
                "-r", "--region", "-t", "--access-token"},
     "ngrok": {"--config", "--log", "--log-format", "--log-level",
@@ -10311,6 +10328,23 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # CLI-only: sem delete project <name>. Scoped
     # sem deletes and reads stay allowed.
     if cmd == "sem" and sub[:2] == ["delete", "project"]:
+        hits.append("infra_destroy")
+    # Concourse teardown is CLI-only: fly
+    # destroy-pipeline (alias dp) removes the
+    # pipeline with all collected data incl.
+    # build history and resource versions, and
+    # fly destroy-team (alias dt) removes the
+    # team with all its pipelines. The binary
+    # name is shared with Fly.io, whose CLI has
+    # no destroy-pipeline/dp/destroy-team/dt
+    # subcommands, and -t/--target is the
+    # Concourse global target flag. Pause,
+    # archive (logs retained), set-pipeline,
+    # delete-target (local CLI config), and
+    # reads stay allowed.
+    if cmd == "fly" and sub[:1] in (
+            ["destroy-pipeline"], ["dp"],
+            ["destroy-team"], ["dt"]):
         hits.append("infra_destroy")
     # Argo CD app delete cascades by default: the app
     # plus every managed resource. The record-only

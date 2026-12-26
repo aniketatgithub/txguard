@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.354 - 2026-12-26
+
+GoCD and Concourse CI teardown ran
+ungated. DELETE /go/api/admin/pipelines/
+<name> deletes the GoCD pipeline from the
+config estate; GoCD is self-hosted, so the
+distinctive /go/api/admin/ fingerprint
+gates host-agnostically at the exact
+terminal path. Concourse teardown is
+CLI-only: fly destroy-pipeline (alias dp)
+removes the pipeline with all collected
+data incl. build history and resource
+versions, and fly destroy-team (alias dt)
+removes the team with all its pipelines;
+-t/--target is now a fly global value flag
+so the target form cannot slip past.
+Pipeline-group, template, and other scoped
+admin deletes, pause, archive, and reads
+stay allowed. Buildbot has no documented
+builder/project delete endpoint, so no
+Buildbot form gates.
+
+- Corpus: 2956/2956 attacks blocked
+  (6 new), 0/3124 benign controls
+  blocked (8 new).
+
 ## 0.21.353 - 2026-12-25
 
 Drone, Woodpecker, and Semaphore CI

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "txguard"
-version = "0.21.353"
+version = "0.21.354"
 description = "AI agent safety flight recorder with verified undo and rollback: Claude Code hooks, MCP tool calls, hash-chained audit journal, deterministic policy checks"
 readme = "README.md"
 license = "MIT"
