@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.364 - 2026-12-26
+
+Honeycomb and New Relic observability
+teardown ran ungated. DELETE
+/1/datasets/<slug> and DELETE
+/2/teams/<team>/environments/<id> on
+api.honeycomb.io and api.eu1.honeycomb.io
+irreversibly wipe the telemetry estate, so
+they now gate, along with the PUT/PATCH
+that sets delete_protected false, the
+arming move deletion protection requires
+first. New Relic DELETE
+/v2/alerts_policies/<id>.json on
+api.newrelic.com and api.eu.newrelic.com
+gates too: policies cannot be disabled, so
+delete is the only off switch. The
+NerdGraph entityDelete and
+agentApplicationDelete mutations gate in
+the POST /graphql body on those hosts.
+Column, trigger, condition, and synthetics
+deletes, dashboard delete (undelete
+exists), NRQL queries, protection-on
+updates, and reads stay allowed.
+
+- Corpus: 3039/3039 attacks blocked
+  (8 new), 0/3224 benign controls
+  blocked (10 new).
+
 ## 0.21.363 - 2026-12-26
 
 Flagsmith and Unleash feature-flag teardown

@@ -3475,6 +3475,55 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[2] in ("projects", "environments"):
             return True
+        # Honeycomb dataset/environment delete is
+        # irreversible and wipes the whole telemetry
+        # estate; deletion protection is on by default,
+        # so the PUT/PATCH that sets delete_protected
+        # false on those hosts is the arming move and
+        # gates too (body-inspection precedent: Linear
+        # permanentlyDelete). Column/trigger/SLO/board/
+        # API-key deletes, reads, and protection-on
+        # updates stay allowed.
+        if hostname in ("api.honeycomb.io",
+                        "api.eu1.honeycomb.io") and (
+                (delete and (
+                    (len(segments) == 3
+                     and segments[:2] == ["1", "datasets"])
+                    or (len(segments) == 5
+                        and segments[0] == "2"
+                        and segments[1] == "teams"
+                        and segments[3] == "environments")))
+                or (method in ("PUT", "PATCH")
+                    and re.search(
+                        r'delete_protected"?\s*[:=]\s*"?false\b',
+                        stage))):
+            return True
+        # New Relic alert-policy delete silences the
+        # alerting estate and policies cannot be
+        # disabled, so delete is the only off switch
+        # (Datadog monitor precedent). NerdGraph
+        # entityDelete/agentApplicationDelete
+        # permanently delete application entities;
+        # gate the mutation names in the POST body on
+        # the pinned hosts (Linear/Monday GraphQL
+        # precedent). Dashboard delete (undelete
+        # exists), synthetics/condition/channel
+        # deletes, NRQL queries, and reads stay
+        # allowed.
+        if hostname in ("api.newrelic.com",
+                        "api.eu.newrelic.com") and (
+                (delete and len(segments) == 3
+                 and segments[:2] == ["v2",
+                                      "alerts_policies"]
+                 and segments[2].endswith(".json")
+                 and segments[2][:-5].isdigit())
+                or (method == "POST"
+                    and segments == ["graphql"]
+                    and re.search(
+                        r"\b(?:entityDelete|"
+                        r"agentApplicationDelete)\b",
+                        stage))):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
