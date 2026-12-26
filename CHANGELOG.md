@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.366 - 2026-12-26
+
+SonarQube and SonarCloud project teardown
+ran ungated. POST /api/projects/delete
+deletes a project with its analysis
+history irrecoverably, and POST
+/api/projects/bulk_delete wipes up to
+1,000 matching projects, so both exact
+terminal forms now gate host-agnostically
+(SonarQube is self-hosted, with an
+optional single web-context segment).
+Quality gate and profile deletes, branch
+and analysis deletes, create, update_key,
+visibility changes, and reads stay
+allowed. Codecov has no documented API
+delete form, so nothing gates there.
+
+- Corpus: 3052/3052 attacks blocked
+  (5 new), 0/3242 benign controls
+  blocked (8 new).
+
 ## 0.21.365 - 2026-12-26
 
 UptimeRobot, Pingdom, and Checkly check

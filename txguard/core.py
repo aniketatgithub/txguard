@@ -3556,6 +3556,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v1", "checks"]:
             return True
+        # SonarQube and SonarCloud project teardown
+        # is API-only and SonarQube is self-hosted,
+        # so no host pin exists: POST
+        # /api/projects/delete deletes a project
+        # with its analysis history irrecoverably,
+        # and POST /api/projects/bulk_delete wipes
+        # up to 1,000 matching projects. Sonar uses
+        # POST, not DELETE, and the key rides in
+        # the query or form body, so the terminal
+        # path alone is the destructive verb. An
+        # optional single web-context segment may
+        # precede it (sonar.web.context). Quality
+        # gate and profile deletes, branch and
+        # analysis deletes, create, update_key,
+        # visibility changes, and reads stay
+        # allowed. Codecov has no documented API
+        # delete form, so nothing gates there.
+        if method == "POST" \
+                and len(segments) in (3, 4) \
+                and segments[-3:-1] == ["api",
+                                        "projects"] \
+                and segments[-1] in ("delete",
+                                     "bulk_delete"):
+            return True
         # Gandi domain teardown is API-only: DELETE
         # /v5/domain/domains/<domain> on api.gandi.net
         # deletes the domain registration (restricted
