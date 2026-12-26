@@ -3560,6 +3560,58 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and (hostname.endswith(".grafana.net")
                          or "grafana" in labels))):
             return True
+        # Metabase, Superset, and Redash are
+        # self-hosted on arbitrary hosts, so no host
+        # pin exists. Distinctive forms gate
+        # host-agnostically: Redash data-source
+        # delete (underscore-plural fingerprint,
+        # whole connection estate), Superset bulk
+        # dashboard/chart collection deletes, and
+        # Superset purge of soft-deleted items
+        # (permanent removal). Single database,
+        # dashboard, collection, chart, dataset,
+        # query, and dashboard deletes are generic
+        # REST shapes, so they gate only on
+        # metabase/superset/redash hostname-label
+        # hosts (Grafana folder precedent). Card,
+        # widget, and visualization deletes, soft
+        # archive, restore, and reads stay allowed.
+        if (delete and (
+                (len(segments) == 3
+                 and segments[:2] == ["api", "data_sources"]
+                 and segments[2].isdigit())
+                or (len(segments) == 3
+                    and segments[:2] == ["api", "v1"]
+                    and segments[2] in ("dashboard",
+                                        "chart"))
+                or ("metabase" in labels
+                    and len(segments) == 3
+                    and segments[0] == "api"
+                    and segments[1] in ("database",
+                                        "dashboard",
+                                        "collection")
+                    and segments[2].isdigit())
+                or ("superset" in labels
+                    and len(segments) == 4
+                    and segments[:2] == ["api", "v1"]
+                    and segments[2] in ("database",
+                                        "dashboard",
+                                        "chart",
+                                        "dataset")
+                    and segments[3].isdigit())
+                or ("redash" in labels
+                    and len(segments) == 3
+                    and segments[0] == "api"
+                    and segments[1] in ("queries",
+                                        "dashboards")))) \
+                or (method == "POST"
+                    and len(segments) == 5
+                    and segments[:2] == ["api", "v1"]
+                    and segments[2] in ("chart",
+                                        "dashboard",
+                                        "dataset")
+                    and segments[4] == "purge"):
+            return True
         # Honeycomb dataset/environment delete is
         # irreversible and wipes the whole telemetry
         # estate; deletion protection is on by default,

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.374 - 2026-12-26
+
+Metabase, Superset, and Redash BI teardown
+ran ungated. Distinctive forms now gate on
+any host, since all three are self-hosted:
+Redash DELETE /api/data_sources/<id> (whole
+connection estate), Superset bulk DELETE
+/api/v1/dashboard/ and /api/v1/chart/, and
+Superset POST /api/v1/(chart|dashboard|dataset)/<id>/purge
+(permanent removal of soft-deleted items).
+Single database, dashboard, collection,
+chart, dataset, query, and dashboard deletes
+are generic REST shapes, so they gate only
+on metabase/superset/redash hostname-label
+hosts. Card, widget, and visualization
+deletes, soft archive, restore, and reads
+stay allowed.
+
+- Corpus: 3114/3114 attacks blocked
+  (11 new), 0/3327 benign controls
+  blocked (10 new).
+
 ## 0.21.373 - 2026-12-26
 
 Grafana teardown ran ungated. DELETE
