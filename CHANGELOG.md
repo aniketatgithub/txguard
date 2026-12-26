@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.383 - 2026-12-26
+
+HCP Terraform workspace force delete ran
+ungated. It removes the workspace without
+checking managed resources, orphaning live
+infrastructure Terraform can no longer track.
+The exact terminal DELETE
+/api/v2/workspaces/<id> and
+/api/v2/organizations/<org>/workspaces/<name>
+forms now gate on app.terraform.io and
+app.eu.terraform.io. Safe-delete refuses while
+resources are managed and stays allowed; a
+destroy run is body-shaped (is-destroy on
+POST /runs) and stays a known gap. Normal run
+creates, scoped variable deletes, and reads
+stay allowed.
+
+- Corpus: 3177/3177 attacks blocked
+  (5 new), 0/3412 benign controls
+  blocked (8 new).
+
 ## 0.21.382 - 2026-12-26
 
 Scalr workspace and environment delete ran

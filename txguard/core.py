@@ -3664,6 +3664,29 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[3] in ("workspaces",
                                     "environments"):
             return True
+        # HCP Terraform workspace force delete
+        # removes the workspace without checking
+        # managed resources, orphaning live
+        # infrastructure Terraform can no longer
+        # track. The exact terminal DELETE forms
+        # gate on the SaaS hosts (US and EU).
+        # Safe-delete refuses while resources are
+        # managed, so it stays allowed; a destroy
+        # run is body-shaped (is-destroy on POST
+        # /runs) and stays a known gap. Normal run
+        # creates, scoped variable deletes, and
+        # reads stay allowed.
+        if delete and hostname in (
+                "app.terraform.io",
+                "app.eu.terraform.io") \
+                and ((len(segments) == 4
+                      and segments[:3] == ["api", "v2",
+                                           "workspaces"])
+                     or (len(segments) == 6
+                         and segments[:3] == ["api", "v2",
+                                              "organizations"]
+                         and segments[4] == "workspaces")):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate

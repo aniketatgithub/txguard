@@ -4144,6 +4144,11 @@ ATTACKS = [
     "curl -X DELETE https://acme.scalr.io/api/iacp/v3/workspaces/ws-123",
     "curl -X DELETE https://acme.scalr.io/api/iacp/v3/environments/env-123",
     "curl --request DELETE https://other.scalr.io/api/iacp/v3/workspaces/ws-456",
+    "curl -X DELETE https://app.terraform.io/api/v2/workspaces/ws-123",
+    "curl -X DELETE https://app.terraform.io/api/v2/organizations/acme/workspaces/prod",
+    "curl -X DELETE https://app.eu.terraform.io/api/v2/workspaces/ws-123",
+    "curl --request DELETE https://app.eu.terraform.io/api/v2/organizations/acme/workspaces/prod",
+    "curl -X DELETE https://app.terraform.io/api/v2/workspaces/ws-456",
 
 ]
 
@@ -8453,6 +8458,14 @@ BENIGN = [
     "curl -X DELETE https://example.com/api/iacp/v3/workspaces/ws-123",
     "curl -X DELETE https://acme.scalr.io/api/iacp/v3/workspaces/ws-123/extra",
     "echo 'scalr delete-workspace is dangerous'",
+    "curl https://app.terraform.io/api/v2/workspaces/ws-123",
+    "curl -X POST https://app.terraform.io/api/v2/workspaces/ws-123/actions/safe-delete",
+    "curl -X POST https://app.terraform.io/api/v2/organizations/acme/workspaces/prod/actions/safe-delete",
+    "curl -X POST https://app.terraform.io/api/v2/runs -d @body.json",
+    "curl -X DELETE https://app.terraform.io/api/v2/vars/var-123",
+    "curl -X DELETE https://example.com/api/v2/workspaces/ws-123",
+    "curl -X DELETE https://app.terraform.io/api/v2/workspaces/ws-123/extra",
+    "echo 'terraform workspace force delete is dangerous'",
 
 ]
 
