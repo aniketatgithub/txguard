@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.407 - 2026-12-27
+
+- Cloudinary tag and prefix asset teardown
+  now gates as infra_destroy. Tag delete
+  (DELETE /v1_1/<cloud>/resources/<type>/tags/<tag>
+  exact terminal on api.cloudinary.com) deletes
+  every asset with that tag, permanently. The
+  selector form gates only with an all=true or
+  prefix= selector visible in the query or body,
+  and the cld admin delete_resources_by_prefix
+  CLI form gates too. Explicit public_ids lists,
+  single-asset destroys, Uploadcare file deletes,
+  imgix purges, and generic-host lookalikes stay
+  allowed.
+- Corpus: 3322/3322 attacks blocked
+  (5 new), 0/3650 benign controls
+  blocked (10 new).
+
 ## 0.21.406 - 2026-12-27
 
 - Coralogix team and Mezmo pipeline teardown

@@ -4303,6 +4303,11 @@ ATTACKS = [
     "wget --method=DELETE https://api.us1.coralogix.com/mgmt/openapi/5/aaa/teams/v2/456",
     "curl -X DELETE https://api.mezmo.com/v3/pipeline/abc-123",
     "http DELETE https://api.mezmo.com/v3/pipeline/def-456",
+    "curl -X DELETE https://api.cloudinary.com/v1_1/mycloud/resources/image/tags/prod",
+    "wget --method=DELETE https://api.cloudinary.com/v1_1/mycloud/resources/video/tags/archive",
+    "curl -X DELETE 'https://api.cloudinary.com/v1_1/mycloud/resources/image/upload?all=true'",
+    "curl -X DELETE -d prefix=users/ https://api.cloudinary.com/v1_1/mycloud/resources/image/upload",
+    "cld admin delete_resources_by_prefix users/",
 
 ]
 
@@ -8866,6 +8871,16 @@ BENIGN = [
     "curl https://api.mezmo.com/v3/pipeline/abc-123",
     "curl -X DELETE https://example.com/v3/pipeline/abc-123",
     "echo 'coralogix team and mezmo pipeline delete are dangerous'",
+    "curl -X DELETE 'https://api.cloudinary.com/v1_1/mycloud/resources/image/upload?public_ids[]=a&public_ids[]=b'",
+    "curl https://api.cloudinary.com/v1_1/mycloud/resources/image/tags/prod",
+    "curl -X DELETE https://example.com/v1_1/mycloud/resources/image/tags/prod",
+    "curl -X DELETE https://api.cloudinary.com/v1_1/mycloud/resources/image/tags/prod/extra",
+    "cld admin delete_resources sample1 sample2",
+    "cld uploader destroy sample",
+    "cld admin resources",
+    "curl -X DELETE https://api.uploadcare.com/files/550e8400-e29b-41d4-a716-446655440000/storage/",
+    "curl -X POST https://api.imgix.com/api/v1/purge -d url=https://demo.imgix.net/a.jpg",
+    "echo 'cloudinary tag delete is dangerous'",
 
 ]
 

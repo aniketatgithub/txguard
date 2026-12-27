@@ -1640,6 +1640,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                      or method == "POST" and len(segments) == 4
                      and segments[3] == "clear"):
             return True
+        # Cloudinary: DELETE
+        # /v1_1/<cloud>/resources/<resource_type>/tags/<tag>
+        # deletes every asset with that tag, permanently.
+        # The selector form DELETE
+        # /v1_1/<cloud>/resources/<resource_type>/<type>
+        # gates only with an all=true or prefix= selector
+        # visible in the query or body; an explicit
+        # public_ids list is routine asset cleanup and
+        # stays allowed, as do single-asset destroys and
+        # generic-host lookalikes. The cld
+        # delete_resources_by_prefix CLI form gates in
+        # the CLI table.
+        if delete and hostname == "api.cloudinary.com" \
+                and len(segments) >= 5 \
+                and segments[0] == "v1_1" \
+                and segments[2] == "resources" \
+                and ((len(segments) == 6
+                      and segments[4] == "tags")
+                     or (len(segments) == 5
+                         and re.search(
+                             r"(?<![\w\]-])"
+                             r"(?:all=true|prefix=)"
+                             r'|"all"\s*:\s*true'
+                             r'|"prefix"\s*:',
+                             stage, re.I))):
+            return True
         # CockroachDB Cloud: DELETE /api/v1/clusters/<id>
         # deletes the cluster and all of its data, and
         # deleted clusters cannot be restored. Exact
@@ -9884,6 +9910,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # its records. Listing and search stay allowed.
     if cmd == "algolia" and sub[:2] in (
             ["indices", "delete"], ["indices", "clear"]):
+        hits.append("infra_destroy")
+    # Cloudinary CLI teardown mirrors the API:
+    # `cld admin delete_resources_by_prefix <prefix>`
+    # deletes every asset under the prefix. Deleting
+    # named assets and listing stay allowed.
+    if cmd == "cld" and sub[:2] == [
+            "admin", "delete_resources_by_prefix"]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["bare-metal", "delete"]:
         hits.append("infra_destroy")
