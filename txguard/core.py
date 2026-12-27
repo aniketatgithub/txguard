@@ -2272,6 +2272,31 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                     "notes") \
                 and segments[2] == "bulk":
             return True
+        # Intercom bulk teardown:
+        # POST /companies/bulk/delete on
+        # api.intercom.io (and the EU and
+        # AU regional API hosts) permanently
+        # deletes up to 1,000 listed
+        # companies in one async job; the
+        # official docs say it can't be
+        # reversed. Exact terminal,
+        # host-pinned, method included.
+        # Single company and contact
+        # deletes, reads, creates, and
+        # generic-host lookalikes stay
+        # allowed. HubSpot batch archive
+        # stays allowed too: archived
+        # records can be restored within
+        # 90 days (official HubSpot docs),
+        # matching the trash precedent.
+        if method == "POST" and \
+                hostname in ("api.intercom.io",
+                             "api.eu.intercom.io",
+                             "api.au.intercom.io") \
+                and segments == ["companies",
+                                 "bulk",
+                                 "delete"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

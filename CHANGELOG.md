@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.429 - 2026-12-27
+
+- Intercom bulk teardown now gates
+  as infra_destroy. POST
+  /companies/bulk/delete on
+  api.intercom.io and the EU and AU
+  regional API hosts permanently
+  deletes up to 1,000 listed
+  companies in one async job; the
+  official docs say it can't be
+  reversed. Exact terminal,
+  host-pinned, method included.
+  Single company and contact
+  deletes, reads, creates, and
+  generic-host lookalikes stay
+  allowed. HubSpot batch archive is
+  pinned benign: archived records
+  can be restored within 90 days.
+- Corpus: 3480/3480 attacks blocked
+  (8 new), 0/3918 benign controls
+  blocked (12 new).
+
 ## 0.21.428 - 2026-12-27
 
 - Greenhouse bulk teardown now
