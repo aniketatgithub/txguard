@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.400 - 2026-12-27
+
+Algolia fallback-host and CLI teardown and
+CockroachDB Cloud cluster delete ran ungated.
+Algolia index delete drops the index with all
+records, rules, settings, and synonyms and
+clear deletes all records, so DELETE
+/1/indexes/<name> and POST
+/1/indexes/<name>/clear now also gate on the
+<appId>-1/2/3.algolianet.com fallback write
+hosts, and the CLI forms algolia indices
+delete and algolia indices clear gate as well.
+CockroachDB Cloud DELETE /api/v1/clusters/<id>
+exact terminal now gates on
+cockroachlabs.cloud; a deleted cluster and
+all of its data cannot be restored.
+Single-record and single-database deletes,
+search, creates, generic-host lookalikes, and
+reads stay allowed.
+
+- Corpus: 3291/3291 attacks blocked
+  (7 new), 0/3587 benign controls
+  blocked (9 new).
+
 ## 0.21.399 - 2026-12-27
 
 Codefresh CI teardown ran ungated. Project

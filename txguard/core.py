@@ -1613,14 +1613,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                      or (len(segments) == 2
                          and hostname.endswith(".pinecone.io"))):
             return True
-        # Algolia: DELETE /1/indexes/<name> drops the index,
-        # POST /1/indexes/<name>/clear empties it.
-        if hostname.endswith(".algolia.net") \
+        # Algolia: DELETE /1/indexes/<name> drops the index
+        # with all records, rules, settings, and synonyms,
+        # POST /1/indexes/<name>/clear deletes all records.
+        # Write host is <appId>.algolia.net; the fallback
+        # write hosts are <appId>-1/2/3.algolianet.com.
+        # Single-record deletes and search stay allowed.
+        if hostname.endswith((".algolia.net",
+                              ".algolianet.com")) \
                 and len(segments) >= 3 \
                 and segments[:2] == ["1", "indexes"] \
                 and (delete and len(segments) == 3
                      or method == "POST" and len(segments) == 4
                      and segments[3] == "clear"):
+            return True
+        # CockroachDB Cloud: DELETE /api/v1/clusters/<id>
+        # deletes the cluster and all of its data, and
+        # deleted clusters cannot be restored. Exact
+        # terminal on cockroachlabs.cloud only; single
+        # database/user/backup deletes, creates, scaling,
+        # and reads stay allowed. The ccloud cluster
+        # delete CLI form gates in the CLI table.
+        if delete and hostname == "cockroachlabs.cloud" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1", "clusters"]:
             return True
         # Weaviate: DELETE /v1/schema/<class> drops the class
         # and every object in it.
@@ -9696,6 +9712,13 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # like the gated instance delete. List/get reads and a
     # service-account delete stay allowed.
     if cmd == "ccloud" and sub[:2] == ["cluster", "delete"]:
+        hits.append("infra_destroy")
+    # Algolia CLI teardown mirrors the API:
+    # `algolia indices delete <name>` drops the index
+    # and `algolia indices clear <name>` deletes all
+    # its records. Listing and search stay allowed.
+    if cmd == "algolia" and sub[:2] in (
+            ["indices", "delete"], ["indices", "clear"]):
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["bare-metal", "delete"]:
         hits.append("infra_destroy")

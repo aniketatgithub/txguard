@@ -4256,6 +4256,13 @@ ATTACKS = [
     "wget --method=DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline",
     "codefresh delete project MyProject",
     "codefresh delete pipeline Project/Pipeline",
+    "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products",
+    "curl -X POST https://MYAPP-2.algolianet.com/1/indexes/products/clear",
+    "algolia indices delete products",
+    "algolia indices clear products",
+    "curl -X DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
+    "http DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
+    "wget --method=DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
 
 ]
 
@@ -8739,6 +8746,15 @@ BENIGN = [
     "codefresh get pipelines",
     "codefresh terminate build123",
     "echo 'codefresh delete pipeline is dangerous'",
+    "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products/obj1",
+    "curl -X POST https://MYAPP-1.algolianet.com/1/indexes/products/query -d @body.json",
+    "curl -X DELETE https://example.com/1/indexes/products",
+    "algolia indices list",
+    "curl -X DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123/databases/prod",
+    "curl -X POST https://cockroachlabs.cloud/api/v1/clusters -d @body.json",
+    "curl https://cockroachlabs.cloud/api/v1/clusters/abc123",
+    "curl -X DELETE https://example.com/api/v1/clusters/abc123",
+    "echo 'algolia indices delete and cockroach cluster delete are dangerous'",
 
 ]
 
