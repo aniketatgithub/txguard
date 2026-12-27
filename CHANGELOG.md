@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.420 - 2026-12-27
+
+- Help Scout and Gorgias support
+  teardown now gates as infra_destroy.
+  DELETE /v2/customers/<id> on
+  api.helpscout.net hard-deletes the
+  customer plus microsurvey responses
+  and every conversation they
+  participated in, no undo (official
+  Mailbox API docs, verified at ship).
+  DELETE /api/customers on
+  <subdomain>.gorgias.com permanently
+  deletes every customer in the ID
+  list. Exact terminal and
+  host-pinned. Help Scout conversation,
+  organization, and customer
+  sub-resource deletes, Gorgias single
+  customer, ticket, and macro deletes
+  and merge, Freshdesk ticket, contact,
+  and company deletes (trash and soft
+  delete with restore windows; no bulk
+  or account delete API form verified),
+  creates, reads, and generic-host
+  lookalikes stay allowed.
+- Corpus: 3402/3402 attacks blocked
+  (6 new), 0/3786 benign controls
+  blocked (13 new).
+
 ## 0.21.419 - 2026-12-27
 
 - Mapbox dataset and tileset-source

@@ -1974,6 +1974,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                              "tilesets", "v1",
                              "sources"])):
             return True
+        # Help Scout / Gorgias support
+        # teardown: DELETE /v2/customers/<id>
+        # on api.helpscout.net hard-deletes
+        # the customer plus microsurvey
+        # responses and every conversation
+        # they participated in, no undo
+        # (official Mailbox API docs).
+        # DELETE /api/customers on
+        # <subdomain>.gorgias.com is the bulk
+        # form, permanently deleting every
+        # customer in the ID list. Exact
+        # terminal, host-pinned. Help Scout
+        # conversation, organization, and
+        # customer sub-resource deletes,
+        # Gorgias single customer, ticket,
+        # and macro deletes and merge,
+        # Freshdesk ticket, contact, and
+        # company deletes (trash and soft
+        # delete with restore windows; no
+        # bulk or account delete API form
+        # verified), creates, reads, and
+        # generic-host lookalikes stay
+        # allowed.
+        if delete and hostname == "api.helpscout.net" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "customers"]:
+            return True
+        if delete and hostname.endswith(".gorgias.com") \
+                and segments == ["api", "customers"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
