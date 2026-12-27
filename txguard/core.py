@@ -4070,6 +4070,20 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         if method == "POST" and segments \
                 and segments[-1] == "projects.delete":
             return True
+        # WorkOS organization delete permanently
+        # removes the whole tenant (SSO connections,
+        # directories, memberships) and cannot be
+        # undone: DELETE /organizations/<id> exact
+        # terminal on api.workos.com only. The path
+        # alone is generic, so other hosts stay
+        # allowed, as does the api.workos-test.com
+        # test environment. Single membership
+        # deletes, creates, updates, and reads stay
+        # allowed.
+        if delete and hostname == "api.workos.com" \
+                and len(segments) == 2 \
+                and segments[0] == "organizations":
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

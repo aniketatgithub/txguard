@@ -4239,6 +4239,10 @@ ATTACKS = [
     "curl -X DELETE https://ml.example.com/api/2.0/mlflow/registered-models/delete",
     "curl -X DELETE https://ml.example.com/api/2.0/preview/mlflow/registered-models/delete",
     "curl -X POST https://api.clear.ml/projects.delete",
+    "curl -X DELETE https://api.workos.com/organizations/org_123",
+    "curl --request DELETE https://api.workos.com/organizations/org_123",
+    "http DELETE https://api.workos.com/organizations/org_123",
+    "wget --method=DELETE https://api.workos.com/organizations/org_123",
 
 ]
 
@@ -8697,6 +8701,13 @@ BENIGN = [
     "curl -X DELETE https://ml.example.com/api/2.0/mlflow/model-versions/delete",
     "curl -X POST https://api.clear.ml/projects.create",
     "echo 'mlflow gc and projects.delete are dangerous'",
+    "curl -X DELETE https://api.workos-test.com/organizations/org_123",
+    "curl -X DELETE https://example.com/organizations/org_123",
+    "curl -X DELETE https://api.workos.com/user_management/organization_memberships/om_123",
+    "curl https://api.workos.com/organizations/org_123",
+    "curl -X POST https://api.workos.com/organizations -d @body.json",
+    "curl -X PUT https://api.workos.com/organizations/org_123 -d @body.json",
+    "echo 'workos organization delete is dangerous'",
 
 ]
 

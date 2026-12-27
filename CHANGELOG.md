@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.397 - 2026-12-26
+
+WorkOS organization teardown ran ungated.
+Organization delete permanently removes the
+whole tenant, SSO connections, directories,
+and memberships included, and cannot be
+undone, so DELETE /organizations/<id> exact
+terminal now gates on api.workos.com. The
+path alone is generic, so other hosts and
+the api.workos-test.com test environment
+stay allowed, as do single membership
+deletes, creates, updates, and reads.
+
+- Corpus: 3271/3271 attacks blocked
+  (4 new), 0/3560 benign controls
+  blocked (7 new).
+
 ## 0.21.396 - 2026-12-26
 
 MLflow and ClearML experiment-tracking
