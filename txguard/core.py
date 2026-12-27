@@ -4179,6 +4179,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[1] in ("projects",
                                     "pipelines"):
             return True
+        # Inngest environment archive stops every
+        # function in the environment triggering
+        # (data kept, reversible), and connect-app
+        # delete archives the app, cancels its runs
+        # including step.sleep waits, and stops its
+        # workers: PATCH /v2/envs/<id> only when the
+        # body carries isArchived true, and DELETE
+        # /v2/apps/<app> exact terminal, both on
+        # api.inngest.com only. Unarchive (false),
+        # function archive, sync, creates, and reads
+        # stay allowed. Trigger.dev project delete
+        # cannot be undone (schedules and API keys
+        # stop, queued runs cancelled): DELETE
+        # /api/v1/projects/<ref> exact terminal on
+        # api.trigger.dev only, plus POST
+        # .../branches/archive, which makes a
+        # preview/dev branch permanently read-only.
+        # Single envvar/schedule/dashboard deletes,
+        # run cancel/replay, rename, and reads stay
+        # allowed. CLI forms gate in the CLI table.
+        if hostname == "api.inngest.com" and (
+                (delete and len(segments) == 3
+                 and segments[:2] == ["v2", "apps"])
+                or (method == "PATCH"
+                    and len(segments) == 3
+                    and segments[:2] == ["v2", "envs"]
+                    and re.search(
+                        r'"isArchived"\s*:\s*true',
+                        stage))):
+            return True
+        if hostname == "api.trigger.dev" and (
+                (delete and len(segments) == 4
+                 and segments[:3] == ["api", "v1",
+                                      "projects"])
+                or (method == "POST"
+                    and len(segments) == 6
+                    and segments[:3] == ["api", "v1",
+                                         "projects"]
+                    and segments[4:] == ["branches",
+                                         "archive"])):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,
@@ -11282,6 +11323,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "codefresh" and sub[:2] in (
             ["delete", "project"],
             ["delete", "pipeline"]):
+        hits.append("infra_destroy")
+    # Inngest CLI teardown mirrors the API, but
+    # only with --prod: without it the request
+    # goes to the local Dev Server. delete-app
+    # cancels the app's runs and stops workers;
+    # patch-env --is-archived true stops every
+    # function in the environment triggering.
+    # Unarchive, sync-app, function archive, and
+    # local forms stay allowed.
+    if cmd in ("inngest", "inngest-cli") \
+            and "--prod" in sub and (
+                "delete-app" in sub
+                or ("patch-env" in sub and any(
+                    a in ("--is-archived=true",
+                          "--is-archived=True")
+                    or (a == "--is-archived"
+                        and i + 1 < len(sub)
+                        and sub[i + 1].lower() == "true")
+                    for i, a in enumerate(sub)))):
         hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
     # load balancer, API, distribution, tunnel, Bastion host,

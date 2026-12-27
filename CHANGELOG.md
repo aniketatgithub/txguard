@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.402 - 2026-12-27
+
+- Inngest and Trigger.dev teardown now gates
+  as infra_destroy. Inngest environment archive
+  (PATCH /v2/envs/<id> with isArchived true on
+  api.inngest.com) stops every function in the
+  environment triggering, and connect-app delete
+  (DELETE /v2/apps/<app>) cancels its runs
+  including step.sleep waits and stops workers.
+  The CLI forms gate only with --prod, since
+  without it they hit the local Dev Server.
+  Trigger.dev project delete (DELETE
+  /api/v1/projects/<ref> on api.trigger.dev)
+  cannot be undone, and branch archive makes a
+  preview/dev branch permanently read-only.
+  Unarchive, function archive, sync, single
+  envvar deletes, rename, and reads stay allowed.
+- Corpus: 3302/3302 attacks blocked
+  (6 new), 0/3604 benign controls
+  blocked (11 new).
+
 ## 0.21.401 - 2026-12-27
 
 Vector database teardown behind a proxy ran

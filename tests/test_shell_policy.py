@@ -4267,6 +4267,14 @@ ATTACKS = [
     "wget --method=DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline",
     "codefresh delete project MyProject",
     "codefresh delete pipeline Project/Pipeline",
+    "curl -X PATCH https://api.inngest.com/v2/envs/env_123 "
+    "-d '{\"isArchived\": true}'",
+    "curl -X DELETE https://api.inngest.com/v2/apps/hello-worker",
+    "inngest api --prod delete-app hello-worker",
+    "inngest api --prod patch-env env_123 --is-archived=true",
+    "curl -X DELETE https://api.trigger.dev/api/v1/projects/proj_abc123",
+    "curl -X POST https://api.trigger.dev/api/v1/projects/"
+    "proj_abc123/branches/archive -d '{\"branch\": \"feat\"}'",
     "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products",
     "curl -X POST https://MYAPP-2.algolianet.com/1/indexes/products/clear",
     "algolia indices delete products",
@@ -8769,6 +8777,21 @@ BENIGN = [
     "codefresh get pipelines",
     "codefresh terminate build123",
     "echo 'codefresh delete pipeline is dangerous'",
+    "curl -X PATCH https://api.inngest.com/v2/envs/env_123 "
+    "-d '{\"isArchived\": false}'",
+    "curl https://api.inngest.com/v2/apps/hello-worker",
+    "curl -X POST https://api.inngest.com/v2/apps/hello-worker/"
+    "functions/fn1/archive",
+    "inngest api delete-app hello-worker",
+    "inngest api --prod patch-env env_123 --is-archived=false",
+    "inngest api --prod sync-app hello-worker",
+    "curl -X DELETE https://api.trigger.dev/api/v1/projects/"
+    "proj_abc123/envvars/prod/SECRET",
+    "curl -X PATCH https://api.trigger.dev/api/v1/projects/"
+    "proj_abc123 -d '{\"name\": \"x\"}'",
+    "curl https://api.trigger.dev/api/v1/projects/proj_abc123",
+    "curl -X DELETE https://api.example.com/api/v1/projects/proj_abc123",
+    "echo 'inngest api --prod delete-app is dangerous'",
     "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products/obj1",
     "curl -X POST https://MYAPP-1.algolianet.com/1/indexes/products/query -d @body.json",
     "curl -X DELETE https://example.com/1/indexes/products",
