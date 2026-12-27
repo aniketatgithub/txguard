@@ -4362,10 +4362,26 @@ ATTACKS = [
     "curl -X DELETE https://coda.io/apis/v1/docs/AbCDeFGH -H 'Authorization: Bearer t'",
     "curl -X DELETE https://docs.superhuman.com/apis/v1/docs/AbCDeFGH",
     "wget --method=DELETE https://coda.io/apis/v1/docs/AbCDeFGH",
+    "curl -X DELETE https://app.honeybadger.io/v3/projects/123",
+    "curl -X DELETE https://app.honeybadger.io/v2/projects/123",
+    "wget --method=DELETE https://app.honeybadger.io/v3/projects/123",
+    "hb projects delete --id 123",
+    "curl -X DELETE https://api.raygun.com/v3/applications/abc123",
+    "wget --method=DELETE https://api.raygun.com/v3/applications/abc123",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE https://app.honeybadger.io/v3/projects/123/environments/456",
+    "curl -X DELETE https://app.honeybadger.io/v3/projects/123/faults/456",
+    "curl https://app.honeybadger.io/v3/projects/123",
+    "curl -X DELETE https://example.com/v3/projects/123",
+    "hb projects list",
+    "curl -X DELETE https://api.raygun.com/v3/applications/abc123/deployments/d1",
+    "curl -X DELETE https://api.raygun.com/v3/applications/abc123/source-maps",
+    "curl https://api.raygun.com/v3/applications/abc123",
+    "curl -X POST https://api.raygun.com/v3/applications",
+    "echo 'honeybadger raygun delete is dangerous'",
     "curl -X DELETE 'https://api.bigcommerce.com/stores/abc123/v2/customers?id:in=4,5,6'",
     "curl -X DELETE 'https://api.bigcommerce.com/stores/abc123/v3/customers?id:in=4,5,6'",
     "curl -X DELETE https://api.bigcommerce.com/stores/abc123/v3/customers",

@@ -1883,6 +1883,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[:3] == ["apis", "v1", "docs"]:
             return True
+        # Honeybadger / Raygun teardown: DELETE
+        # /v3/projects/<id> (and the v2 form) on
+        # app.honeybadger.io permanently deletes
+        # the project and all its data. DELETE
+        # /v3/applications/<id> on api.raygun.com
+        # deletes the whole application (separate
+        # applications:delete scope, no API
+        # confirmation; verified in the official
+        # Raygun OpenAPI spec). Exact terminal,
+        # host-pinned. Honeybadger integration,
+        # site, environment, fault, check-in,
+        # dashboard, and deploy deletes, Raygun
+        # deployment and source-map deletes,
+        # creates, updates, reads, and
+        # generic-host lookalikes stay allowed.
+        # Airbrake has no verified project-delete
+        # API, so nothing gates for it.
+        if delete and hostname == "app.honeybadger.io" \
+                and len(segments) == 3 \
+                and segments[0] in ("v2", "v3") \
+                and segments[1] == "projects":
+            return True
+        if delete and hostname == "api.raygun.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v3", "applications"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
@@ -9926,6 +9952,8 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # itself. Read forms and scoped single-key deletes stay
     # allowed; a plain nomad job stop (no -purge) stays allowed.
     if cmd == "supabase" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    if cmd == "hb" and sub[:2] == ["projects", "delete"]:
         hits.append("infra_destroy")
     if cmd in ("fly", "flyctl") and sub[:2] == [
             "volumes", "destroy"]:

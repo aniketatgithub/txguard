@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.417 - 2026-12-27
+
+- Honeybadger and Raygun teardown now
+  gates as infra_destroy. DELETE
+  /v3/projects/<id> and /v2/projects/<id>
+  on app.honeybadger.io permanently
+  deletes the project and all its data,
+  and hb projects delete does the same
+  from the CLI. DELETE
+  /v3/applications/<id> on api.raygun.com
+  deletes the whole application (separate
+  applications:delete scope, no API
+  confirmation; verified in the official
+  Raygun OpenAPI spec). Exact terminal
+  and host-pinned. Honeybadger
+  environment and fault deletes, Raygun
+  deployment and source-map deletes,
+  creates, reads, and generic-host
+  lookalikes stay allowed. Airbrake has
+  no verified project-delete API, so
+  nothing gates for it.
+- Corpus: 3382/3382 attacks blocked
+  (6 new), 0/3750 benign controls
+  blocked (10 new).
+
 ## 0.21.416 - 2026-12-27
 
 - BigCommerce and Coda teardown now gates
