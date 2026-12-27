@@ -4326,6 +4326,9 @@ ATTACKS = [
     "dbos-cloud db destroy mydb",
     "dbos reset",
     "dbos reset -y",
+    "curl -X DELETE https://cloud.activepieces.com/api/v1/projects/p1",
+    "wget --method=DELETE https://cloud.activepieces.com/api/v1/projects/p2",
+    "http DELETE https://cloud.activepieces.com/api/v1/projects/p3",
 
 ]
 
@@ -8929,6 +8932,16 @@ BENIGN = [
     "dbos start",
     "hatchet profile remove prod",
     "echo 'dbos reset is dangerous'",
+    "curl https://cloud.activepieces.com/api/v1/projects/p1",
+    "curl -X POST https://cloud.activepieces.com/api/v1/projects -d '{}'",
+    "curl -X DELETE https://cloud.activepieces.com/api/v1/flows/f1",
+    "curl -X DELETE https://cloud.activepieces.com/api/v1/project-members/m1",
+    "curl -X DELETE https://cloud.activepieces.com/api/v1/projects/p1/extra",
+    "curl -X DELETE https://example.com/api/v1/projects/p1",
+    "curl -X DELETE https://api.zapier.com/v2/zaps/z1",
+    "curl -X DELETE https://api.zapier.com/v2/authentications/a1",
+    "curl https://cloud.activepieces.com/api/v1/projects",
+    "echo 'activepieces project delete is dangerous'",
 
 ]
 

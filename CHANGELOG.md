@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.411 - 2026-12-27
+
+- Activepieces Cloud project teardown now
+  gates as infra_destroy. DELETE
+  /api/v1/projects/<id> on
+  cloud.activepieces.com deletes the whole
+  project estate, so it gates. The self-hosted
+  form is a generic path shape on arbitrary
+  hosts and stays a known gap. Single flow and
+  project-member deletes, creates, and reads
+  stay allowed, as do single Zap and Zapier
+  authentication deletes.
+- Corpus: 3343/3343 attacks blocked
+  (3 new), 0/3690 benign controls
+  blocked (10 new).
+
 ## 0.21.410 - 2026-12-27
 
 - DBOS teardown now gates as infra_destroy.

@@ -1691,6 +1691,21 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[4] in ("deployments",
                                              "clusters"))):
             return True
+        # Activepieces Cloud: DELETE
+        # /api/v1/projects/<id> deletes the whole
+        # project estate (flows, connections, runs);
+        # platform-admin only, hard cleanup follows.
+        # Exact terminal on cloud.activepieces.com
+        # only: the self-hosted form is a generic path
+        # shape with high benign false-positive risk
+        # on arbitrary hosts and stays a known gap.
+        # Single flow, project-member, and template
+        # deletes, creates, and reads stay allowed,
+        # as do single Zap deletes on Zapier.
+        if delete and hostname == "cloud.activepieces.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1", "projects"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
