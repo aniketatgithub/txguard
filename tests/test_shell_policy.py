@@ -4208,6 +4208,11 @@ ATTACKS = [
     "curl --request DELETE https://jira.example.com/rest/api/2/project/PROJ",
     "curl -X DELETE https://api.atlassian.com/ex/jira/abc123/rest/api/3/project/PROJ",
     "curl -X POST https://api.atlassian.com/ex/jira/abc123/rest/api/3/project/PROJ/delete",
+    "curl -X DELETE https://acme.atlassian.net/wiki/rest/api/space/ENG",
+    "curl --request DELETE https://confluence.example.com/rest/api/space/ENG",
+    "curl -X DELETE https://api.atlassian.com/ex/confluence/abc123/wiki/rest/api/space/ENG",
+    "curl -X DELETE https://api.bitbucket.org/2.0/repositories/acme/api",
+    "curl --request DELETE https://bitbucket.example.com/rest/api/1.0/projects/CORE/repos/api",
 
 ]
 
@@ -8609,6 +8614,18 @@ BENIGN = [
     "curl -X DELETE https://acme.atlassian.net/rest/servicedeskapi/organization/7",
     "curl -X DELETE https://acme.atlassian.net/rest/api/3/project/PROJ/extra",
     "echo 'jira project delete is dangerous'",
+    "curl https://acme.atlassian.net/wiki/rest/api/space/ENG",
+    "curl -X POST https://acme.atlassian.net/wiki/rest/api/space -d @body.json",
+    "curl -X PUT https://acme.atlassian.net/wiki/rest/api/space/ENG -d @body.json",
+    "curl -X DELETE https://acme.atlassian.net/wiki/rest/api/content/12345",
+    "curl -X DELETE https://acme.atlassian.net/wiki/rest/api/space/ENG/label",
+    "curl -X DELETE https://acme.atlassian.net/wiki/rest/api/space/ENG/permission/7",
+    "curl -X DELETE https://api.bitbucket.org/2.0/workspaces/acme/projects/CORE",
+    "curl -X DELETE https://api.bitbucket.org/2.0/repositories/acme/api/refs/branches/main",
+    "curl https://api.bitbucket.org/2.0/repositories/acme/api",
+    "curl -X POST https://api.bitbucket.org/2.0/repositories/acme/api -d @body.json",
+    "curl -X DELETE https://bitbucket.example.com/rest/api/1.0/projects/CORE",
+    "echo 'confluence space and bitbucket repo delete are dangerous'",
 
 ]
 

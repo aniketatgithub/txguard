@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.391 - 2026-12-26
+
+Confluence space and Bitbucket repository
+teardown ran ungated. Space delete removes
+the whole space with every page (admin-only
+trash on Cloud, permanently deleted after 60
+days; the v2 API has no space-delete form),
+so the distinctive /rest/api/space/<key>
+shape now gates host-agnostically, including
+the /wiki and api.atlassian.com/ex/confluence
+OAuth prefixes. Bitbucket repository delete
+is documented irreversible, so the Cloud form
+gates on api.bitbucket.org and the Data
+Center /rest/api/1.0/projects/<key>/repos/
+<slug> shape gates host-agnostically. Page
+deletes to trash, space label, permission,
+and theme deletes, empty-project deletes,
+branch deletes, creates, updates, and reads
+stay allowed.
+
+- Corpus: 3241/3241 attacks blocked
+  (5 new), 0/3508 benign controls
+  blocked (12 new).
+
 ## 0.21.390 - 2026-12-26
 
 Jira and Jira Service Management project

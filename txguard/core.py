@@ -3913,6 +3913,53 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and len(jr) == 6
                          and jr[5] == "delete")):
             return True
+        # Confluence space delete removes the whole
+        # space with every page in it (Cloud sends
+        # it to an admin-only trash, permanently
+        # deleted after 60 days; the v2 API has no
+        # space-delete endpoint, so the v1 shape is
+        # the only form). Cloud carries a /wiki
+        # prefix and the api.atlassian.com/ex/
+        # confluence/<cloudId> OAuth prefix; Data
+        # Center is self-hosted on any host, so the
+        # distinctive /rest/api/space/<key> shape
+        # gates host-agnostically. Page deletes to
+        # trash, space label, permission, and theme
+        # deletes under a space, archive updates,
+        # creates, and reads stay allowed.
+        cf = segments[3:] if segments[:2] == [
+            "ex", "confluence"] and len(segments) > 3 \
+            else segments
+        if delete and (
+                (len(cf) == 5
+                 and cf[:4] == ["wiki", "rest", "api",
+                                "space"])
+                or (len(cf) == 4
+                    and cf[:3] == ["rest", "api",
+                                   "space"])):
+            return True
+        # Bitbucket repository delete is documented
+        # irreversible: history, issues, and
+        # pipelines go in one command. Cloud gates
+        # on the fixed api.bitbucket.org host;
+        # Data Center is self-hosted, so its
+        # distinctive /rest/api/1.0/projects/<key>/
+        # repos/<slug> shape gates host-agnostically.
+        # Empty-project deletes (empty by
+        # construction), branch, tag, pull-request,
+        # and comment deletes, creates, and reads
+        # stay allowed.
+        if delete and (
+                (hostname == "api.bitbucket.org"
+                 and len(segments) == 4
+                 and segments[:2] == ["2.0",
+                                      "repositories"])
+                or (len(segments) == 7
+                    and segments[:3] == ["rest", "api",
+                                         "1.0"]
+                    and segments[3] == "projects"
+                    and segments[5] == "repos")):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,
