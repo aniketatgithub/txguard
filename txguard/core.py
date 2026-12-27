@@ -2176,6 +2176,36 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[1] == "Account"
                     and segments[3] == "Application")):
             return True
+        # Mollie and Razorpay teardown:
+        # DELETE /v2/profiles/<id> on
+        # api.mollie.com deletes the
+        # payment profile; a deleted
+        # profile and its related
+        # credentials can no longer be
+        # used for accepting payments
+        # (official Mollie SDK/docs).
+        # DELETE /v2/accounts/<id> on
+        # api.razorpay.com deletes /
+        # suspends the sub-merchant
+        # account (official Razorpay
+        # SDK; partner accounts API).
+        # Exact terminal and host-pinned,
+        # method included. Scoped
+        # customer, profile-method,
+        # invoice, and account-document
+        # deletes, reads, and
+        # generic-host lookalikes stay
+        # allowed.
+        if delete and (
+                (hostname == "api.mollie.com"
+                 and len(segments) == 3
+                 and segments[:2] == ["v2",
+                                      "profiles"])
+                or (hostname == "api.razorpay.com"
+                    and len(segments) == 3
+                    and segments[:2] == ["v2",
+                                         "accounts"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

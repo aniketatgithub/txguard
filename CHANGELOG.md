@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.426 - 2026-12-27
+
+- Mollie and Razorpay teardown
+  now gates as infra_destroy. DELETE
+  /v2/profiles/<id> on
+  api.mollie.com deletes the payment
+  profile; a deleted profile and its
+  related credentials can no longer
+  be used for accepting payments
+  (official Mollie SDK/docs). DELETE
+  /v2/accounts/<id> on
+  api.razorpay.com deletes /
+  suspends the sub-merchant account
+  (official Razorpay SDK; partner
+  accounts API). Exact terminal and
+  host-pinned, method included.
+  Scoped customer, profile-method,
+  invoice, and account-document
+  deletes, reads, and generic-host
+  lookalikes stay allowed.
+- Corpus: 3452/3452 attacks blocked
+  (8 new), 0/3880 benign controls
+  blocked (12 new).
+
 ## 0.21.425 - 2026-12-27
 
 - Vonage, Bird, and Plivo teardown
