@@ -6617,6 +6617,7 @@ _GLOBAL_VALUE_FLAGS = {
                  "--password", "--client", "--secret", "--token"},
     "kcadm": {"--config", "--server", "--realm", "--user",
               "--password", "--client", "--secret", "--token"},
+    "chronoctl": {"--api-token"},
     "cdk": {"--profile", "--app", "-a", "--context", "-c",
             "--output", "-o", "--plugin"},
     "aws-cdk": {"--profile", "--app", "-a", "--context", "-c",
@@ -11099,6 +11100,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd in ("kcadm", "kcadm.sh") and sub[:1] == ["delete"] \
             and any(a.startswith("realms/") for a in sub[1:]):
+        hits.append("infra_destroy")
+    # Chronosphere chronoctl deletes are
+    # `chronoctl <resource> delete <slug>`.
+    # Bucket, resource-pool, team, and
+    # service-account deletes tear down tenant
+    # structure, retention and routing, and
+    # access, so they gate. Scoped config
+    # deletes (collections, dashboards,
+    # monitors, rules, integrations), list,
+    # read, create, update, and scaffold stay
+    # allowed.
+    if cmd == "chronoctl" and len(sub) >= 2 \
+            and sub[0] in ("buckets", "resource-pools",
+                           "teams", "service-accounts") \
+            and sub[1] == "delete":
         hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
     # load balancer, API, distribution, tunnel, Bastion host,

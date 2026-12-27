@@ -4227,6 +4227,11 @@ ATTACKS = [
     "http DELETE https://kc.example.com/admin/realms/prod",
     "curl -X DELETE http://127.0.0.1:9180/apisix/admin/upstreams/1?force=true",
     "curl -X DELETE http://127.0.0.1:9180/apisix/admin/services/1?force=true",
+    "chronoctl buckets delete prod",
+    "chronoctl resource-pools delete prod",
+    "chronoctl teams delete core",
+    "chronoctl service-accounts delete ci",
+    "chronoctl --api-token secret buckets delete prod",
 
 ]
 
@@ -8669,6 +8674,14 @@ BENIGN = [
     "curl -X DELETE http://127.0.0.1:9180/apisix/admin/services/1",
     "curl -X DELETE http://127.0.0.1:9180/apisix/admin/routes/1?force=true",
     "echo 'keycloak realm and apisix force delete are dangerous'",
+    "chronoctl collections delete foo",
+    "chronoctl dashboards delete foo",
+    "chronoctl monitors delete foo",
+    "chronoctl drop-rules delete foo",
+    "chronoctl buckets list",
+    "chronoctl buckets read prod",
+    "chronoctl teams list",
+    "echo 'chronoctl buckets delete is dangerous'",
 
 ]
 

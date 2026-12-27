@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.395 - 2026-12-26
+
+Chronosphere chronoctl tenant teardown ran
+ungated. Bucket, resource-pool, team, and
+service-account deletes tear down tenant
+structure, retention and routing, and
+access, so `chronoctl <resource> delete
+<slug>` now gates for those four resources,
+including with a leading --api-token flag.
+Scoped config deletes (collections,
+dashboards, monitors, rules, integrations),
+list, read, create, update, and scaffold
+stay allowed.
+
+- Corpus: 3260/3260 attacks blocked
+  (5 new), 0/3545 benign controls
+  blocked (8 new).
+
 ## 0.21.394 - 2026-12-26
 
 Keycloak realm teardown and APISIX forced
