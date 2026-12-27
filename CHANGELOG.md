@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.430 - 2026-12-27
+
+- Kustomer bulk teardown now gates
+  as infra_destroy. DELETE
+  /v1/customers/bulk,
+  /v1/conversations/bulk, and
+  /v1/klasses/<name>/bulk on the
+  org API host (<org>.api.
+  kustomerapp.com) delete up to
+  100 listed records per request
+  in one async job; the official
+  help center says deleting
+  customers, conversations, and
+  KObjects is permanent and cannot
+  be undone. Exact terminal,
+  host-pinned, method included.
+  Single customer and conversation
+  deletes, bulk creates and
+  updates, merges, reads, and
+  generic-host lookalikes stay
+  allowed.
+- Corpus: 3492/3492 attacks blocked
+  (12 new), 0/3932 benign controls
+  blocked (14 new).
+
 ## 0.21.429 - 2026-12-27
 
 - Intercom bulk teardown now gates

@@ -2297,6 +2297,41 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                  "bulk",
                                  "delete"]:
             return True
+        # Kustomer bulk teardown:
+        # DELETE /v1/customers/bulk,
+        # /v1/conversations/bulk, and
+        # /v1/klasses/<name>/bulk on the
+        # org host (<org>.api.
+        # kustomerapp.com) delete up to
+        # 100 listed records per request
+        # in one async job; the official
+        # help center says deleting
+        # customers, conversations, and
+        # KObjects is permanent and
+        # cannot be undone. Exact
+        # terminal, host-pinned to the
+        # kustomerapp.com API hosts,
+        # method included. Single
+        # customer and conversation
+        # deletes, bulk creates and
+        # updates, merges, reads, and
+        # generic-host lookalikes stay
+        # allowed.
+        if delete and \
+                (hostname == "api.kustomerapp.com"
+                 or hostname.endswith(
+                     ".api.kustomerapp.com")) \
+                and ((len(segments) == 3
+                      and segments[0] == "v1"
+                      and segments[1] in (
+                          "customers",
+                          "conversations")
+                      and segments[2] == "bulk")
+                     or (len(segments) == 4
+                         and segments[0] == "v1"
+                         and segments[1] == "klasses"
+                         and segments[3] == "bulk")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
