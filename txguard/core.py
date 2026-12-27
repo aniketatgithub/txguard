@@ -2100,6 +2100,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "bulk_action",
                                      "delete"])):
             return True
+        # Replicate and EasyPost teardown:
+        # DELETE /v1/models/<owner>/<name>/
+        # versions/<version_id> on
+        # api.replicate.com deletes the
+        # model version and all associated
+        # predictions including all output
+        # files (official Replicate docs,
+        # verified at scope). DELETE
+        # /v2/users/<id> on api.easypost.com
+        # removes a child sub-account with
+        # its own carrier credentials,
+        # analytics, and reports, with no
+        # restore documented (official
+        # EasyPost docs). Exact terminal
+        # and host-pinned, method included.
+        # Replicate model delete (private
+        # only, zero versions left),
+        # deployment and file deletes,
+        # EasyPost carrier-account, webhook,
+        # and tracker deletes, reads, and
+        # generic-host lookalikes stay
+        # allowed. Shippo stays ungated:
+        # no account teardown API form.
+        if delete and (
+                (hostname == "api.replicate.com"
+                 and len(segments) == 6
+                 and segments[0] == "v1"
+                 and segments[1] == "models"
+                 and segments[4] == "versions")
+                or (hostname == "api.easypost.com"
+                    and len(segments) == 3
+                    and segments[:2] == ["v2",
+                                         "users"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

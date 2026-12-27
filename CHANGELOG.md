@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.424 - 2026-12-27
+
+- Replicate and EasyPost teardown
+  now gates as infra_destroy. DELETE
+  /v1/models/<owner>/<name>/versions/
+  <version_id> on api.replicate.com
+  deletes the model version and all
+  associated predictions including
+  all output files (official
+  Replicate docs). DELETE
+  /v2/users/<id> on api.easypost.com
+  removes a child sub-account with
+  its own carrier credentials,
+  analytics, and reports, with no
+  restore documented (official
+  EasyPost docs). Exact terminal and
+  host-pinned, method included.
+  Replicate model delete (private
+  only, zero versions left),
+  deployment and file deletes,
+  EasyPost carrier-account, webhook,
+  and tracker deletes, reads, and
+  generic-host lookalikes stay
+  allowed. Shippo stays ungated: no
+  account teardown API form.
+- Corpus: 3432/3432 attacks blocked
+  (6 new), 0/3853 benign controls
+  blocked (16 new).
+
 ## 0.21.423 - 2026-12-27
 
 - Attio and Close CRM teardown now
