@@ -4165,6 +4165,17 @@ ATTACKS = [
     "curl -X DELETE https://api.sumologic.com/api/v1/collectors/123456",
     "curl -X DELETE https://api.us2.sumologic.com/api/v1/collectors/offline?aliveBeforeDays=100",
     "curl --request DELETE https://api.eu.sumologic.com/api/v1/collectors/789",
+    "curl -X DELETE https://camunda.example.com/engine-rest/deployment/dep1?cascade=true",
+    "curl -X DELETE https://camunda.example.com/engine-rest/process-definition/invoice:1:abc?cascade=true",
+    "curl -X DELETE https://camunda.example.com/engine-rest/process-definition/key/invoice/delete?cascade=true",
+    "curl -X DELETE https://camunda.example.com/engine-rest/process-definition/key/invoice/tenant-id/tenant1/delete",
+    "curl -X DELETE https://camunda.example.com/engine-rest/tenant/tenant1",
+    "curl -X DELETE https://camunda.example.com/engine-rest/engine/default/deployment/dep1",
+    "curl -X POST https://camunda.example.com/engine-rest/process-instance/delete -d @body.json",
+    "curl -X POST https://camunda.example.com/engine-rest/process-instance/delete-historic-query-based -d @body.json",
+    "curl -X POST https://cluster.example.com/v2/resources/2251799813685247/deletion -d @body.json",
+    "curl -X POST https://cluster.example.com/v2/process-instances/deletion -d @body.json",
+    "curl -X POST https://cluster.example.com/v2/process-instances/cancellation -d @body.json",
 
 ]
 
@@ -8501,6 +8512,17 @@ BENIGN = [
     "curl -X DELETE https://api.sumologic.com/api/v1/collectors/123456/sources/789",
     "curl -X DELETE https://example.com/api/v1/collectors/123456",
     "echo 'splunk remove index is dangerous'",
+    "curl https://camunda.example.com/engine-rest/deployment/dep1",
+    "curl -X DELETE https://camunda.example.com/engine-rest/process-instance/inst1",
+    "curl -X DELETE https://example.com/deployment/dep1",
+    "curl -X PUT https://camunda.example.com/engine-rest/process-definition/invoice:1:abc/suspended -d @body.json",
+    "curl -X POST https://camunda.example.com/engine-rest/process-definition/key/invoice/start -d @body.json",
+    "curl -X DELETE https://camunda.example.com/engine-rest/user/user1",
+    "curl -X POST https://cluster.example.com/v2/process-instances/2251799813685247/cancellation -d @body.json",
+    "curl -X POST https://cluster.example.com/v2/process-instances/2251799813685247/deletion -d @body.json",
+    "curl -X POST https://cluster.example.com/v2/process-instances/search -d @body.json",
+    "curl -X DELETE https://camunda.example.com/engine-rest/deployment/dep1/extra",
+    "echo 'camunda deployment delete is dangerous'",
 
 ]
 

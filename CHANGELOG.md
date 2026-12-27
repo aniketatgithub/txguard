@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.386 - 2026-12-26
+
+Camunda workflow teardown ran ungated. Camunda
+7 is self-hosted on arbitrary hosts, so the
+distinctive /engine-rest/ prefix (optionally
+/engine/<name>/ after it) is the fingerprint:
+deployment, process-definition (by id or by
+key, with or without tenant), and tenant
+deletes now gate, as do the batch
+process-instance delete forms that wipe
+matching instances en masse. With cascade,
+definition deletes also remove instances and
+history. Single-instance delete, suspend,
+reads, and process starts stay allowed.
+Camunda 8 resource deletion irreversibly
+deletes a deployed definition and drains
+running instances, and the batch
+process-instances deletion/cancellation forms
+mass-delete or mass-kill matching instances;
+those exact terminal shapes gate
+host-agnostically. Single-instance
+deletion/cancellation, creates, and searches
+stay allowed.
+
+- Corpus: 3204/3204 attacks blocked
+  (11 new), 0/3442 benign controls
+  blocked (11 new).
+
 ## 0.21.385 - 2026-12-26
 
 Splunk and Sumo Logic teardown ran ungated.

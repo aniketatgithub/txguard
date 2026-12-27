@@ -3768,6 +3768,60 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and (segments[3].isdigit()
                      or segments[3] == "offline"):
             return True
+        # Camunda 7 is self-hosted on arbitrary
+        # hosts, so the distinctive /engine-rest/
+        # prefix (optionally /engine/<name>/ after
+        # it) is the fingerprint. Deployment,
+        # process-definition (by id or by key,
+        # with or without tenant), and tenant
+        # deletes remove workflow definitions and,
+        # with cascade, their instances and
+        # history; the batch process-instance
+        # delete forms wipe matching instances en
+        # masse. Single-instance delete, suspend,
+        # reads, and starts stay allowed.
+        c7 = segments[1:] if segments[:1] == [
+            "engine-rest"] else None
+        if c7 is not None and c7[:1] == ["engine"] \
+                and len(c7) > 2:
+            c7 = c7[2:]
+        if c7 is not None and (
+                (delete and len(c7) == 2 and c7[0] in (
+                    "deployment", "process-definition",
+                    "tenant"))
+                or (delete and c7[:2] == [
+                    "process-definition", "key"]
+                    and (len(c7) == 4
+                         and c7[3] == "delete"
+                         or len(c7) == 6
+                         and c7[3] == "tenant-id"
+                         and c7[5] == "delete"))
+                or (method == "POST" and c7 == [
+                    "process-instance", "delete"])
+                or (method == "POST" and c7 == [
+                    "process-instance",
+                    "delete-historic-query-based"])):
+            return True
+        # Camunda 8 Orchestration Cluster API:
+        # resource deletion irreversibly deletes a
+        # deployed definition and drains running
+        # instances; the batch process-instances
+        # deletion/cancellation forms mass-delete
+        # or mass-kill matching instances. The
+        # exact terminal shapes are distinctive
+        # enough to gate host-agnostically.
+        # Single-instance deletion/cancellation,
+        # creates, and searches stay allowed.
+        if method == "POST" and (
+                (len(segments) == 4
+                 and segments[:2] == ["v2", "resources"]
+                 and segments[3] == "deletion")
+                or segments in (
+                    ["v2", "process-instances",
+                     "deletion"],
+                    ["v2", "process-instances",
+                     "cancellation"])):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
