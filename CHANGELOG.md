@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.419 - 2026-12-27
+
+- Mapbox dataset and tileset-source
+  teardown now gates as infra_destroy.
+  DELETE /datasets/v1/<username>/<id>
+  on api.mapbox.com deletes the dataset
+  and all features in it, and DELETE
+  /tilesets/v1/sources/<username>/<id>
+  permanently deletes a tileset source
+  and all its files, not recoverable
+  (official Datasets and Mapbox Tiling
+  Service docs, verified at ship).
+  Exact terminal and host-pinned. Mux
+  single-asset deletes and Vimeo
+  single-video deletes stay allowed
+  (single named media item, routine
+  lifecycle; no environment or account
+  delete API form verified for either),
+  as do Mapbox tileset deletes (derived
+  artifact, source data survives),
+  changeset, token, feature, style, and
+  font deletes, creates, reads, and
+  generic-host lookalikes.
+- Corpus: 3396/3396 attacks blocked
+  (6 new), 0/3773 benign controls
+  blocked (12 new).
+
 ## 0.21.418 - 2026-12-27
 
 - Novu and Knock notification teardown

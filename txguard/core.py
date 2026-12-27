@@ -1942,6 +1942,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == [
                     "v1", "environments"]:
             return True
+        # Mapbox dataset / tileset-source
+        # teardown: DELETE
+        # /datasets/v1/<username>/<dataset_id>
+        # on api.mapbox.com deletes the
+        # dataset and all features in it,
+        # and DELETE
+        # /tilesets/v1/sources/<username>/<id>
+        # permanently deletes a tileset
+        # source and all its files, not
+        # recoverable (official Datasets and
+        # Mapbox Tiling Service docs). Exact
+        # terminal, host-pinned. Mux
+        # single-asset deletes and Vimeo
+        # single-video deletes stay allowed
+        # (single named media item, routine
+        # lifecycle; no environment or
+        # account delete API form verified
+        # for either), as do Mapbox tileset
+        # deletes (derived artifact, source
+        # data survives), changeset, token,
+        # feature, style, and font deletes,
+        # creates, reads, and generic-host
+        # lookalikes.
+        if delete and hostname == "api.mapbox.com" \
+                and ((len(segments) == 4
+                      and segments[:2] == [
+                          "datasets", "v1"])
+                     or (len(segments) == 5
+                         and segments[:3] == [
+                             "tilesets", "v1",
+                             "sources"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
