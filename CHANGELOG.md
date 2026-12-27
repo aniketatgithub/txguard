@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.422 - 2026-12-27
+
+- Dropbox Sign teardown now gates as
+  infra_destroy. POST
+  /v3/template/delete/<template_id>
+  completely deletes the template,
+  POST /v3/signature_request/remove/
+  <signature_request_id> removes
+  access to a completed request and
+  is not reversible, DELETE
+  /v3/team/destroy deletes the team,
+  and DELETE /v3/api_app/<client_id>
+  deletes an owned API app, all on
+  api.hellosign.com (official API
+  docs, verified at ship). Exact
+  terminal and host-pinned, method
+  included, so reads on the same
+  paths stay allowed. Template
+  reads and remove_user,
+  signature_request cancel, send,
+  and update, team remove_member
+  and settings, api_app reads and
+  updates, creates, and
+  generic-host lookalikes stay
+  allowed.
+- Corpus: 3417/3417 attacks blocked
+  (12 new), 0/3817 benign controls
+  blocked (20 new).
+
 ## 0.21.421 - 2026-12-27
 
 - Typebot forms teardown now gates as

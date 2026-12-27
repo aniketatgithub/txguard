@@ -2026,6 +2026,42 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "v1",
                                      "workspaces"]:
             return True
+        # Dropbox Sign teardown: POST
+        # /v3/template/delete/<template_id>
+        # completely deletes the template,
+        # POST /v3/signature_request/remove/
+        # <signature_request_id> removes
+        # access to a completed request and
+        # is not reversible, DELETE
+        # /v3/team/destroy deletes the team,
+        # and DELETE /v3/api_app/<client_id>
+        # deletes an owned API app, all on
+        # api.hellosign.com (official API
+        # docs, verified at ship). Exact
+        # terminal and host-pinned, method
+        # included, so reads on the same
+        # paths stay allowed. Template
+        # reads and remove_user,
+        # signature_request cancel, send,
+        # and update, team remove_member
+        # and settings, api_app reads and
+        # updates, creates, and
+        # generic-host lookalikes stay
+        # allowed.
+        if hostname == "api.hellosign.com" and (
+                (method == "POST"
+                 and len(segments) == 4
+                 and segments[:3] in (
+                     ["v3", "template", "delete"],
+                     ["v3", "signature_request",
+                      "remove"]))
+                or (delete
+                    and segments == ["v3", "team",
+                                     "destroy"])
+                or (delete and len(segments) == 3
+                    and segments[:2] == ["v3",
+                                         "api_app"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
