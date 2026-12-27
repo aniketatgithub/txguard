@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.406 - 2026-12-27
+
+- Coralogix team and Mezmo pipeline teardown
+  now gate as infra_destroy. Coralogix team
+  delete (DELETE
+  /mgmt/openapi/5/aaa/teams/v2/<id> exact
+  terminal on the regional management hosts)
+  deletes a whole team. Mezmo pipeline delete
+  (DELETE /v3/pipeline/<id> exact terminal on
+  api.mezmo.com) removes the whole telemetry
+  pipeline and cannot be undone. Scoped
+  component, rule, key, role, and user deletes,
+  reads, updates, and generic-host lookalikes
+  stay allowed.
+- Corpus: 3317/3317 attacks blocked
+  (4 new), 0/3640 benign controls
+  blocked (12 new).
+
 ## 0.21.405 - 2026-12-27
 
 - Dynatrace Managed cluster environment

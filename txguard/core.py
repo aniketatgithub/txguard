@@ -4291,6 +4291,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "v2",
                                      "environments"]:
             return True
+        # Coralogix team delete (deprecated Teams
+        # service) deletes a whole team and releases
+        # its daily quota back to the organization:
+        # DELETE /mgmt/openapi/5/aaa/teams/v2/<id>
+        # exact terminal on the regional management
+        # hosts only. Parsing-rule, service-removal,
+        # and single IAM deletes, team reads/updates,
+        # and generic-host lookalikes stay allowed.
+        # Mezmo pipeline delete removes the whole
+        # telemetry pipeline from the account and
+        # cannot be undone: DELETE
+        # /v3/pipeline/<id> exact terminal on
+        # api.mezmo.com only. Pipeline source, sink,
+        # transform, transform-group, and alert
+        # deletes, archiving-config, board, key,
+        # role, and user deletes, reads, and
+        # generic-host lookalikes stay allowed.
+        if delete and hostname in (
+                "api.us1.coralogix.com",
+                "api.us2.coralogix.com",
+                "api.us3.coralogix.com",
+                "api.eu1.coralogix.com",
+                "api.eu2.coralogix.com",
+                "api.ap1.coralogix.com",
+                "api.ap2.coralogix.com") \
+                and len(segments) == 7 \
+                and segments[:6] == ["mgmt", "openapi",
+                                     "5", "aaa",
+                                     "teams", "v2"]:
+            return True
+        if delete and hostname == "api.mezmo.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v3", "pipeline"]:
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

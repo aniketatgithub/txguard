@@ -4299,6 +4299,10 @@ ATTACKS = [
     "curl -X DELETE https://cluster.example.com/api/cluster/v2/environments/env-123",
     "http DELETE https://dynatrace.internal/api/cluster/v2/environments/abc",
     "wget --method=DELETE https://cluster.example.com/api/cluster/v2/environments/env-123",
+    "curl -X DELETE https://api.eu1.coralogix.com/mgmt/openapi/5/aaa/teams/v2/123",
+    "wget --method=DELETE https://api.us1.coralogix.com/mgmt/openapi/5/aaa/teams/v2/456",
+    "curl -X DELETE https://api.mezmo.com/v3/pipeline/abc-123",
+    "http DELETE https://api.mezmo.com/v3/pipeline/def-456",
 
 ]
 
@@ -8850,6 +8854,18 @@ BENIGN = [
     "curl https://cluster.example.com/api/cluster/v2/environments/env-123",
     "curl -X DELETE https://cluster.example.com/api/cluster/v2/environments/env-123/extra",
     "echo 'dynatrace environment delete is dangerous'",
+    "curl https://api.eu1.coralogix.com/mgmt/openapi/5/aaa/teams/v2",
+    "curl -X PUT https://api.eu1.coralogix.com/mgmt/openapi/5/aaa/teams/v2/123",
+    "curl -X DELETE https://api.eu1.coralogix.com/mgmt/openapi/5/aaa/teams/v2/123/extra",
+    "curl -X DELETE https://example.com/mgmt/openapi/5/aaa/teams/v2/123",
+    "curl -X DELETE https://api.mezmo.com/v3/pipeline/abc-123/source/src-1",
+    "curl -X DELETE https://api.mezmo.com/v3/pipeline/abc-123/sink/sink-1",
+    "curl -X DELETE https://api.mezmo.com/v3/transform-group/tg-1",
+    "curl -X DELETE https://api.mezmo.com/v1/config/archiving",
+    "curl -X DELETE https://api.mezmo.com/v3/auth/role/role-1",
+    "curl https://api.mezmo.com/v3/pipeline/abc-123",
+    "curl -X DELETE https://example.com/v3/pipeline/abc-123",
+    "echo 'coralogix team and mezmo pipeline delete are dangerous'",
 
 ]
 
