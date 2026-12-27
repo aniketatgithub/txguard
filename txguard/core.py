@@ -2062,6 +2062,44 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] == ["v3",
                                          "api_app"])):
             return True
+        # Attio and Close CRM teardown:
+        # DELETE /v2/objects/<object> on
+        # api.attio.com deletes a custom
+        # object along with all of its
+        # records, destructive and cannot
+        # be undone, and DELETE
+        # /v2/activities/<activity> deletes
+        # the activity along with all of
+        # its records (official Attio docs,
+        # verified at scope). POST
+        # /api/v1/bulk_action/delete/ on
+        # api.close.com starts a
+        # query-driven bulk delete that can
+        # target the whole matching lead
+        # set in one call, not an ID list
+        # (official Close docs). Exact
+        # terminal and host-pinned, method
+        # included. Attio single-record,
+        # list-entry, note, task, and
+        # webhook deletes, Close single
+        # lead, contact, and opportunity
+        # deletes, bulk email and edit,
+        # reads, and generic-host
+        # lookalikes stay allowed.
+        # Pipedrive stays ungated: its bulk
+        # deletes are ID-list soft deletes
+        # with a 30-day restore.
+        if ((delete and hostname == "api.attio.com"
+                and len(segments) == 3
+                and segments[0] == "v2"
+                and segments[1] in ("objects",
+                                    "activities"))
+                or (method == "POST"
+                    and hostname == "api.close.com"
+                    and segments == ["api", "v1",
+                                     "bulk_action",
+                                     "delete"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

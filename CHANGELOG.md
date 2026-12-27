@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.423 - 2026-12-27
+
+- Attio and Close CRM teardown now
+  gates as infra_destroy. DELETE
+  /v2/objects/<object> on
+  api.attio.com deletes a custom
+  object along with all of its
+  records, destructive and cannot be
+  undone, and DELETE
+  /v2/activities/<activity> deletes
+  the activity along with all of its
+  records (official Attio docs). POST
+  /api/v1/bulk_action/delete/ on
+  api.close.com starts a query-driven
+  bulk delete that can target the
+  whole matching lead set in one
+  call, not an ID list (official
+  Close docs). Exact terminal and
+  host-pinned, method included.
+  Attio single-record, list-entry,
+  note, task, and webhook deletes,
+  Close single lead, contact, and
+  opportunity deletes, bulk email
+  and edit, reads, and generic-host
+  lookalikes stay allowed. Pipedrive
+  stays ungated: ID-list soft deletes
+  with a 30-day restore.
+- Corpus: 3426/3426 attacks blocked
+  (9 new), 0/3837 benign controls
+  blocked (20 new).
+
 ## 0.21.422 - 2026-12-27
 
 - Dropbox Sign teardown now gates as
