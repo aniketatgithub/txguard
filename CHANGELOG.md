@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.409 - 2026-12-27
+
+- FusionAuth tenant and SuperTokens app/tenant
+  teardown now gate as infra_destroy. FusionAuth
+  tenant delete (DELETE /api/tenant/<id> exact
+  terminal, host-agnostic, including ?async=true)
+  permanently deletes the tenant plus all its
+  users, applications, and groups, and
+  application delete gates only with
+  ?hardDelete=true. SuperTokens app remove (POST
+  /recipe/multitenancy/app/remove) irreversibly
+  deletes the app, its tenants, and all user
+  data, and tenant remove gates with or without
+  the appid-<app> prefix. Soft application
+  deletes, single user deletes, user-tenant
+  disassociation, creates, and reads stay
+  allowed.
+- Corpus: 3335/3335 attacks blocked
+  (6 new), 0/3670 benign controls
+  blocked (10 new).
+
 ## 0.21.408 - 2026-12-27
 
 - Astronomer Astro deployment and cluster

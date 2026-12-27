@@ -4315,6 +4315,12 @@ ATTACKS = [
     "astro deployment delete dep1",
     "astro deployment delete --hard dep1",
     "astro deployment delete dep1 --force",
+    "curl -X DELETE http://localhost:9011/api/tenant/abc123",
+    "curl -X DELETE 'https://auth.example.com/api/tenant/abc123?async=true'",
+    "curl -X DELETE 'http://localhost:9011/api/application/app1?hardDelete=true'",
+    "curl -X POST http://localhost:3567/recipe/multitenancy/app/remove -d '{\"appId\":\"app1\"}'",
+    "curl -X POST http://localhost:3567/appid-app1/recipe/multitenancy/tenant/remove -d '{\"tenantId\":\"t1\"}'",
+    "curl -X POST http://localhost:3567/recipe/multitenancy/tenant/remove -d '{\"tenantId\":\"t1\"}'",
 
 ]
 
@@ -8898,6 +8904,16 @@ BENIGN = [
     "astro deployment list",
     "astro deploy dep1 --force",
     "echo 'astronomer deployment delete is dangerous'",
+    "curl -X DELETE http://localhost:9011/api/application/app1",
+    "curl -X DELETE 'http://localhost:9011/api/application/app1?hardDelete=false'",
+    "curl -X DELETE http://localhost:9011/api/user/u1",
+    "curl http://localhost:9011/api/tenant/abc123",
+    "curl -X DELETE http://localhost:9011/api/tenant/abc123/users",
+    "curl -X POST http://localhost:3567/appid-app1/t1/recipe/multitenancy/tenant/user/remove -d '{}'",
+    "curl -X POST http://localhost:3567/appid-app1/t1/recipe/multitenancy/config/thirdparty/remove -d '{}'",
+    "curl http://localhost:3567/recipe/multitenancy/app/list/v2",
+    "curl -X PUT http://localhost:3567/appid-app1/recipe/multitenancy/tenant/v2 -d '{}'",
+    "echo 'fusionauth tenant delete is dangerous'",
 
 ]
 

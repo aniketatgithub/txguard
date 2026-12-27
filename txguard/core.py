@@ -1691,6 +1691,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[4] in ("deployments",
                                              "clusters"))):
             return True
+        # FusionAuth (self-hosted, arbitrary host):
+        # DELETE /api/tenant/<id> permanently deletes
+        # the tenant plus all its users, applications,
+        # and groups (?async=true only defers it), and
+        # DELETE /api/application/<id>?hardDelete=true
+        # permanently removes the application. Exact
+        # terminal, host-agnostic: any /api/tenant/<id>
+        # DELETE is a tenant teardown. The soft
+        # application delete (reversible deactivation),
+        # single user/group/key deletes, creates, and
+        # reads stay allowed.
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["api", "tenant"]:
+            return True
+        if delete and len(segments) == 3 \
+                and segments[:2] == ["api", "application"] \
+                and re.search(r"(?:^|&)hardDelete=true(?:&|$)",
+                              query):
+            return True
+        # SuperTokens core (self-hosted, arbitrary
+        # host): POST /recipe/multitenancy/app/remove
+        # irreversibly deletes the app, all its
+        # tenants, and all associated user data, and
+        # POST .../multitenancy/tenant/remove (with or
+        # without the appid-<app> prefix) deletes a
+        # whole tenant. Distinctive path shape, exact
+        # terminal. User-tenant disassociation,
+        # third-party config removes, single user
+        # deletes, creates, and reads stay allowed.
+        if method == "POST" and (
+                segments == ["recipe", "multitenancy",
+                             "app", "remove"]
+                or segments == ["recipe", "multitenancy",
+                                "tenant", "remove"]
+                or (len(segments) == 5
+                    and segments[0].startswith("appid-")
+                    and segments[1:] == ["recipe",
+                                         "multitenancy",
+                                         "tenant",
+                                         "remove"])):
+            return True
         # CockroachDB Cloud: DELETE /api/v1/clusters/<id>
         # deletes the cluster and all of its data, and
         # deleted clusters cannot be restored. Exact
