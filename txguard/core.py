@@ -3861,6 +3861,30 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 or (delete and kb == [
                     "api", "detection_engine", "index"]):
             return True
+        # Elastic Fleet lives on the Kibana host, so
+        # the distinctive /api/fleet/ shapes gate
+        # host-agnostically with the same optional
+        # /s/<space>/ prefix. Agent-policy delete
+        # removes the whole policy container and its
+        # integration configs; bulk unenroll stops
+        # data collection fleet-wide; output delete
+        # strands every policy pointing at it; bulk
+        # enrollment-key delete revokes many tokens
+        # at once. Single-agent unenroll and delete,
+        # single enrollment-key and cloud-connector
+        # deletes, creates, upgrades, and reads stay
+        # allowed.
+        if (method == "POST" and kb in (
+                ["api", "fleet", "agent_policies",
+                 "delete"],
+                ["api", "fleet", "agents",
+                 "bulk_unenroll"],
+                ["api", "fleet", "enrollment_api_keys",
+                 "_bulk_delete"])) \
+                or (delete and len(kb) == 4
+                    and kb[:3] == ["api", "fleet",
+                                   "outputs"]):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

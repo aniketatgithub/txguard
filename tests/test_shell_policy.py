@@ -4196,6 +4196,12 @@ ATTACKS = [
     "curl --request DELETE 'https://nomad.example.com/v1/operator/raft/peer?id=abc123'",
     "curl -X DELETE 'https://consul.example.com/v1/kv/prod/?recurse=true'",
     "curl -X DELETE 'https://consul.example.com/v1/kv/prod/sub?recurse=true&dc=dc1'",
+    "curl -X POST https://kibana.example.com/api/fleet/agent_policies/delete -d @body.json",
+    "curl -X POST https://kibana.example.com/s/prod/api/fleet/agent_policies/delete -d @body.json",
+    "curl -X POST https://kibana.example.com/api/fleet/agents/bulk_unenroll -d @body.json",
+    "curl --request POST https://kibana.example.com/api/fleet/enrollment_api_keys/_bulk_delete -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/fleet/outputs/out1",
+    "curl -X DELETE https://kibana.example.com/s/prod/api/fleet/outputs/out1",
 
 ]
 
@@ -8576,6 +8582,16 @@ BENIGN = [
     "curl -X DELETE https://nomad.example.com/v1/namespace/prod/extra",
     "curl -X DELETE https://consul.example.com/v1/partition/webdev/extra",
     "echo 'nomad namespace delete is dangerous'",
+    "curl https://kibana.example.com/api/fleet/agent_policies",
+    "curl -X POST https://kibana.example.com/api/fleet/agent_policies -d @body.json",
+    "curl -X POST https://kibana.example.com/api/fleet/agents/agent1/unenroll -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/fleet/agents/agent1",
+    "curl -X DELETE https://kibana.example.com/api/fleet/enrollment_api_keys/key1",
+    "curl -X DELETE https://kibana.example.com/api/fleet/cloud_connectors/conn1",
+    "curl -X POST https://kibana.example.com/api/fleet/agents/bulk_upgrade -d @body.json",
+    "curl -X POST https://kibana.example.com/api/fleet/outputs -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/fleet/outputs/out1/extra",
+    "echo 'fleet bulk unenroll is dangerous'",
 
 ]
 

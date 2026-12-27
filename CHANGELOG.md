@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.21.389 - 2026-12-26
+
+Elastic Fleet teardown ran ungated. Fleet
+lives on the Kibana host, so the distinctive
+/api/fleet/ shapes now gate host-agnostically
+with the optional space prefix: agent-policy
+delete (the whole policy container and its
+integration configs), bulk unenroll (stops
+data collection fleet-wide), output delete
+(strands every policy pointing at it), and
+bulk enrollment-key delete (revokes many
+tokens at once). Single-agent unenroll and
+delete, single enrollment-key and
+cloud-connector deletes, creates, upgrades,
+and reads stay allowed.
+
+- Corpus: 3230/3230 attacks blocked
+  (6 new), 0/3485 benign controls
+  blocked (10 new).
+
 ## 0.21.388 - 2026-12-26
 
 Nomad and Consul cluster teardown ran partly
