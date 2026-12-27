@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.403 - 2026-12-27
+
+- LaunchDarkly and Prefect Cloud teardown now
+  gates as infra_destroy. LaunchDarkly project
+  delete (DELETE /api/v2/projects/<key> on
+  app.launchdarkly.com) permanently removes
+  every environment and flag in the project,
+  and environment delete (DELETE
+  /api/v2/projects/<key>/environments/<key>)
+  removes the whole environment estate.
+  Prefect Cloud workspace delete (DELETE
+  /api/accounts/<id>/workspaces/<id> on
+  api.prefect.cloud) removes all workspace
+  data including deployments, flow run
+  history, work pools, and automations, and
+  account delete (DELETE /api/accounts/<id>)
+  removes the account. Single flag, context,
+  work-queue, service-account, and member
+  deletes, workspace transfer, and reads
+  stay allowed.
+- Corpus: 3307/3307 attacks blocked
+  (5 new), 0/3612 benign controls
+  blocked (8 new).
+
 ## 0.21.402 - 2026-12-27
 
 - Inngest and Trigger.dev teardown now gates

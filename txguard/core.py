@@ -4220,6 +4220,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[4:] == ["branches",
                                          "archive"])):
             return True
+        # LaunchDarkly project delete permanently
+        # removes every environment and flag in the
+        # project, and environment delete removes
+        # the whole environment estate including
+        # SDK keys and targeting: DELETE
+        # /api/v2/projects/<key> and DELETE
+        # /api/v2/projects/<key>/environments/<key>
+        # exact terminal on app.launchdarkly.com
+        # only. Single flag delete (routine flag
+        # cleanup), context, scheduled-change,
+        # workflow, and approval deletes, SDK key
+        # reset, creates, and reads stay allowed.
+        # Prefect Cloud workspace delete removes all
+        # workspace data including deployments, flow
+        # run history, work pools, and automations,
+        # and account delete removes the account:
+        # DELETE /api/accounts/<id>/workspaces/<id>
+        # and DELETE /api/accounts/<id> exact
+        # terminal on api.prefect.cloud only.
+        # Work-queue, service-account, API-key, and
+        # member deletes, workspace transfer, and
+        # reads stay allowed.
+        if delete and hostname == "app.launchdarkly.com" \
+                and segments[:3] == ["api", "v2",
+                                     "projects"] \
+                and (len(segments) == 4
+                     or (len(segments) == 6
+                         and segments[4]
+                         == "environments")):
+            return True
+        if delete and hostname == "api.prefect.cloud" \
+                and segments[:2] == ["api", "accounts"] \
+                and (len(segments) == 3
+                     or (len(segments) == 5
+                         and segments[3]
+                         == "workspaces")):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

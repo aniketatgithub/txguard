@@ -4275,6 +4275,17 @@ ATTACKS = [
     "curl -X DELETE https://api.trigger.dev/api/v1/projects/proj_abc123",
     "curl -X POST https://api.trigger.dev/api/v1/projects/"
     "proj_abc123/branches/archive -d '{\"branch\": \"feat\"}'",
+    "curl -X DELETE https://app.launchdarkly.com/api/v2/"
+    "projects/default",
+    "curl -X DELETE https://app.launchdarkly.com/api/v2/"
+    "projects/default/environments/production",
+    "wget --method=DELETE https://app.launchdarkly.com/api/v2/"
+    "projects/default",
+    "curl -X DELETE https://api.prefect.cloud/api/accounts/"
+    "11111111-1111-1111-1111-111111111111/workspaces/"
+    "22222222-2222-2222-2222-222222222222",
+    "curl -X DELETE https://api.prefect.cloud/api/accounts/"
+    "11111111-1111-1111-1111-111111111111/",
     "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products",
     "curl -X POST https://MYAPP-2.algolianet.com/1/indexes/products/clear",
     "algolia indices delete products",
@@ -8792,6 +8803,21 @@ BENIGN = [
     "curl https://api.trigger.dev/api/v1/projects/proj_abc123",
     "curl -X DELETE https://api.example.com/api/v1/projects/proj_abc123",
     "echo 'inngest api --prod delete-app is dangerous'",
+    "curl -X DELETE https://app.launchdarkly.com/api/v2/flags/"
+    "default/my-flag",
+    "curl https://app.launchdarkly.com/api/v2/projects/default",
+    "curl -X DELETE https://app.launchdarkly.com/api/v2/"
+    "projects/default/environments/production/contexts/user/u1",
+    "curl -X DELETE https://api.example.com/api/v2/projects/default",
+    "curl -X DELETE https://api.prefect.cloud/api/accounts/"
+    "11111111-1111-1111-1111-111111111111/workspaces/"
+    "22222222-2222-2222-2222-222222222222/work_queues/q1",
+    "curl https://api.prefect.cloud/api/accounts/"
+    "11111111-1111-1111-1111-111111111111/workspaces/"
+    "22222222-2222-2222-2222-222222222222",
+    "curl -X DELETE https://api.example.com/api/accounts/a1/"
+    "workspaces/w1",
+    "echo 'launchdarkly project delete is dangerous'",
     "curl -X DELETE https://MYAPP-1.algolianet.com/1/indexes/products/obj1",
     "curl -X POST https://MYAPP-1.algolianet.com/1/indexes/products/query -d @body.json",
     "curl -X DELETE https://example.com/1/indexes/products",
