@@ -4219,6 +4219,9 @@ ATTACKS = [
     "curl --request DELETE https://artifactory.example.com/artifactory/api/v2/repositories/batch -d @body.json",
     "curl -X DELETE https://nexus.example.com/service/rest/v1/repositories/maven-releases",
     "http DELETE https://nexus.example.com/service/rest/v1/repositories/docker-hosted",
+    "curl -X DELETE https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
+    "curl --request DELETE https://api.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
+    "http DELETE https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
 
 ]
 
@@ -8645,6 +8648,14 @@ BENIGN = [
     "curl -X DELETE https://nexus.example.com/service/rest/v1/repositories/maven-releases/browse/com/acme",
     "curl https://nexus.example.com/service/rest/v1/repositories/maven-releases",
     "echo 'harbor artifactory nexus repository delete are dangerous'",
+    "curl -X DELETE https://workflows.example.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
+    "curl -X DELETE https://acme.retool.com/api/v2/folders/123",
+    "curl -X DELETE https://acme.retool.com/api/v2/users/123",
+    "curl -X DELETE https://acme.retool.com/api/v2/groups/123",
+    "curl -X DELETE https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000/triggers/9",
+    "curl https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
+    "curl -X POST https://acme.retool.com/api/v2/workflows -d @body.json",
+    "echo 'retool workflow delete is dangerous'",
 
 ]
 

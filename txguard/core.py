@@ -3997,6 +3997,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                          "rest", "v1",
                                          "repositories"])):
             return True
+        # Retool workflow delete is permanent and
+        # skips Trash, run history included: DELETE
+        # /api/v2/workflows/<id> on a retool.com
+        # host (org subdomain or api.retool.com).
+        # The path shape alone is generic, so
+        # self-hosted arbitrary hosts stay allowed,
+        # as do folder, user (deactivation only),
+        # and group deletes, trigger deletes,
+        # creates, and reads. App and resource
+        # delete paths are not verified from the
+        # official reference, so they are not gated.
+        if delete and len(segments) == 4 \
+                and segments[:3] == ["api", "v2",
+                                     "workflows"] \
+                and (hostname == "retool.com"
+                     or hostname.endswith(".retool.com")):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

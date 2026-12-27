@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.393 - 2026-12-26
+
+Retool workflow teardown ran ungated. Workflow
+delete is permanent, skips Trash, and removes
+run history with it, so DELETE /api/v2/
+workflows/<id> now gates on retool.com hosts
+(org subdomain or api.retool.com). The path
+shape alone is generic, so self-hosted
+arbitrary hosts stay allowed, as do folder,
+user (deactivation only), and group deletes,
+trigger deletes, creates, and reads. App and
+resource delete paths are not verified from
+the official reference, so they are not gated.
+
+- Corpus: 3250/3250 attacks blocked
+  (3 new), 0/3529 benign controls
+  blocked (8 new).
+
 ## 0.21.392 - 2026-12-26
 
 Harbor, JFrog Artifactory, and Sonatype Nexus
