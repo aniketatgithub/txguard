@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.414 - 2026-12-27
+
+- Sanity and Contentful CMS teardown over
+  HTTP now gates as infra_destroy (the CLIs
+  already gated). DELETE
+  /<vYYYY-MM-DD>/projects/<id>/datasets/<name>
+  on api.sanity.io deletes the whole dataset
+  and every document in it; DELETE
+  /spaces/<id> on api.contentful.com or
+  api.eu.contentful.com deletes the space
+  and all its resources and cannot be
+  undone, and DELETE
+  /spaces/<id>/environments/<env> deletes
+  the whole environment. Exact terminal and
+  host-pinned, since the /spaces/<id> shape
+  is generic. Dataset-alias, token, entry,
+  asset, content-type, and api-key deletes,
+  creates, updates, and reads stay allowed.
+  Directus collection delete stays a known
+  gap: self-hosted, no host to pin.
+- Corpus: 3363/3363 attacks blocked
+  (6 new), 0/3720 benign controls
+  blocked (10 new).
+
 ## 0.21.413 - 2026-12-27
 
 - DatoCMS and Storyblok CMS teardown now

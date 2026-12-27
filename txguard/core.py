@@ -1783,6 +1783,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:2] == ["v1", "spaces"] \
                 and segments[2].isdigit():
             return True
+        # Sanity / Contentful CMS teardown (HTTP
+        # forms; the CLIs already gate): DELETE
+        # /<vYYYY-MM-DD>/projects/<id>/datasets/<name>
+        # on api.sanity.io deletes the whole dataset
+        # and every document in it, DELETE
+        # /spaces/<id> on api.contentful.com or
+        # api.eu.contentful.com deletes the space
+        # and all its resources and cannot be
+        # undone, and DELETE
+        # /spaces/<id>/environments/<env> deletes
+        # the whole environment. Exact terminal,
+        # host-pinned: the /spaces/<id> shape is
+        # generic. Dataset-alias, token, entry,
+        # asset, content-type, and api-key deletes,
+        # creates, updates, reads, and generic-host
+        # lookalikes stay allowed. Directus
+        # collection delete stays a known gap: no
+        # host to pin on a self-hosted install.
+        if delete and hostname == "api.sanity.io" \
+                and len(segments) == 5 \
+                and re.fullmatch(
+                    r"v\d{4}-\d{2}-\d{2}", segments[0]) \
+                and segments[1] == "projects" \
+                and segments[3] == "datasets":
+            return True
+        if delete and hostname in (
+                "api.contentful.com",
+                "api.eu.contentful.com") and (
+                (len(segments) == 2
+                 and segments[0] == "spaces")
+                or (len(segments) == 4
+                    and segments[0] == "spaces"
+                    and segments[2] == "environments")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

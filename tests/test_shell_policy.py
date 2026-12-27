@@ -4343,10 +4343,26 @@ ATTACKS = [
     "wget --method=DELETE https://api-ca.storyblok.com/v1/spaces/12345",
     "curl -X DELETE https://api-ap.storyblok.com/v1/spaces/12345",
     "curl -X DELETE https://app.storyblokchina.cn/v1/spaces/12345",
+    "curl -X DELETE https://api.sanity.io/v2021-03-25/projects/abc123/datasets/production",
+    "curl -X DELETE https://api.sanity.io/v2025-02-19/projects/abc123/datasets/production",
+    "curl -X DELETE https://api.contentful.com/spaces/abc123",
+    "curl -X DELETE https://api.eu.contentful.com/spaces/abc123",
+    "curl -X DELETE https://api.contentful.com/spaces/abc123/environments/staging",
+    "wget --method=DELETE https://api.eu.contentful.com/spaces/abc123/environments/staging",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE https://api.sanity.io/v2021-03-25/projects/abc123/datasets/aliases/production",
+    "curl -X DELETE https://api.sanity.io/v2021-03-25/projects/abc123/tokens/t1",
+    "curl https://api.sanity.io/v2021-03-25/projects/abc123/datasets/production",
+    "curl -X DELETE https://example.com/v2021-03-25/projects/abc123/datasets/production",
+    "curl -X DELETE https://api.contentful.com/spaces/abc123/entries/e1",
+    "curl -X DELETE https://api.contentful.com/spaces/abc123/apiKeys/k1",
+    "curl https://api.contentful.com/spaces/abc123",
+    "curl -X PUT https://api.contentful.com/spaces/abc123 -d '{}'",
+    "curl -X DELETE https://example.com/spaces/abc123",
+    "echo 'contentful space delete is dangerous'",
     "curl -X DELETE https://site-api.datocms.com/environments/sandbox1",
     "curl -X POST https://site-api.datocms.com/items/bulk/destroy -d '{}'",
     "curl https://site-api.datocms.com/sites/abc123",
