@@ -3885,6 +3885,34 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and kb[:3] == ["api", "fleet",
                                    "outputs"]):
             return True
+        # Jira and Jira Service Management projects
+        # share the platform project resource (JSM
+        # has no separate project-delete route).
+        # Cloud sits on atlassian.net or behind the
+        # api.atlassian.com/ex/jira/<cloudId> OAuth
+        # prefix; Data Center is self-hosted on any
+        # host, so the distinctive
+        # /rest/api/<2|3>/project/<key> shape gates
+        # host-agnostically. DELETE removes the
+        # project (enableUndo=false skips the
+        # recycle bin) and the async POST .../delete
+        # form deletes permanently with no bin at
+        # all. Archive and restore (reversible,
+        # data retained), issue deletes, component
+        # and version deletes under a project,
+        # servicedesk organization deletes, creates,
+        # updates, and reads stay allowed.
+        jr = segments[3:] if segments[:2] == ["ex", "jira"] \
+            and len(segments) > 3 else segments
+        if len(jr) >= 4 and jr[0] == "rest" \
+                and jr[1] == "api" \
+                and jr[2] in ("2", "3") \
+                and jr[3] == "project" \
+                and ((delete and len(jr) == 5)
+                     or (method == "POST" and jr[2] == "3"
+                         and len(jr) == 6
+                         and jr[5] == "delete")):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

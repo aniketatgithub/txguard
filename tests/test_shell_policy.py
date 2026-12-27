@@ -4202,6 +4202,12 @@ ATTACKS = [
     "curl --request POST https://kibana.example.com/api/fleet/enrollment_api_keys/_bulk_delete -d @body.json",
     "curl -X DELETE https://kibana.example.com/api/fleet/outputs/out1",
     "curl -X DELETE https://kibana.example.com/s/prod/api/fleet/outputs/out1",
+    "curl -X DELETE https://acme.atlassian.net/rest/api/3/project/PROJ",
+    "curl -X DELETE 'https://acme.atlassian.net/rest/api/3/project/PROJ?enableUndo=false'",
+    "curl -X POST https://acme.atlassian.net/rest/api/3/project/PROJ/delete",
+    "curl --request DELETE https://jira.example.com/rest/api/2/project/PROJ",
+    "curl -X DELETE https://api.atlassian.com/ex/jira/abc123/rest/api/3/project/PROJ",
+    "curl -X POST https://api.atlassian.com/ex/jira/abc123/rest/api/3/project/PROJ/delete",
 
 ]
 
@@ -8592,6 +8598,17 @@ BENIGN = [
     "curl -X POST https://kibana.example.com/api/fleet/outputs -d @body.json",
     "curl -X DELETE https://kibana.example.com/api/fleet/outputs/out1/extra",
     "echo 'fleet bulk unenroll is dangerous'",
+    "curl https://acme.atlassian.net/rest/api/3/project/PROJ",
+    "curl -X POST https://acme.atlassian.net/rest/api/3/project -d @body.json",
+    "curl -X PUT https://acme.atlassian.net/rest/api/3/project/PROJ -d @body.json",
+    "curl -X POST https://acme.atlassian.net/rest/api/3/project/PROJ/archive",
+    "curl -X PUT https://jira.example.com/rest/api/2/project/PROJ/archive",
+    "curl -X POST https://acme.atlassian.net/rest/api/3/project/PROJ/restore",
+    "curl -X DELETE https://acme.atlassian.net/rest/api/3/issue/PROJ-123",
+    "curl -X DELETE https://acme.atlassian.net/rest/api/3/component/10001",
+    "curl -X DELETE https://acme.atlassian.net/rest/servicedeskapi/organization/7",
+    "curl -X DELETE https://acme.atlassian.net/rest/api/3/project/PROJ/extra",
+    "echo 'jira project delete is dangerous'",
 
 ]
 

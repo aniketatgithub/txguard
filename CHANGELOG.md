@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.390 - 2026-12-26
+
+Jira and Jira Service Management project
+teardown ran ungated. JSM projects share the
+platform project resource, and Data Center is
+self-hosted on any host, so the distinctive
+/rest/api/<2|3>/project/<key> shape now gates
+host-agnostically, including the
+api.atlassian.com/ex/jira/<cloudId> OAuth
+prefix: project DELETE (enableUndo=false
+skips the recycle bin) and the async POST
+.../delete form, which deletes permanently
+with no bin at all. Archive and restore,
+issue deletes, component deletes, servicedesk
+organization deletes, creates, updates, and
+reads stay allowed.
+
+- Corpus: 3236/3236 attacks blocked
+  (6 new), 0/3496 benign controls
+  blocked (11 new).
+
 ## 0.21.389 - 2026-12-26
 
 Elastic Fleet teardown ran ungated. Fleet
