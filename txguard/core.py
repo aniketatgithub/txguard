@@ -2206,6 +2206,35 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] == ["v2",
                                          "accounts"])):
             return True
+        # Chatwoot and Miro teardown:
+        # DELETE /platform/api/v1/
+        # accounts/<id> deletes a whole
+        # Chatwoot account (tenant).
+        # The Platform API is self-hosted
+        # only, so the host varies; the
+        # platform path shape is the
+        # distinctive part. DELETE
+        # /v2/orgs/<org>/teams/<team> on
+        # api.miro.com deletes an
+        # Enterprise team (official Miro
+        # Teams API, organizations:teams:
+        # write). Exact terminal, method
+        # included. Scoped agent-bot,
+        # team, account-user, board, and
+        # team-member deletes, reads,
+        # creates, and generic-host Miro
+        # lookalikes stay allowed.
+        if delete and (
+                (len(segments) == 5
+                 and segments[:4] == [
+                     "platform", "api", "v1",
+                     "accounts"])
+                or (hostname == "api.miro.com"
+                    and len(segments) == 5
+                    and segments[0] == "v2"
+                    and segments[1] == "orgs"
+                    and segments[3] == "teams")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.427 - 2026-12-27
+
+- Chatwoot and Miro teardown now
+  gates as infra_destroy. DELETE
+  /platform/api/v1/accounts/<id>
+  deletes a whole Chatwoot account
+  (tenant); the Platform API is
+  self-hosted only, so the host
+  varies and the platform path
+  shape is the distinctive part.
+  DELETE /v2/orgs/<org>/teams/<team>
+  on api.miro.com deletes an
+  Enterprise team (official Miro
+  Teams API). Exact terminal,
+  method included. Scoped agent-bot,
+  team, account-user, board, and
+  team-member deletes, reads,
+  creates, and generic-host Miro
+  lookalikes stay allowed.
+- Corpus: 3460/3460 attacks blocked
+  (8 new), 0/3892 benign controls
+  blocked (12 new).
+
 ## 0.21.426 - 2026-12-27
 
 - Mollie and Razorpay teardown
