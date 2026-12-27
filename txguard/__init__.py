@@ -30,7 +30,7 @@ from .mcp_proxy import McpProxy
 from .postgres_adapter import PostgresAdapter, PostgresDB
 from .sqlite_adapter import SQLiteAdapter, SQLiteDB
 
-__version__ = "0.21.412"
+__version__ = "0.21.413"
 
 __all__ = [
     "ApprovalRequest",

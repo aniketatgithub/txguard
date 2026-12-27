@@ -4335,10 +4335,28 @@ ATTACKS = [
     "curl -X DELETE https://api.postmarkapp.com/servers/12345",
     "curl -X DELETE https://api.postmarkapp.com/domains/67890",
     "curl -X DELETE https://api.resend.com/domains/550e8400-e29b-41d4-a716-446655440000",
+    "curl -X DELETE https://site-api.datocms.com/sites/abc123",
+    "curl -X POST https://site-api.datocms.com/organizations/org1/destroy -d '{}'",
+    "curl -X POST https://site-api.datocms.com/account/destroy -d '{}'",
+    "curl -X DELETE https://mapi.storyblok.com/v1/spaces/12345",
+    "curl -X DELETE https://api-us.storyblok.com/v1/spaces/12345",
+    "wget --method=DELETE https://api-ca.storyblok.com/v1/spaces/12345",
+    "curl -X DELETE https://api-ap.storyblok.com/v1/spaces/12345",
+    "curl -X DELETE https://app.storyblokchina.cn/v1/spaces/12345",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE https://site-api.datocms.com/environments/sandbox1",
+    "curl -X POST https://site-api.datocms.com/items/bulk/destroy -d '{}'",
+    "curl https://site-api.datocms.com/sites/abc123",
+    "curl -X DELETE https://example.com/sites/abc123",
+    "curl -X DELETE https://mapi.storyblok.com/v1/spaces/12345/stories/678",
+    "curl -X DELETE https://mapi.storyblok.com/v1/spaces/12345/assets/678",
+    "curl https://mapi.storyblok.com/v1/spaces/12345",
+    "curl -X PUT https://mapi.storyblok.com/v1/spaces/12345 -d '{}'",
+    "curl -X DELETE https://example.com/v1/spaces/12345",
+    "echo 'storyblok space delete is dangerous'",
     "curl -X DELETE https://api.mailgun.net/v3/domains/example.com/credentials/login",
     "curl https://api.mailgun.net/v3/domains/example.com",
     "curl -X DELETE https://example.com/v3/domains/example.com",

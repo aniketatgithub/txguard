@@ -1743,6 +1743,46 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
                     r"[0-9a-fA-F]{12}", segments[1]):
             return True
+        # DatoCMS / Storyblok CMS teardown:
+        # DELETE /sites/<id> on site-api.datocms.com
+        # deletes a whole DatoCMS project (Dashboard
+        # API, experimental but live), POST
+        # /organizations/<id>/destroy destroys the
+        # organization, and POST /account/destroy
+        # deletes the account; the password/OTP body
+        # does not make them safe for an agent to
+        # fire. DELETE /v1/spaces/<numeric id> on
+        # the Storyblok management hosts (EU mapi,
+        # US/CA/AP api-<region>, CN
+        # app.storyblokchina.cn, per the official
+        # region helper) deletes the whole space,
+        # cannot be undone. Exact terminal,
+        # host-pinned: the /sites/<id> and
+        # /v1/spaces/<id> shapes are generic.
+        # Sandbox environment deletes, bulk item
+        # destroy, story/component/asset/webhook
+        # deletes, creates, updates, reads, and
+        # generic-host lookalikes stay allowed.
+        if hostname == "site-api.datocms.com" and (
+                (delete and len(segments) == 2
+                 and segments[0] == "sites")
+                or (method == "POST"
+                    and len(segments) == 3
+                    and segments[0] == "organizations"
+                    and segments[2] == "destroy")
+                or (method == "POST"
+                    and segments == ["account", "destroy"])):
+            return True
+        if delete and hostname in (
+                "mapi.storyblok.com",
+                "api-us.storyblok.com",
+                "api-ca.storyblok.com",
+                "api-ap.storyblok.com",
+                "app.storyblokchina.cn") \
+                and len(segments) == 3 \
+                and segments[:2] == ["v1", "spaces"] \
+                and segments[2].isdigit():
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

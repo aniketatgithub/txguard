@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.413 - 2026-12-27
+
+- DatoCMS and Storyblok CMS teardown now
+  gates as infra_destroy. DELETE
+  /sites/<id> on site-api.datocms.com
+  deletes a whole DatoCMS project, POST
+  /organizations/<id>/destroy destroys the
+  organization, and POST /account/destroy
+  deletes the account; DELETE
+  /v1/spaces/<numeric id> on the Storyblok
+  management hosts (mapi, api-us, api-ca,
+  api-ap, app.storyblokchina.cn) deletes
+  the whole space and cannot be undone.
+  Exact terminal and host-pinned, since
+  the /sites/<id> and /v1/spaces/<id>
+  shapes are generic. Sandbox environment
+  deletes, bulk item destroy,
+  story/component/asset deletes, creates,
+  updates, and reads stay allowed.
+- Corpus: 3357/3357 attacks blocked
+  (8 new), 0/3710 benign controls
+  blocked (10 new).
+
 ## 0.21.412 - 2026-12-27
 
 - Mailgun, Postmark, and Resend email
