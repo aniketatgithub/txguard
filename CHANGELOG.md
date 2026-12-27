@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.388 - 2026-12-26
+
+Nomad and Consul cluster teardown ran partly
+ungated. Namespace and partition deletes and
+recursive kv deletes already gated at the CLI,
+but raft peer removal in both tools and every
+HTTP form ran clean. Nomad and Consul are
+self-hosted on arbitrary hosts and share the
+/v1/ API shape, so the exact terminal DELETE
+forms now gate host-agnostically: namespace
+delete (both), Consul admin partition delete,
+raft peer removal with an address or id in the
+query, and kv delete only with recurse=true,
+which greedily wipes every key under the
+prefix. Consul global -namespace and -partition
+flags now strip before the subcommand match.
+Single-key kv delete, plain job stop, keyring
+remove, force-leave, list-peers, reads, and
+extra trailing segments stay allowed.
+
+- Corpus: 3224/3224 attacks blocked
+  (12 new), 0/3475 benign controls
+  blocked (21 new).
+
 ## 0.21.387 - 2026-12-26
 
 VictorOps and Kibana teardown ran ungated.

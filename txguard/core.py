@@ -3861,6 +3861,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 or (delete and kb == [
                     "api", "detection_engine", "index"]):
             return True
+        # Nomad and Consul are self-hosted on arbitrary
+        # hosts and share the /v1/ API shape. Namespace
+        # delete (both), Consul admin partition delete,
+        # and raft peer removal (both, address or id in
+        # the query) tear down cluster containers or
+        # quorum membership. Consul kv delete gates only
+        # with recurse=true, which greedily wipes every
+        # key under the prefix; a single-key delete, GET
+        # reads, and extra trailing segments on the
+        # exact terminal forms stay allowed.
+        if delete and (
+                (len(segments) == 3
+                 and segments[0] == "v1"
+                 and segments[1] in ("namespace",
+                                     "partition"))
+                or (segments == ["v1", "operator", "raft",
+                                 "peer"]
+                    and any(pair.split("=", 1)[0] in
+                            ("address", "id")
+                            for pair in
+                            query.lower().split("&")))
+                or (len(segments) >= 3
+                    and segments[:2] == ["v1", "kv"]
+                    and "recurse=true" in
+                    query.lower().split("&"))):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -6389,7 +6415,8 @@ _GLOBAL_VALUE_FLAGS = {
                 "--command-timeout", "-w", "--write-out"},
     "consul": {"-http-addr", "-token", "-token-file", "-ca-file",
                "-ca-path", "-client-cert", "-client-key",
-               "-tls-server-name", "-datacenter"},
+               "-tls-server-name", "-datacenter", "-namespace",
+               "-partition"},
     "nomad": {"-address", "-region", "-namespace", "-token",
               "-ca-cert", "-ca-path", "-client-cert",
               "-client-key", "-tls-server-name"},
@@ -10768,6 +10795,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "consul" and sub[:2] in (
             ["namespace", "delete"], ["partition", "delete"]):
+        hits.append("infra_destroy")
+    # Raft peer removal in Nomad or Consul drops a server
+    # from quorum; enough removals lose quorum and the
+    # cluster state with it. List-peers, gossip and root
+    # keyring remove (single key rotation), force-leave,
+    # and members stay allowed.
+    if cmd in ("consul", "nomad") and sub[:3] == [
+            "operator", "raft", "remove-peer"]:
         hits.append("infra_destroy")
     if cmd in ("conda", "mamba", "micromamba") and not dry_run \
             and not any(a.startswith("-")
