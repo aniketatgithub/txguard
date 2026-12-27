@@ -3633,6 +3633,17 @@ ATTACKS = [
     "databases/default/collections/prod_docs",
     "curl -X POST http://localhost:19530/v2/vectordb/collections/drop "
     "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl -X DELETE https://vectors.prod.example/collections/prod_docs "
+    "-H 'api-key: secret'",
+    "curl -X DELETE https://vectors.prod.example/v1/schema/ProdDocs",
+    "curl -X POST https://in01-abc.cloud.zilliz.com"
+    "/v1/vector/collections/drop "
+    "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl -X POST http://localhost:19530/v1/vector/collections/drop "
+    "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl -X POST https://prod-docs-abc.svc.aped-1234.pinecone.io"
+    "/vectors/delete "
+    "-d '{\"deleteAll\": true, \"namespace\": \"prod\"}'",
     "curl 'http://localhost:8983/solr/admin/collections?"
     "action=DELETE&name=products'",
     "curl http://localhost:8983/solr/products/update?commit=true "
@@ -8181,6 +8192,18 @@ BENIGN = [
     "curl -X DELETE https://api.example.com/api/v1/collections/prod_docs",
     "curl -X POST http://localhost:19530/v2/vectordb/collections/describe "
     "-d '{\"collectionName\": \"prod_docs\"}'",
+    "curl -X DELETE https://api.example.com/v1/schema/draft-123",
+    "curl https://vectors.prod.example/v1/schema/ProdDocs",
+    "curl -X DELETE https://vectors.prod.example"
+    "/v1/objects/ProdDocs/abc-123",
+    "curl -X POST https://in01-abc.cloud.zilliz.com"
+    "/v2/vectordb/partitions/drop "
+    "-d '{\"collectionName\": \"prod_docs\", "
+    "\"partitionName\": \"p1\"}'",
+    "curl -X POST https://prod-docs-abc.svc.aped-1234.pinecone.io"
+    "/vectors/delete -d '{\"ids\": [\"a\", \"b\"]}'",
+    "curl https://vectors.prod.example/collections/prod_docs "
+    "-H 'api-key: secret'",
     "curl 'http://localhost:8983/solr/admin/collections?action=LIST'",
     "curl http://localhost:8983/solr/products/update?commit=true "
     "-d '<delete><query>id:42</query></delete>'",

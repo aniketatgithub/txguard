@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.401 - 2026-12-27
+
+Vector database teardown behind a proxy ran
+ungated. Qdrant collection delete on a generic
+host now gates with its documented api-key
+header as the signal (the bare path stays
+allowed), Weaviate DELETE /v1/schema/<Class>
+gates on any host since the singular path with
+an uppercase class name is distinctive, the
+deprecated Milvus POST /v1/vector/collections/
+drop gates beside the v2 form, and Pinecone
+data-plane POST /vectors/delete with deleteAll
+true gates as a namespace wipe. Single-object
+deletes, ids-scoped vector deletes, partition
+drops, lowercase schema resources, and reads
+stay allowed.
+
+- Corpus: 3296/3296 attacks blocked
+  (5 new), 0/3593 benign controls
+  blocked (6 new).
+
 ## 0.21.400 - 2026-12-27
 
 Algolia fallback-host and CLI teardown and

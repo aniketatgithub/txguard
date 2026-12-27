@@ -1596,11 +1596,14 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
 
         delete = method == "DELETE"
         # Qdrant (6333) and Typesense (8108) drop a collection
-        # with DELETE /collections/<name>.
+        # with DELETE /collections/<name>. Behind a proxy on
+        # a generic host, Qdrant's documented api-key header
+        # is the signal; the bare path stays allowed.
         if delete and len(segments) == 2 \
                 and segments[0] == "collections" \
                 and (shaped("6333", "qdrant")
-                     or shaped("8108", "typesense")):
+                     or shaped("8108", "typesense")
+                     or re.search(r"\bapi-key\s*:", stage, re.I)):
             return True
         # Meilisearch (7700): DELETE /indexes/<name> drops the
         # index, DELETE .../documents empties it. Pinecone is
@@ -1612,6 +1615,16 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and (shaped("7700", "meilisearch", "meili")
                      or (len(segments) == 2
                          and hostname.endswith(".pinecone.io"))):
+            return True
+        # Pinecone data plane: POST /vectors/delete with
+        # deleteAll true wipes every vector in the named
+        # namespace (often the whole index in practice),
+        # the Algolia clear shape. Ids/filter deletes on
+        # the same host stay allowed.
+        if method == "POST" \
+                and segments == ["vectors", "delete"] \
+                and hostname.endswith(".pinecone.io") \
+                and re.search(r'"deleteAll"\s*:\s*true', stage):
             return True
         # Algolia: DELETE /1/indexes/<name> drops the index
         # with all records, rules, settings, and synonyms,
@@ -1639,11 +1652,14 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[:3] == ["api", "v1", "clusters"]:
             return True
         # Weaviate: DELETE /v1/schema/<class> drops the class
-        # and every object in it.
+        # and every object in it. The singular schema path
+        # with an uppercase class name (Weaviate class names
+        # always start uppercase) is distinctive enough on
+        # any host, including a proxied self-hosted one;
+        # lowercase schema resources stay allowed.
         if delete and len(segments) == 3 \
                 and segments[:2] == ["v1", "schema"] \
-                and (shaped("8080", "weaviate")
-                     or hostname.endswith(".weaviate.cloud")):
+                and segments[2][:1].isupper():
             return True
         # Chroma (8000): DELETE .../collections/<name> under
         # the /api/v1 or /api/v2 prefix drops the collection.
@@ -1654,10 +1670,13 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
             return True
         # Milvus: POST /v2/vectordb/collections/drop names the
         # collection in the body; the endpoint is specific
-        # enough on any host.
+        # enough on any host. The deprecated v1 form
+        # /v1/vector/collections/drop still drops.
         if method == "POST" \
-                and segments == ["v2", "vectordb", "collections",
-                                 "drop"]:
+                and segments in (["v2", "vectordb", "collections",
+                                  "drop"],
+                                 ["v1", "vector", "collections",
+                                  "drop"]):
             return True
         # Solr (8983): the admin collections DELETE action,
         # a core UNLOAD that deletes the index or data dir,
