@@ -4213,6 +4213,12 @@ ATTACKS = [
     "curl -X DELETE https://api.atlassian.com/ex/confluence/abc123/wiki/rest/api/space/ENG",
     "curl -X DELETE https://api.bitbucket.org/2.0/repositories/acme/api",
     "curl --request DELETE https://bitbucket.example.com/rest/api/1.0/projects/CORE/repos/api",
+    "curl -X DELETE https://harbor.example.com/api/v2.0/projects/prod/repositories/api",
+    "curl --request DELETE https://harbor.example.com/api/v2.0/projects/prod/repositories/team%2Fapi",
+    "curl -X DELETE https://artifactory.example.com/artifactory/api/repositories/libs-release",
+    "curl --request DELETE https://artifactory.example.com/artifactory/api/v2/repositories/batch -d @body.json",
+    "curl -X DELETE https://nexus.example.com/service/rest/v1/repositories/maven-releases",
+    "http DELETE https://nexus.example.com/service/rest/v1/repositories/docker-hosted",
 
 ]
 
@@ -8626,6 +8632,19 @@ BENIGN = [
     "curl -X POST https://api.bitbucket.org/2.0/repositories/acme/api -d @body.json",
     "curl -X DELETE https://bitbucket.example.com/rest/api/1.0/projects/CORE",
     "echo 'confluence space and bitbucket repo delete are dangerous'",
+    "curl -X DELETE https://harbor.example.com/api/v2.0/projects/empty",
+    "curl -X DELETE https://harbor.example.com/api/v2.0/projects/prod/repositories/api/artifacts/sha256:abc123",
+    "curl -X DELETE https://harbor.example.com/api/v2.0/projects/prod/repositories/api/artifacts/v1/tags/latest",
+    "curl https://harbor.example.com/api/v2.0/projects/prod/repositories/api",
+    "curl -X POST https://harbor.example.com/api/v2.0/projects -d @body.json",
+    "curl -X DELETE https://artifactory.example.com/artifactory/libs-release/com/acme/app.jar",
+    "curl https://artifactory.example.com/artifactory/api/repositories/libs-release",
+    "curl -X PUT https://artifactory.example.com/artifactory/api/repositories/libs-snapshot -d @body.json",
+    "curl -X DELETE https://nexus.example.com/service/rest/v1/blobstores/default",
+    "curl -X DELETE https://nexus.example.com/service/rest/v1/repositories/maven-releases/health-check",
+    "curl -X DELETE https://nexus.example.com/service/rest/v1/repositories/maven-releases/browse/com/acme",
+    "curl https://nexus.example.com/service/rest/v1/repositories/maven-releases",
+    "echo 'harbor artifactory nexus repository delete are dangerous'",
 
 ]
 

@@ -3960,6 +3960,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[3] == "projects"
                     and segments[5] == "repos")):
             return True
+        # Harbor, JFrog Artifactory, and Sonatype
+        # Nexus are usually self-hosted on arbitrary
+        # hosts, so the distinctive API path shapes
+        # gate host-agnostically. Repository delete
+        # removes the whole repository with every
+        # artifact in it and no trash or undo: Harbor
+        # DELETE /api/v2.0/projects/<project>/
+        # repositories/<repository> (nested names
+        # arrive percent-encoded, one segment),
+        # Artifactory DELETE /artifactory/api/
+        # repositories/<key> plus the v2 batch form
+        # that deletes many repositories at once,
+        # and Nexus DELETE /service/rest/v1/
+        # repositories/<name>. Harbor empty-project
+        # delete (412 while repositories remain),
+        # artifact and tag deletes, Artifactory item
+        # deletes, Nexus blob-store delete
+        # (unreferenced only), health-check and
+        # browse-folder deletes, creates, updates,
+        # and reads stay allowed.
+        if delete and (
+                (len(segments) == 6
+                 and segments[:3] == ["api", "v2.0",
+                                      "projects"]
+                 and segments[4] == "repositories")
+                or (len(segments) == 4
+                    and segments[:3] == ["artifactory",
+                                         "api",
+                                         "repositories"])
+                or segments == ["artifactory", "api",
+                                "v2", "repositories",
+                                "batch"]
+                or (len(segments) == 5
+                    and segments[:4] == ["service",
+                                         "rest", "v1",
+                                         "repositories"])):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

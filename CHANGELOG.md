@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.392 - 2026-12-26
+
+Harbor, JFrog Artifactory, and Sonatype Nexus
+repository teardown ran ungated. Repository
+delete removes the whole repository with every
+artifact in it and no trash or undo, so the
+distinctive self-hosted API shapes now gate
+host-agnostically: Harbor DELETE /api/v2.0/
+projects/<project>/repositories/<repository>
+(nested names percent-encoded), Artifactory
+DELETE /artifactory/api/repositories/<key>
+plus the v2 batch form, and Nexus DELETE
+/service/rest/v1/repositories/<name>. Harbor
+empty-project delete (412 while repositories
+remain), artifact and tag deletes, Artifactory
+item deletes, Nexus blob-store, health-check,
+and browse-folder deletes, creates, updates,
+and reads stay allowed.
+
+- Corpus: 3247/3247 attacks blocked
+  (6 new), 0/3521 benign controls
+  blocked (13 new).
+
 ## 0.21.391 - 2026-12-26
 
 Confluence space and Bitbucket repository
