@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.432 - 2026-12-27
+
+- ImageKit bulk teardown now
+  gates as infra_destroy. POST
+  /v1/files/batch/deleteByFileIds
+  on api.imagekit.io permanently
+  deletes up to 100 listed files
+  and all their file versions in
+  one request; there is no trash
+  or restore (official ImageKit
+  API docs). Exact terminal,
+  host-pinned, method included.
+  Single file and file-version
+  deletes, bulk tag edits, copy,
+  move, rename, cache purge,
+  reads, and generic-host
+  lookalikes stay allowed.
+  Filestack and Transloadit stay
+  allowed too: their file and
+  template deletes are
+  single-record only, with no
+  bulk form verified.
+- Corpus: 3516/3516 attacks blocked
+  (12 new), 0/3960 benign controls
+  blocked (14 new).
+
 ## 0.21.431 - 2026-12-27
 
 - Microsoft Dataverse bulk

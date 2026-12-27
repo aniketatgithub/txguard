@@ -2379,6 +2379,32 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments[3] in ("BulkDelete",
                                     "DeleteMultiple"):
             return True
+        # ImageKit bulk teardown:
+        # POST /v1/files/batch/
+        # deleteByFileIds on
+        # api.imagekit.io permanently
+        # deletes up to 100 listed files
+        # and all their file versions in
+        # one request; there is no trash
+        # or restore (official ImageKit
+        # API docs). Exact terminal,
+        # host-pinned, method included.
+        # Single file and file-version
+        # deletes, bulk tag edits, copy,
+        # move, rename, cache purge,
+        # reads, and generic-host
+        # lookalikes stay allowed.
+        # Filestack and Transloadit stay
+        # allowed too: their file and
+        # template deletes are
+        # single-record only, with no
+        # bulk form verified.
+        if method == "POST" and \
+                hostname == "api.imagekit.io" \
+                and segments == ["v1", "files",
+                                 "batch",
+                                 "deleteByFileIds"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
