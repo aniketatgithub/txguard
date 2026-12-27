@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.385 - 2026-12-26
+
+Splunk and Sumo Logic teardown ran ungated.
+Splunk index delete removes the index and its
+data estate: the Cloud ACS exact terminal
+DELETE /<stack>/adminconfig/v2/indexes/<name>
+form now gates on admin.splunk.com, and the
+distinctive Enterprise REST shapes
+/servicesNS/<owner>/<app>/data/indexes/<name>
+and /services/data/indexes/<name> gate on any
+host, since Enterprise is self-hosted. The CLI
+forms gate too: splunk remove index, splunk
+clean eventdata with or without -index (the
+bare form wipes every index on the host), and
+acs indexes bulk-delete. Dashboard and view
+deletes carry no data estate and stay allowed,
+as do reads and SPL pipe-to-delete searches,
+which only hide events from search. Sumo Logic
+collector delete deregisters the collector
+irreversibly and removes its sources, and the
+offline form bulk-deletes every collector not
+seen alive in the window; both exact terminal
+DELETE forms now gate on api.sumologic.com and
+the pod API hosts. A single source delete is
+scoped ingestion config and stays allowed.
+
+- Corpus: 3193/3193 attacks blocked
+  (10 new), 0/3431 benign controls
+  blocked (11 new).
+
 ## 0.21.384 - 2026-12-26
 
 Infisical and Doppler project teardown ran

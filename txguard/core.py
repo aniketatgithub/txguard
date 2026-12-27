@@ -3723,6 +3723,51 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments == ["v3", "projects",
                                  "project"]:
             return True
+        # Splunk index delete removes the index and
+        # its data estate. The Cloud ACS form gates
+        # on the fixed admin host; Enterprise is
+        # self-hosted on arbitrary hosts, so only
+        # the distinctive servicesNS/services
+        # data/indexes REST shapes gate
+        # host-agnostically. Dashboard/view deletes
+        # carry no data estate and stay allowed, as
+        # do reads and SPL pipe-to-delete searches,
+        # which only hide events from search. The
+        # CLI forms gate below.
+        if delete and (
+                (hostname == "admin.splunk.com"
+                 and len(segments) == 5
+                 and segments[1:4] == ["adminconfig",
+                                       "v2",
+                                       "indexes"])
+                or (len(segments) == 6
+                    and segments[0] == "servicesNS"
+                    and segments[3:5] == ["data",
+                                          "indexes"])
+                or (len(segments) == 4
+                    and segments[:3] == ["services",
+                                         "data",
+                                         "indexes"])):
+            return True
+        # Sumo Logic collector delete deregisters
+        # the collector irreversibly, removes its
+        # sources, and shuts the installed collector
+        # down; the offline form bulk-deletes every
+        # collector not seen alive in the window.
+        # The exact terminal DELETE forms gate on
+        # the API hosts (global and pod). A single
+        # source delete is scoped ingestion config
+        # and stays allowed, as do reads.
+        if delete and (hostname == "api.sumologic.com"
+                       or (hostname.startswith("api.")
+                           and hostname.endswith(
+                               ".sumologic.com"))) \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "collectors"] \
+                and (segments[3].isdigit()
+                     or segments[3] == "offline"):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate
@@ -10477,6 +10522,20 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                 and "--permanent" in sub)):
         hits.append("infra_destroy")
     if cmd == "doppler" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    # Splunk CLI index teardown: remove index
+    # deletes the data directories and the
+    # indexes.conf stanza, clean eventdata
+    # permanently deletes all data in one index or,
+    # without -index, every index on the host. The
+    # ACS bulk-delete form wipes every listed Cloud
+    # index. Listing, searching (including SPL
+    # pipe-to-delete, which only hides events), and
+    # restart forms stay allowed.
+    if cmd == "splunk" and sub[:2] in (
+            ["remove", "index"], ["clean", "eventdata"]):
+        hits.append("infra_destroy")
+    if cmd == "acs" and sub[:2] == ["indexes", "bulk-delete"]:
         hits.append("infra_destroy")
     if cmd in ("gpg", "gpg2") and any(
             a in ("--delete-secret-keys",

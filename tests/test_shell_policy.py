@@ -4155,6 +4155,16 @@ ATTACKS = [
     "curl --request DELETE https://eu.infisical.com/api/v1/projects/abc123/environments/env1?hardDelete=true",
     "curl -X DELETE https://api.doppler.com/v3/projects/project -d @body.json",
     "curl --request DELETE https://api.doppler.com/v3/projects/project",
+    "curl -X DELETE https://admin.splunk.com/mystack/adminconfig/v2/indexes/main",
+    "acs indexes bulk-delete --file indexes.json",
+    "splunk remove index main",
+    "splunk clean eventdata -index main",
+    "splunk clean eventdata",
+    "curl -X DELETE https://splunk.example.com:8089/servicesNS/admin/search/data/indexes/main",
+    "curl -X DELETE https://splunk.example.com:8089/services/data/indexes/main",
+    "curl -X DELETE https://api.sumologic.com/api/v1/collectors/123456",
+    "curl -X DELETE https://api.us2.sumologic.com/api/v1/collectors/offline?aliveBeforeDays=100",
+    "curl --request DELETE https://api.eu.sumologic.com/api/v1/collectors/789",
 
 ]
 
@@ -8480,6 +8490,17 @@ BENIGN = [
     "doppler configs delete dev",
     "curl https://api.doppler.com/v3/projects",
     "echo 'infisical project delete is dangerous'",
+    "curl https://admin.splunk.com/mystack/adminconfig/v2/indexes/main",
+    "curl -X DELETE https://example.com/mystack/adminconfig/v2/indexes/main",
+    "curl -X DELETE https://admin.splunk.com/mystack/adminconfig/v2/indexes/main/extra",
+    "curl -X DELETE https://splunk.example.com:8089/servicesNS/admin/search/data/ui/views/mydash",
+    "splunk list index",
+    "splunk search 'index=main | delete'",
+    "acs indexes list",
+    "curl https://api.sumologic.com/api/v1/collectors/123456",
+    "curl -X DELETE https://api.sumologic.com/api/v1/collectors/123456/sources/789",
+    "curl -X DELETE https://example.com/api/v1/collectors/123456",
+    "echo 'splunk remove index is dangerous'",
 
 ]
 
