@@ -4274,6 +4274,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "environments"] \
                 and segments[3].isdigit():
             return True
+        # Dynatrace Managed cluster environment
+        # delete removes a whole environment (it must
+        # be disabled first): DELETE
+        # /api/cluster/v2/environments/<id> exact
+        # terminal, host-agnostic because Managed
+        # clusters run on arbitrary self-hosted
+        # domains and the cluster path shape is
+        # distinctive. Management-zone, settings
+        # object, single API/cluster token, and
+        # user-session deletes, environment reads,
+        # and lookalikes without the cluster prefix
+        # stay allowed.
+        if delete and len(segments) == 5 \
+                and segments[:4] == ["api", "cluster",
+                                     "v2",
+                                     "environments"]:
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

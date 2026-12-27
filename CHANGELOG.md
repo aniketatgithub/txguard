@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.405 - 2026-12-27
+
+- Dynatrace Managed cluster environment
+  teardown now gates as infra_destroy.
+  Environment delete (DELETE
+  /api/cluster/v2/environments/<id> exact
+  terminal, host-agnostic for self-hosted
+  Managed clusters) removes a whole
+  environment. Management-zone, settings
+  object, single API/cluster token, and
+  user-session deletes, environment reads,
+  and lookalikes without the cluster prefix
+  stay allowed.
+- Corpus: 3313/3313 attacks blocked
+  (3 new), 0/3628 benign controls
+  blocked (9 new).
+
 ## 0.21.404 - 2026-12-27
 
 - Eppo environment teardown now gates as

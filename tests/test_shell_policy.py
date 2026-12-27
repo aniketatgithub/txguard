@@ -4296,6 +4296,9 @@ ATTACKS = [
     "curl -X DELETE https://eppo.cloud/api/v1/environments/123",
     "curl -X DELETE https://api.eppo.cloud/api/v1/environments/123",
     "wget --method=DELETE https://eppo.cloud/api/v1/environments/456",
+    "curl -X DELETE https://cluster.example.com/api/cluster/v2/environments/env-123",
+    "http DELETE https://dynatrace.internal/api/cluster/v2/environments/abc",
+    "wget --method=DELETE https://cluster.example.com/api/cluster/v2/environments/env-123",
 
 ]
 
@@ -8838,6 +8841,15 @@ BENIGN = [
     "curl -X DELETE https://eppo.cloud/api/v1/environments/123/extra",
     "curl -X DELETE https://eppo.cloud/api/v1/environments/staging",
     "echo 'eppo environment delete is dangerous'",
+    "curl -X DELETE https://cluster.example.com/api/cluster/v2/tokens/tok1",
+    "curl -X DELETE https://abc.live.dynatrace.com/api/config/v1/managementZones/mz1",
+    "curl -X DELETE https://abc.live.dynatrace.com/api/v2/apiTokens/tok1",
+    "curl -X DELETE https://abc.live.dynatrace.com/api/v2/settings/objects/obj1",
+    "curl -X DELETE https://cluster.example.com/api/cluster/v2/userSessions",
+    "curl -X DELETE https://example.com/api/v2/environments/env-123",
+    "curl https://cluster.example.com/api/cluster/v2/environments/env-123",
+    "curl -X DELETE https://cluster.example.com/api/cluster/v2/environments/env-123/extra",
+    "echo 'dynatrace environment delete is dangerous'",
 
 ]
 
