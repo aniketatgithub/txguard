@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.425 - 2026-12-27
+
+- Vonage, Bird, and Plivo teardown
+  now gates as infra_destroy. DELETE
+  /v2/applications/<id> on
+  api.nexmo.com deletes the Vonage
+  application container binding
+  voice/messaging capabilities and
+  numbers, no restore documented
+  (official Vonage docs). DELETE
+  /v1/organization/workspaces/<id> on
+  eu1/us1.platform.bird.com ends
+  access immediately, revokes API
+  keys, and permanently purges data
+  after 7 days (official Bird docs).
+  DELETE /v1/Account/<auth_id>/
+  Application/<app_id>/ on
+  api.plivo.com permanently deletes
+  the application and by default its
+  associated endpoints (official
+  Plivo docs). Exact terminal and
+  host-pinned, method included.
+  Scoped user, connector, endpoint,
+  and member deletes, reads, and
+  generic-host lookalikes stay
+  allowed.
+- Corpus: 3444/3444 attacks blocked
+  (12 new), 0/3868 benign controls
+  blocked (15 new).
+
 ## 0.21.424 - 2026-12-27
 
 - Replicate and EasyPost teardown

@@ -2134,6 +2134,48 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] == ["v2",
                                          "users"])):
             return True
+        # Vonage, Bird, and Plivo teardown:
+        # DELETE /v2/applications/<id> on
+        # api.nexmo.com deletes the Vonage
+        # application container binding
+        # voice/messaging capabilities and
+        # numbers, no restore documented
+        # (official Vonage docs). DELETE
+        # /v1/organization/workspaces/<id>
+        # on eu1/us1.platform.bird.com ends
+        # access immediately, revokes API
+        # keys, and permanently purges data
+        # after 7 days (official Bird docs).
+        # DELETE /v1/Account/<auth_id>/
+        # Application/<app_id>/ on
+        # api.plivo.com permanently deletes
+        # the application and by default its
+        # associated endpoints (official
+        # Plivo docs; segment spelling from
+        # official plivo-python SDK). Exact
+        # terminal and host-pinned, method
+        # included. Scoped user, connector,
+        # endpoint, and member deletes,
+        # reads, and generic-host lookalikes
+        # stay allowed.
+        if delete and (
+                (hostname == "api.nexmo.com"
+                 and len(segments) == 3
+                 and segments[:2] == ["v2",
+                                      "applications"])
+                or (hostname in (
+                        "eu1.platform.bird.com",
+                        "us1.platform.bird.com")
+                    and len(segments) == 4
+                    and segments[:3] == [
+                        "v1", "organization",
+                        "workspaces"])
+                or (hostname == "api.plivo.com"
+                    and len(segments) == 5
+                    and segments[0] == "v1"
+                    and segments[1] == "Account"
+                    and segments[3] == "Application")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
