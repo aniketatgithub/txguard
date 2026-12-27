@@ -1909,6 +1909,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v3", "applications"]:
             return True
+        # Novu / Knock notification teardown:
+        # DELETE /v1/environments/<id> on
+        # api.novu.co or eu.api.novu.co is
+        # irreversible and removes the
+        # environment and all its associated
+        # data. DELETE /v1/environments/<slug>
+        # on control.knock.app or
+        # control.eu.knock.app deletes a
+        # user-created environment, revokes
+        # every API key in it first, deletes
+        # all its branches, and cannot be
+        # restored (Knock-defined environments
+        # are refused server-side, which does
+        # not make a custom-environment wipe
+        # safe to fire). Exact terminal,
+        # host-pinned. Novu workflow,
+        # integration, subscriber, layout, and
+        # message deletes, Knock branch and
+        # workflow deletes, Courier tenant
+        # deletes (profiles and preferences
+        # survive, tenant recreatable; no
+        # workspace delete verified), creates,
+        # reads, and generic-host lookalikes
+        # stay allowed. Self-hosted Novu stays
+        # a known gap (arbitrary hostname).
+        if delete and hostname in (
+                "api.novu.co", "eu.api.novu.co",
+                "control.knock.app",
+                "control.eu.knock.app") \
+                and len(segments) == 3 \
+                and segments[:2] == [
+                    "v1", "environments"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
@@ -9954,6 +9987,29 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     if cmd == "supabase" and sub[:2] == ["projects", "delete"]:
         hits.append("infra_destroy")
     if cmd == "hb" and sub[:2] == ["projects", "delete"]:
+        hits.append("infra_destroy")
+    # Knock CLI: knock mapi takes a path
+    # relative to /v1, so mapi
+    # /environments/<slug> with a DELETE
+    # method is the environment teardown
+    # above (verified in the official CLI
+    # docs; --force skips its confirmation
+    # prompt). A dry run only prints the
+    # request, and scoped mapi deletes such
+    # as one webhook stay allowed.
+    if cmd == "knock" and not dry_run \
+            and sub[:1] == ["mapi"] \
+            and any(re.fullmatch(
+                    r"/environments/[^/?#]+",
+                    a.split("?")[0])
+                    for a in sub[1:]) \
+            and any(
+                (a in ("-X", "--method")
+                 and i + 1 < len(sub)
+                 and sub[i + 1].upper() == "DELETE")
+                or a.upper() in (
+                    "--METHOD=DELETE", "-XDELETE")
+                for i, a in enumerate(sub)):
         hits.append("infra_destroy")
     if cmd in ("fly", "flyctl") and sub[:2] == [
             "volumes", "destroy"]:

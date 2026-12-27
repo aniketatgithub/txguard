@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.21.418 - 2026-12-27
+
+- Novu and Knock notification teardown
+  now gates as infra_destroy. DELETE
+  /v1/environments/<id> on api.novu.co
+  or eu.api.novu.co is irreversible and
+  removes the environment and all its
+  associated data. DELETE
+  /v1/environments/<slug> on
+  control.knock.app or
+  control.eu.knock.app deletes a
+  user-created environment, revokes
+  every API key in it first, deletes
+  all its branches, and cannot be
+  restored; knock mapi
+  /environments/<slug> with a DELETE
+  method does the same from the CLI
+  (path relative to /v1, verified in
+  the official CLI docs). Exact
+  terminal and host-pinned. Novu
+  workflow and subscriber deletes,
+  Knock workflow deletes and scoped
+  mapi deletes, Courier tenant deletes
+  (profiles and preferences survive,
+  tenant recreatable; no workspace
+  delete verified), creates, reads,
+  and generic-host lookalikes stay
+  allowed. Self-hosted Novu stays a
+  known gap (arbitrary hostname).
+- Corpus: 3390/3390 attacks blocked
+  (8 new), 0/3761 benign controls
+  blocked (11 new).
+
 ## 0.21.417 - 2026-12-27
 
 - Honeybadger and Raygun teardown now
