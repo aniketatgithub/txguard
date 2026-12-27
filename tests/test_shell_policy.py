@@ -4250,6 +4250,12 @@ ATTACKS = [
     "curl -X DELETE https://api.frontegg.com/tenants/resources/tenants/v1/tenant_123",
     "curl -X DELETE https://api.us.frontegg.com/tenants/resources/tenants/v1",
     "curl -X DELETE https://api.ca.frontegg.com/tenants/resources/tenants/v1/tenant_123",
+    "curl -X DELETE https://g.codefresh.io/api/projects/proj123",
+    "curl -X DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline",
+    "http DELETE https://g.codefresh.io/api/projects/proj123",
+    "wget --method=DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline",
+    "codefresh delete project MyProject",
+    "codefresh delete pipeline Project/Pipeline",
 
 ]
 
@@ -8724,6 +8730,15 @@ BENIGN = [
     "curl -X DELETE https://api.frontegg.com/tenants/resources/tenants/v1/tenant_123/metadata/key1",
     "curl -X DELETE https://example.com/tenants/resources/tenants/v1/tenant_123",
     "echo 'stytch descope frontegg tenant delete is dangerous'",
+    "curl -X DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline/triggers/on-push",
+    "curl -X DELETE https://g.codefresh.io/api/pipelines/Project%2FPipeline/execution-context",
+    "curl -X DELETE https://example.com/api/projects/proj123",
+    "curl -X POST https://g.codefresh.io/api/projects -d @body.json",
+    "curl https://g.codefresh.io/api/projects/proj123",
+    "codefresh delete git-trigger Project/Pipeline on-push",
+    "codefresh get pipelines",
+    "codefresh terminate build123",
+    "echo 'codefresh delete pipeline is dangerous'",
 
 ]
 

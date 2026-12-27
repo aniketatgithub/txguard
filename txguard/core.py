@@ -4125,6 +4125,25 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                      "tenants", "v1"] \
                 and len(segments) in (4, 5):
             return True
+        # Codefresh project delete tears down
+        # the whole project (pipelines, variables,
+        # access) and pipeline delete removes the
+        # CI definition plus build history, with
+        # no trash or undo in the vendor docs:
+        # DELETE /api/(projects|pipelines)/<id>
+        # exact terminal on g.codefresh.io only.
+        # The path shapes alone are generic, so
+        # other hosts stay allowed, as do single
+        # trigger and execution-context deletes,
+        # creates, and reads. The CLI delete
+        # project/pipeline forms gate in the
+        # CLI table.
+        if delete and hostname == "g.codefresh.io" \
+                and len(segments) == 3 \
+                and segments[0] == "api" \
+                and segments[1] in ("projects",
+                                    "pipelines"):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,
@@ -11212,6 +11231,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                        for f in flags)
         if widening or "--run-ids" not in flags:
             hits.append("infra_destroy")
+    # Codefresh CLI teardown mirrors the API:
+    # `codefresh delete project <name>` and
+    # `codefresh delete pipeline <name>` remove
+    # the project or pipeline with no trash or
+    # undo. Single git-trigger deletes, get,
+    # create, run, and terminate stay allowed.
+    if cmd == "codefresh" and sub[:2] in (
+            ["delete", "project"],
+            ["delete", "pipeline"]):
+        hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
     # load balancer, API, distribution, tunnel, Bastion host,
     # NAT gateway, Cloud Router, VPN gateway, ExpressRoute

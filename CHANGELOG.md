@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.399 - 2026-12-27
+
+Codefresh CI teardown ran ungated. Project
+delete tears down the whole project
+(pipelines, variables, access) and pipeline
+delete removes the CI definition plus build
+history, with no trash or undo in the vendor
+docs, so DELETE /api/projects/<id> and
+DELETE /api/pipelines/<name> exact terminal
+now gate on g.codefresh.io, and the CLI
+forms codefresh delete project and codefresh
+delete pipeline gate as well. Single trigger
+and execution-context deletes, generic-host
+lookalikes, creates, and reads stay allowed.
+
+- Corpus: 3284/3284 attacks blocked
+  (6 new), 0/3578 benign controls
+  blocked (9 new).
+
 ## 0.21.398 - 2026-12-26
 
 Stytch, Descope, and Frontegg identity
