@@ -4243,6 +4243,13 @@ ATTACKS = [
     "curl --request DELETE https://api.workos.com/organizations/org_123",
     "http DELETE https://api.workos.com/organizations/org_123",
     "wget --method=DELETE https://api.workos.com/organizations/org_123",
+    "curl -X DELETE https://api.stytch.com/v1/b2b/organizations/org_123",
+    "http DELETE https://api.stytch.com/v1/b2b/organizations/org_123",
+    "curl -X POST https://api.descope.com/v1/mgmt/project/delete -d @body.json",
+    "curl -X POST https://api.descope.com/v1/mgmt/tenant/delete -d @body.json",
+    "curl -X DELETE https://api.frontegg.com/tenants/resources/tenants/v1/tenant_123",
+    "curl -X DELETE https://api.us.frontegg.com/tenants/resources/tenants/v1",
+    "curl -X DELETE https://api.ca.frontegg.com/tenants/resources/tenants/v1/tenant_123",
 
 ]
 
@@ -8708,6 +8715,15 @@ BENIGN = [
     "curl -X POST https://api.workos.com/organizations -d @body.json",
     "curl -X PUT https://api.workos.com/organizations/org_123 -d @body.json",
     "echo 'workos organization delete is dangerous'",
+    "curl -X DELETE https://test.stytch.com/v1/b2b/organizations/org_123",
+    "curl -X DELETE https://api.stytch.com/v1/b2b/organizations/org_123/members/member_123",
+    "curl https://api.stytch.com/v1/b2b/organizations/org_123",
+    "curl -X POST https://api.descope.com/v1/mgmt/user/delete -d @body.json",
+    "curl -X POST https://api.descope.com/v1/mgmt/tenant/create -d @body.json",
+    "curl -X DELETE https://api.frontegg.com/tenants/resources/sub-tenants/v1/tenant_123",
+    "curl -X DELETE https://api.frontegg.com/tenants/resources/tenants/v1/tenant_123/metadata/key1",
+    "curl -X DELETE https://example.com/tenants/resources/tenants/v1/tenant_123",
+    "echo 'stytch descope frontegg tenant delete is dangerous'",
 
 ]
 

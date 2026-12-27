@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.398 - 2026-12-26
+
+Stytch, Descope, and Frontegg identity
+teardown ran ungated. Stytch B2B organization
+delete removes the organization and all its
+members, so DELETE /v1/b2b/organizations/<id>
+exact terminal now gates on api.stytch.com.
+Descope project delete is irreversible and
+tenant delete cannot be undone, so POST
+/v1/mgmt/project/delete and /v1/mgmt/tenant/
+delete exact terminal now gate on
+api.descope.com. Frontegg tenant delete
+removes the account and all its users, so
+DELETE /tenants/resources/tenants/v1[/<id>]
+exact terminal now gates on the region api
+hosts. Test-environment, single member or
+user, sub-tenant, and metadata deletes,
+creates, and reads stay allowed.
+
+- Corpus: 3278/3278 attacks blocked
+  (7 new), 0/3569 benign controls
+  blocked (9 new).
+
 ## 0.21.397 - 2026-12-26
 
 WorkOS organization teardown ran ungated.

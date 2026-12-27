@@ -4084,6 +4084,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 2 \
                 and segments[0] == "organizations":
             return True
+        # Stytch B2B organization delete removes
+        # the organization and all its members:
+        # DELETE /v1/b2b/organizations/<id> exact
+        # terminal on api.stytch.com only. The
+        # test.stytch.com test environment, single
+        # member deletes, and reads stay allowed.
+        # Descope project delete is irreversible
+        # and tenant delete cannot be undone
+        # (cascade removes tenant-only users and
+        # keys): POST /v1/mgmt/(project|tenant)/
+        # delete exact terminal on api.descope.com
+        # only; the id and cascade flag live in
+        # the body, which is not inspected, so
+        # the path gates. Single user deletes and
+        # creates stay allowed. Frontegg tenant
+        # delete removes the account and all its
+        # users: DELETE /tenants/resources/
+        # tenants/v1[/<id>] exact terminal on the
+        # region api hosts only. Sub-tenant and
+        # metadata deletes stay allowed.
+        if delete and hostname == "api.stytch.com" \
+                and len(segments) == 4 \
+                and segments[:3] == ["v1", "b2b",
+                                     "organizations"]:
+            return True
+        if method == "POST" \
+                and hostname == "api.descope.com" \
+                and segments in (
+                    ["v1", "mgmt", "project", "delete"],
+                    ["v1", "mgmt", "tenant", "delete"]):
+            return True
+        if delete and hostname in (
+                "api.frontegg.com",
+                "api.us.frontegg.com",
+                "api.ca.frontegg.com",
+                "api.au.frontegg.com") \
+                and segments[:4] == ["tenants",
+                                     "resources",
+                                     "tenants", "v1"] \
+                and len(segments) in (4, 5):
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,
