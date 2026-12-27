@@ -4388,9 +4388,23 @@ ATTACKS = [
     "curl -X DELETE https://acme.gorgias.com/api/customers -H 'Content-Type: application/json' -d '{\"ids\":[1,2,3]}'",
     "wget --method=DELETE https://acme.gorgias.com/api/customers",
     "curl -X DELETE https://support.gorgias.com/api/customers -d '{\"ids\":[42]}'",
+    "curl -X DELETE https://app.typebot.io/api/v1/workspaces/ws123",
+    "wget --method=DELETE https://app.typebot.io/api/v1/workspaces/ws123",
+    "curl --request DELETE https://app.typebot.io/api/v1/workspaces/ws456",
 ]
 
 BENIGN = [
+    "curl -X DELETE https://app.typebot.io/api/v1/typebots/bot123",
+    "curl -X DELETE https://app.typebot.io/api/v1/typebots/bot123/results",
+    "curl -X DELETE https://app.typebot.io/api/v1/folders/folder123",
+    "curl https://app.typebot.io/api/v1/workspaces/ws123",
+    "curl -X POST https://app.typebot.io/api/v1/workspaces -d '{\"name\":\"new\"}'",
+    "curl -X DELETE https://example.com/api/v1/workspaces/ws123",
+    "curl -X DELETE https://api.tally.so/workspaces/ws123",
+    "curl -X DELETE https://api.tally.so/forms/form123",
+    "curl -X DELETE https://api.fillout.com/v1/api/forms/form123/submissions/sub123",
+    "curl -X DELETE https://api.fillout.com/v1/api/webhooks/hook123",
+    "echo 'typebot tally fillout delete is dangerous'",
     "curl -X DELETE https://api.helpscout.net/v2/conversations/123",
     "curl -X DELETE https://api.helpscout.net/v2/organizations/123",
     "curl -X DELETE https://api.helpscout.net/v2/customers/100/emails/55",

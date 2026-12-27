@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.421 - 2026-12-27
+
+- Typebot forms teardown now gates as
+  infra_destroy. DELETE
+  /api/v1/workspaces/<id> on
+  app.typebot.io deletes the whole
+  workspace estate, with no trash or
+  restore form documented (official
+  API docs, verified at ship). Exact
+  terminal and host-pinned; self-hosted
+  Typebot stays ungated because the
+  path shape is generic. Tally and
+  Fillout workspace and form deletes
+  are trash with restore windows, and
+  Fillout has no form-delete API form
+  at all, so neither gates. Typebot
+  single-bot, per-bot results, and
+  folder deletes, creates, reads, and
+  generic-host lookalikes stay allowed.
+- Corpus: 3405/3405 attacks blocked
+  (3 new), 0/3797 benign controls
+  blocked (11 new).
+
 ## 0.21.420 - 2026-12-27
 
 - Help Scout and Gorgias support

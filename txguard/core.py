@@ -2004,6 +2004,28 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
         if delete and hostname.endswith(".gorgias.com") \
                 and segments == ["api", "customers"]:
             return True
+        # Typebot forms teardown: DELETE
+        # /api/v1/workspaces/<id> on
+        # app.typebot.io deletes the whole
+        # workspace estate, with no trash or
+        # restore form documented (official
+        # API docs, verified at ship). Exact
+        # terminal, host-pinned; self-hosted
+        # Typebot stays ungated because the
+        # path shape is generic. Tally and
+        # Fillout workspace and form deletes
+        # are trash with restore windows and
+        # Fillout has no form-delete API form
+        # at all, so neither gates. Typebot
+        # single-bot, per-bot results, and
+        # folder deletes, creates, reads,
+        # and generic-host lookalikes stay
+        # allowed.
+        if delete and hostname == "app.typebot.io" \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "workspaces"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
