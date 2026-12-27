@@ -4321,6 +4321,11 @@ ATTACKS = [
     "curl -X POST http://localhost:3567/recipe/multitenancy/app/remove -d '{\"appId\":\"app1\"}'",
     "curl -X POST http://localhost:3567/appid-app1/recipe/multitenancy/tenant/remove -d '{\"tenantId\":\"t1\"}'",
     "curl -X POST http://localhost:3567/recipe/multitenancy/tenant/remove -d '{\"tenantId\":\"t1\"}'",
+    "dbos-cloud app delete myapp",
+    "dbos-cloud app delete myapp --dropdb",
+    "dbos-cloud db destroy mydb",
+    "dbos reset",
+    "dbos reset -y",
 
 ]
 
@@ -8914,6 +8919,16 @@ BENIGN = [
     "curl http://localhost:3567/recipe/multitenancy/app/list/v2",
     "curl -X PUT http://localhost:3567/appid-app1/recipe/multitenancy/tenant/v2 -d '{}'",
     "echo 'fusionauth tenant delete is dangerous'",
+    "dbos workflow cancel wf1",
+    "dbos workflow resume wf1",
+    "dbos workflow fork wf1",
+    "dbos-cloud app deploy",
+    "dbos-cloud app register",
+    "dbos-cloud db provision mydb",
+    "dbos migrate",
+    "dbos start",
+    "hatchet profile remove prod",
+    "echo 'dbos reset is dangerous'",
 
 ]
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.410 - 2026-12-27
+
+- DBOS teardown now gates as infra_destroy.
+  `dbos-cloud app delete` deletes the hosted
+  application and cannot be undone (--dropdb
+  also drops its isolated database and all
+  application data), `dbos-cloud db destroy`
+  destroys a provisioned Postgres instance, and
+  local `dbos reset` permanently deletes all
+  workflow and step metadata in the system
+  database. Single-workflow cancel/resume/fork,
+  deploy, migrate, and listing stay allowed.
+  Hatchet workflow delete stays a known gap:
+  the exact REST terminal path was not verified
+  from the official OpenAPI spec this run.
+- Corpus: 3340/3340 attacks blocked
+  (5 new), 0/3680 benign controls
+  blocked (10 new).
+
 ## 0.21.409 - 2026-12-27
 
 - FusionAuth tenant and SuperTokens app/tenant

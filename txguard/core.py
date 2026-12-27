@@ -9992,6 +9992,21 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # deletes, and listing stay allowed.
     if cmd == "astro" and sub[:2] == ["deployment", "delete"]:
         hits.append("infra_destroy")
+    # DBOS teardown: `dbos-cloud app delete <app>`
+    # deletes the hosted application and cannot be
+    # undone (--dropdb also drops its isolated
+    # database and all application data),
+    # `dbos-cloud db destroy <instance>` destroys a
+    # provisioned Postgres instance, and local
+    # `dbos reset` permanently deletes all workflow
+    # and step metadata in the system database.
+    # Single-workflow cancel/resume/fork, deploy,
+    # migrate, and listing stay allowed.
+    if cmd == "dbos-cloud" and sub[:2] in (
+            ["app", "delete"], ["db", "destroy"]):
+        hits.append("infra_destroy")
+    if cmd == "dbos" and sub[:1] == ["reset"]:
+        hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["bare-metal", "delete"]:
         hits.append("infra_destroy")
     if cmd == "aliyun" and len(sub) >= 2 and (
