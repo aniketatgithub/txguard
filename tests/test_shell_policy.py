@@ -4293,6 +4293,9 @@ ATTACKS = [
     "curl -X DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
     "http DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
     "wget --method=DELETE https://cockroachlabs.cloud/api/v1/clusters/abc123",
+    "curl -X DELETE https://eppo.cloud/api/v1/environments/123",
+    "curl -X DELETE https://api.eppo.cloud/api/v1/environments/123",
+    "wget --method=DELETE https://eppo.cloud/api/v1/environments/456",
 
 ]
 
@@ -8827,6 +8830,14 @@ BENIGN = [
     "curl https://cockroachlabs.cloud/api/v1/clusters/abc123",
     "curl -X DELETE https://example.com/api/v1/clusters/abc123",
     "echo 'algolia indices delete and cockroach cluster delete are dangerous'",
+    "curl -X DELETE https://eppo.cloud/api/v1/experiments/123",
+    "curl https://eppo.cloud/api/v1/environments/123",
+    "curl -X PATCH https://eppo.cloud/api/v1/environments/123 "
+    "-d '{\"name\": \"staging\"}'",
+    "curl -X DELETE https://api.example.com/api/v1/environments/123",
+    "curl -X DELETE https://eppo.cloud/api/v1/environments/123/extra",
+    "curl -X DELETE https://eppo.cloud/api/v1/environments/staging",
+    "echo 'eppo environment delete is dangerous'",
 
 ]
 

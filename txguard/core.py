@@ -4257,6 +4257,23 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[3]
                          == "workspaces")):
             return True
+        # Eppo environment delete removes the
+        # environment and all associated data
+        # (production environments cannot be deleted
+        # via the API): DELETE
+        # /api/v1/environments/<numeric id> exact
+        # terminal on eppo.cloud and api.eppo.cloud
+        # only. Experiment delete, flag/audience/
+        # allocation archive, environment reads and
+        # updates, and generic-host lookalikes stay
+        # allowed.
+        if delete and hostname in ("eppo.cloud",
+                                   "api.eppo.cloud") \
+                and len(segments) == 4 \
+                and segments[:3] == ["api", "v1",
+                                     "environments"] \
+                and segments[3].isdigit():
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

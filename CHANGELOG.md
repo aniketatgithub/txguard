@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.21.404 - 2026-12-27
+
+- Eppo environment teardown now gates as
+  infra_destroy. Environment delete (DELETE
+  /api/v1/environments/<numeric id> on
+  eppo.cloud and api.eppo.cloud) deletes the
+  environment and all associated data;
+  production environments cannot be deleted
+  via the API. Experiment delete, flag,
+  audience, and allocation archive,
+  environment reads and updates, and
+  generic-host lookalikes stay allowed.
+- Corpus: 3310/3310 attacks blocked
+  (3 new), 0/3619 benign controls
+  blocked (7 new).
+
 ## 0.21.403 - 2026-12-27
 
 - LaunchDarkly and Prefect Cloud teardown now
