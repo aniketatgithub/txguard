@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.415 - 2026-12-27
+
+- Contentstack and Kontent.ai CMS teardown
+  now gates as infra_destroy. DELETE
+  /v3/stacks on a Contentstack CMA regional
+  host deletes the whole stack (identified
+  by the api_key header, so no id in the
+  path), DELETE /v3/stacks/branches/<uid>
+  deletes a branch and all content within
+  it, and csdx cm:branches:delete does the
+  same from the CLI. DELETE
+  /v2/projects/<id> on manage.kontent.ai
+  deletes the whole environment (the id is
+  an environment id despite the projects
+  path). Exact terminal and host-pinned,
+  since the bare collection DELETE shape is
+  generic. Entry, asset, content-type,
+  environment, token, item, and webhook
+  deletes, creates, updates, and reads stay
+  allowed.
+- Corpus: 3370/3370 attacks blocked
+  (7 new), 0/3730 benign controls
+  blocked (10 new).
+
 ## 0.21.414 - 2026-12-27
 
 - Sanity and Contentful CMS teardown over

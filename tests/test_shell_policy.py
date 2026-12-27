@@ -4349,10 +4349,27 @@ ATTACKS = [
     "curl -X DELETE https://api.eu.contentful.com/spaces/abc123",
     "curl -X DELETE https://api.contentful.com/spaces/abc123/environments/staging",
     "wget --method=DELETE https://api.eu.contentful.com/spaces/abc123/environments/staging",
+    "curl -X DELETE https://api.contentstack.io/v3/stacks -H 'api_key: k' -H 'authtoken: t'",
+    "curl -X DELETE https://eu-api.contentstack.com/v3/stacks -H 'api_key: k'",
+    "curl -X DELETE https://gcp-eu-api.contentstack.com/v3/stacks -H 'api_key: k'",
+    "curl -X DELETE 'https://api.contentstack.io/v3/stacks/branches/main?force=true'",
+    "csdx cm:branches:delete --stack-api-key k --uid main --yes",
+    "curl -X DELETE https://manage.kontent.ai/v2/projects/env123",
+    "wget --method=DELETE https://manage.kontent.ai/v2/projects/env123",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE https://api.contentstack.io/v3/content_types/blog/entries/e1",
+    "curl -X DELETE https://api.contentstack.io/v3/environments/production",
+    "curl -X DELETE https://api.contentstack.io/v3/stacks/tokens/t1",
+    "curl https://api.contentstack.io/v3/stacks",
+    "curl -X PUT https://api.contentstack.io/v3/stacks -d '{}'",
+    "curl -X DELETE https://example.com/v3/stacks",
+    "csdx cm:stacks:export --stack-api-key k",
+    "curl -X DELETE https://manage.kontent.ai/v2/projects/env123/items/i1",
+    "curl https://manage.kontent.ai/v2/projects/env123",
+    "echo 'contentstack stack delete is dangerous'",
     "curl -X DELETE https://api.sanity.io/v2021-03-25/projects/abc123/datasets/aliases/production",
     "curl -X DELETE https://api.sanity.io/v2021-03-25/projects/abc123/tokens/t1",
     "curl https://api.sanity.io/v2021-03-25/projects/abc123/datasets/production",

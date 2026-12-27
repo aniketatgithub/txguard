@@ -1817,6 +1817,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[0] == "spaces"
                     and segments[2] == "environments")):
             return True
+        # Contentstack / Kontent.ai CMS teardown:
+        # DELETE /v3/stacks on a Contentstack CMA
+        # regional host deletes the whole stack
+        # (identified by the api_key header, so no
+        # id in the path), and DELETE
+        # /v3/stacks/branches/<uid> deletes a
+        # branch and all content within it.
+        # DELETE /v2/projects/<id> on
+        # manage.kontent.ai deletes the whole
+        # environment (the id is an environment
+        # id despite the projects path). Exact
+        # terminal, host-pinned: the bare
+        # collection DELETE shape is generic.
+        # Entry, asset, content-type, environment,
+        # token, item, and webhook deletes,
+        # creates, updates, reads, and generic-host
+        # lookalikes stay allowed.
+        if delete and hostname in (
+                "api.contentstack.io",
+                "eu-api.contentstack.com",
+                "au-api.contentstack.com",
+                "azure-na-api.contentstack.com",
+                "azure-eu-api.contentstack.com",
+                "gcp-na-api.contentstack.com",
+                "gcp-eu-api.contentstack.com") and (
+                segments == ["v3", "stacks"]
+                or (len(segments) == 4
+                    and segments[:3] == [
+                        "v3", "stacks", "branches"])):
+            return True
+        if delete and hostname == "manage.kontent.ai" \
+                and len(segments) == 3 \
+                and segments[:2] == ["v2", "projects"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
@@ -8168,6 +8202,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         if db_sub[:2] == ["space", "delete"] \
                 or db_sub[2:3] == ["delete"]:
             hits.append("infra_destroy")
+    # Contentstack CLI: csdx cm:branches:delete
+    # deletes a branch and all content within it;
+    # export, import, clone, seed, and audit stay
+    # allowed. There is no csdx stack-delete
+    # command; the HTTP stack delete gates above.
+    if db_cmd == "csdx" \
+            and db_sub[:1] == ["cm:branches:delete"]:
+        hits.append("infra_destroy")
     if db_cmd == "directus" \
             and db_sub[:2] == ["schema", "apply"] \
             and "--dry-run" not in db_sub \
