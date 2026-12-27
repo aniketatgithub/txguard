@@ -4014,6 +4014,40 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and (hostname == "retool.com"
                      or hostname.endswith(".retool.com")):
             return True
+        # Keycloak is self-hosted on arbitrary hosts
+        # under an optional relative path prefix
+        # (legacy pre-17 installs use /auth). Realm
+        # delete removes the whole identity estate
+        # (users, clients, roles, keys) with no
+        # trash or undo: DELETE .../admin/realms/
+        # <realm> exact terminal. Single user,
+        # client, group, and identity-provider
+        # deletes below it stay allowed, as do
+        # realm creates and reads. The kcadm.sh
+        # delete realms/<realm> CLI form gates in
+        # the CLI table.
+        if delete and len(segments) >= 3 \
+                and segments[-3:-1] == ["admin",
+                                        "realms"]:
+            return True
+        # Apache APISIX Admin API deletes are
+        # reference-guarded: a plain upstream or
+        # service delete fails while routes still
+        # point at it. force=true is the arming
+        # form that bypasses the check and breaks
+        # every dependent route or service, so
+        # only DELETE /apisix/admin/(upstreams|
+        # services)/<id> carrying force=true
+        # gates. Plain deletes, route deletes
+        # even with force (single scoped route),
+        # creates, and reads stay allowed.
+        if delete and len(segments) == 4 \
+                and segments[:2] == ["apisix",
+                                     "admin"] \
+                and segments[2] in ("upstreams",
+                                    "services") \
+                and "force=true" in query.lower():
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,

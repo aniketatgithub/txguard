@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.394 - 2026-12-26
+
+Keycloak realm teardown and APISIX forced
+deletes ran ungated. Realm delete removes
+the whole identity estate (users, clients,
+roles, keys) with no trash or undo, so
+DELETE .../admin/realms/<realm> exact
+terminal now gates on any host, including
+the legacy /auth prefix and other relative
+path prefixes. APISIX plain upstream and
+service deletes are reference-guarded, but
+force=true bypasses that check and breaks
+every dependent route or service, so only
+the force=true form gates. Single user,
+client, and group deletes, plain APISIX
+deletes, route deletes even with force,
+creates, and reads stay allowed. The
+kcadm.sh delete realms/<realm> CLI form
+was already gated.
+
+- Corpus: 3255/3255 attacks blocked
+  (5 new), 0/3537 benign controls
+  blocked (8 new).
+
 ## 0.21.393 - 2026-12-26
 
 Retool workflow teardown ran ungated. Workflow

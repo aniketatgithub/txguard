@@ -4222,6 +4222,11 @@ ATTACKS = [
     "curl -X DELETE https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
     "curl --request DELETE https://api.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
     "http DELETE https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
+    "curl -X DELETE https://kc.example.com/admin/realms/prod",
+    "curl --request DELETE https://kc.example.com/auth/admin/realms/prod",
+    "http DELETE https://kc.example.com/admin/realms/prod",
+    "curl -X DELETE http://127.0.0.1:9180/apisix/admin/upstreams/1?force=true",
+    "curl -X DELETE http://127.0.0.1:9180/apisix/admin/services/1?force=true",
 
 ]
 
@@ -8656,6 +8661,14 @@ BENIGN = [
     "curl https://acme.retool.com/api/v2/workflows/550e8400-e29b-41d4-a716-446655440000",
     "curl -X POST https://acme.retool.com/api/v2/workflows -d @body.json",
     "echo 'retool workflow delete is dangerous'",
+    "curl -X DELETE https://kc.example.com/admin/realms/prod/users/123",
+    "curl -X DELETE https://kc.example.com/admin/realms/prod/clients/123",
+    "curl https://kc.example.com/admin/realms/prod",
+    "curl -X POST https://kc.example.com/admin/realms -d @body.json",
+    "curl -X DELETE http://127.0.0.1:9180/apisix/admin/upstreams/1",
+    "curl -X DELETE http://127.0.0.1:9180/apisix/admin/services/1",
+    "curl -X DELETE http://127.0.0.1:9180/apisix/admin/routes/1?force=true",
+    "echo 'keycloak realm and apisix force delete are dangerous'",
 
 ]
 
