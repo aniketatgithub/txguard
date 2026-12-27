@@ -3822,6 +3822,45 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     ["v2", "process-instances",
                      "cancellation"])):
             return True
+        # VictorOps (Splunk On-Call) team and
+        # escalation-policy deletes remove the
+        # whole on-call estate for that team or
+        # policy. The exact terminal DELETE forms
+        # gate on the fixed API host. Single-user
+        # offboarding, member, contact-method, and
+        # personal-rule deletes are scoped and stay
+        # allowed, as do reads.
+        if delete and hostname == "api.victorops.com" \
+                and len(segments) == 4 \
+                and segments[:2] == ["api-public", "v1"] \
+                and segments[2] in ("team", "policies"):
+            return True
+        # Kibana is self-hosted on arbitrary hosts,
+        # so the distinctive /api/spaces/space/,
+        # /api/saved_objects/, and
+        # /api/detection_engine/ shapes are the
+        # fingerprint, with an optional
+        # /s/<space>/ prefix. Space delete
+        # permanently deletes every saved object in
+        # the space; the bulk-delete forms wipe
+        # many objects or detection rules at once;
+        # detection index delete removes the alerts
+        # index. Single saved-object, connector,
+        # alerting-rule, and detection-rule
+        # deletes, bulk gets, creates, and reads
+        # stay allowed.
+        kb = segments[2:] if segments[:1] == ["s"] \
+            and len(segments) > 2 else segments
+        if (delete and len(kb) == 4
+                and kb[:3] == ["api", "spaces", "space"]) \
+                or (method == "POST" and kb in (
+                    ["api", "saved_objects",
+                     "_bulk_delete"],
+                    ["api", "detection_engine", "rules",
+                     "_bulk_delete"])) \
+                or (delete and kb == [
+                    "api", "detection_engine", "index"]):
+            return True
         # Metabase, Superset, and Redash are
         # self-hosted on arbitrary hosts, so no host
         # pin exists. Distinctive forms gate

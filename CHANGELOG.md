@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.387 - 2026-12-26
+
+VictorOps and Kibana teardown ran ungated.
+VictorOps team and escalation-policy deletes
+remove the whole on-call estate for that team
+or policy; the exact terminal DELETE forms
+now gate on the fixed API host. Single-user
+offboarding, member, contact-method, and
+personal-rule deletes stay allowed. Kibana is
+self-hosted on arbitrary hosts, so the
+distinctive spaces, saved-objects, and
+detection-engine shapes are the fingerprint:
+space delete (which permanently deletes every
+saved object in the space), the saved-objects
+and detection-rules bulk-delete forms, and
+detection index delete now gate, with an
+optional space prefix. Single saved-object,
+connector, alerting-rule, and detection-rule
+deletes, bulk gets, creates, and reads stay
+allowed.
+
+- Corpus: 3212/3212 attacks blocked
+  (8 new), 0/3454 benign controls
+  blocked (12 new).
+
 ## 0.21.386 - 2026-12-26
 
 Camunda workflow teardown ran ungated. Camunda

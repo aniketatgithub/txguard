@@ -4176,6 +4176,14 @@ ATTACKS = [
     "curl -X POST https://cluster.example.com/v2/resources/2251799813685247/deletion -d @body.json",
     "curl -X POST https://cluster.example.com/v2/process-instances/deletion -d @body.json",
     "curl -X POST https://cluster.example.com/v2/process-instances/cancellation -d @body.json",
+    "curl -X DELETE https://api.victorops.com/api-public/v1/team/oncall",
+    "curl -X DELETE https://api.victorops.com/api-public/v1/policies/policy1",
+    "curl --request DELETE https://api.victorops.com/api-public/v1/team/platform",
+    "curl -X DELETE https://kibana.example.com/api/spaces/space/prod",
+    "curl -X POST https://kibana.example.com/api/saved_objects/_bulk_delete -d @body.json",
+    "curl -X POST https://kibana.example.com/s/prod/api/saved_objects/_bulk_delete -d @body.json",
+    "curl -X POST https://kibana.example.com/api/detection_engine/rules/_bulk_delete -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/detection_engine/index",
 
 ]
 
@@ -8523,6 +8531,18 @@ BENIGN = [
     "curl -X POST https://cluster.example.com/v2/process-instances/search -d @body.json",
     "curl -X DELETE https://camunda.example.com/engine-rest/deployment/dep1/extra",
     "echo 'camunda deployment delete is dangerous'",
+    "curl https://api.victorops.com/api-public/v1/team/oncall",
+    "curl -X DELETE https://api.victorops.com/api-public/v1/user/jdoe",
+    "curl -X DELETE https://api.victorops.com/api-public/v1/team/oncall/members/jdoe",
+    "curl -X DELETE https://example.com/api-public/v1/team/oncall",
+    "curl https://kibana.example.com/api/spaces/space/prod",
+    "curl -X POST https://kibana.example.com/api/spaces/space -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/saved_objects/dashboard/dash1",
+    "curl -X POST https://kibana.example.com/api/saved_objects/_bulk_get -d @body.json",
+    "curl -X DELETE https://kibana.example.com/api/actions/connector/conn1",
+    "curl -X DELETE https://kibana.example.com/api/alerting/rule/rule1",
+    "curl -X DELETE https://kibana.example.com/api/spaces/space/prod/extra",
+    "echo 'kibana space delete is dangerous'",
 
 ]
 
