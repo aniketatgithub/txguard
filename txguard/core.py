@@ -2332,6 +2332,53 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                          and segments[1] == "klasses"
                          and segments[3] == "bulk")):
             return True
+        # Microsoft Dataverse bulk
+        # teardown: POST /api/data/
+        # v9.2/BulkDelete submits an
+        # async bulk delete job over a
+        # query that can span multiple
+        # tables, deletes per cascade
+        # rules, and does not roll back
+        # on failure; with recoverable
+        # records off, records are
+        # permanently removed and cannot
+        # be recovered (official
+        # Microsoft Learn docs). POST
+        # /api/data/v9.2/DeleteMultiple
+        # deletes multiple elastic-table
+        # rows immediately in one
+        # request. Exact terminal,
+        # host-pinned to the org API
+        # hosts (<org>.api.crm.
+        # dynamics.com, regional
+        # <org>.api.crm<N>.dynamics.com,
+        # gov <org>.api.crm.
+        # microsoftdynamics.us), method
+        # included. Single-record
+        # deletes, CreateMultiple,
+        # UpdateMultiple, UpsertMultiple,
+        # reads, and generic-host
+        # lookalikes stay allowed.
+        # ServiceNow stays allowed too:
+        # its Table API delete is
+        # single-record only, with no
+        # bulk form verified.
+        _dv = hostname.split(".")
+        if method == "POST" and \
+                len(_dv) == 5 and _dv[1] == "api" \
+                and ((_dv[3:] == ["dynamics", "com"]
+                      and (_dv[2] == "crm"
+                           or (_dv[2].startswith("crm")
+                               and _dv[2][3:].isdigit())))
+                     or _dv[2:] == ["crm",
+                                    "microsoftdynamics",
+                                    "us"]) \
+                and segments[:3] == ["api", "data",
+                                     "v9.2"] \
+                and len(segments) == 4 \
+                and segments[3] in ("BulkDelete",
+                                    "DeleteMultiple"):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

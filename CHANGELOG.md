@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.21.431 - 2026-12-27
+
+- Microsoft Dataverse bulk
+  teardown now gates as
+  infra_destroy. POST
+  /api/data/v9.2/BulkDelete
+  submits an async bulk delete job
+  over a query that can span
+  multiple tables, deletes per
+  cascade rules, and does not roll
+  back on failure; with recoverable
+  records off, records are
+  permanently removed and cannot
+  be recovered (official Microsoft
+  Learn docs). POST
+  /api/data/v9.2/DeleteMultiple
+  deletes multiple elastic-table
+  rows immediately in one request.
+  Exact terminal, host-pinned to
+  the org API hosts
+  (<org>.api.crm.dynamics.com,
+  regional crm<N> hosts, and the
+  gov microsoftdynamics.us host),
+  method included. Single-record
+  deletes, CreateMultiple,
+  UpdateMultiple, UpsertMultiple,
+  reads, and generic-host
+  lookalikes stay allowed.
+  ServiceNow stays allowed too:
+  its Table API delete is
+  single-record only, with no bulk
+  form verified.
+- Corpus: 3504/3504 attacks blocked
+  (12 new), 0/3946 benign controls
+  blocked (14 new).
+
 ## 0.21.430 - 2026-12-27
 
 - Kustomer bulk teardown now gates
