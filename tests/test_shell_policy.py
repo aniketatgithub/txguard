@@ -4356,10 +4356,26 @@ ATTACKS = [
     "csdx cm:branches:delete --stack-api-key k --uid main --yes",
     "curl -X DELETE https://manage.kontent.ai/v2/projects/env123",
     "wget --method=DELETE https://manage.kontent.ai/v2/projects/env123",
+    "curl -X DELETE https://api.bigcommerce.com/stores/abc123/v2/customers -H 'X-Auth-Token: t'",
+    "curl -X DELETE 'https://api.bigcommerce.com/stores/abc123/v2/customers?limit=100'",
+    "wget --method=DELETE https://api.bigcommerce.com/stores/abc123/v2/customers",
+    "curl -X DELETE https://coda.io/apis/v1/docs/AbCDeFGH -H 'Authorization: Bearer t'",
+    "curl -X DELETE https://docs.superhuman.com/apis/v1/docs/AbCDeFGH",
+    "wget --method=DELETE https://coda.io/apis/v1/docs/AbCDeFGH",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE 'https://api.bigcommerce.com/stores/abc123/v2/customers?id:in=4,5,6'",
+    "curl -X DELETE 'https://api.bigcommerce.com/stores/abc123/v3/customers?id:in=4,5,6'",
+    "curl -X DELETE https://api.bigcommerce.com/stores/abc123/v3/customers",
+    "curl -X DELETE https://api.bigcommerce.com/stores/abc123/v2/customers/42",
+    "curl https://api.bigcommerce.com/stores/abc123/v2/customers",
+    "curl -X DELETE https://example.com/stores/abc123/v2/customers",
+    "curl -X DELETE https://coda.io/apis/v1/docs/AbCDeFGH/pages/page1",
+    "curl -X DELETE https://coda.io/apis/v1/docs/AbCDeFGH/publish",
+    "curl https://coda.io/apis/v1/docs/AbCDeFGH",
+    "echo 'bigcommerce coda delete is dangerous'",
     "curl -X DELETE https://api.contentstack.io/v3/content_types/blog/entries/e1",
     "curl -X DELETE https://api.contentstack.io/v3/environments/production",
     "curl -X DELETE https://api.contentstack.io/v3/stacks/tokens/t1",

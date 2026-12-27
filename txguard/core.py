@@ -1851,6 +1851,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 3 \
                 and segments[:2] == ["v2", "projects"]:
             return True
+        # BigCommerce / Coda teardown: DELETE
+        # /stores/<hash>/v2/customers on
+        # api.bigcommerce.com deletes all
+        # customers by default (up to 100 per
+        # batch) unless an id filter narrows it;
+        # the V3 form requires id:in and no-ops
+        # without one, so only the unfiltered V2
+        # form gates. DELETE /apis/v1/docs/<id>
+        # on coda.io or docs.superhuman.com
+        # (Superhuman Docs rebrand, same API)
+        # deletes the whole doc with every page,
+        # table, and row. Exact terminal,
+        # host-pinned. Single customer, product,
+        # and category deletes, filtered bulk
+        # deletes, Coda page/row/permission/
+        # publish deletes, creates, updates,
+        # reads, and generic-host lookalikes
+        # stay allowed.
+        if delete and hostname == "api.bigcommerce.com" \
+                and len(segments) == 4 \
+                and segments[0] == "stores" \
+                and segments[2:] == ["v2", "customers"] \
+                and not re.search(
+                    r"(?:^|&)id(?::in)?=", query) \
+                and not re.search(
+                    r'"id"\s*:', stage):
+            return True
+        if delete and hostname in (
+                "coda.io", "docs.superhuman.com") \
+                and len(segments) == 4 \
+                and segments[:3] == ["apis", "v1", "docs"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

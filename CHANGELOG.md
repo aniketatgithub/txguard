@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.21.416 - 2026-12-27
+
+- BigCommerce and Coda teardown now gates
+  as infra_destroy. DELETE
+  /stores/<hash>/v2/customers on
+  api.bigcommerce.com deletes all customers
+  by default (up to 100 per batch) unless
+  an id filter narrows it; the V3 form
+  requires id:in and no-ops without one, so
+  only the unfiltered V2 form gates. DELETE
+  /apis/v1/docs/<id> on coda.io or
+  docs.superhuman.com deletes the whole doc
+  with every page, table, and row. Exact
+  terminal and host-pinned. Single customer,
+  product, and category deletes, filtered
+  bulk deletes, Coda page, row, permission,
+  and publish deletes, creates, updates, and
+  reads stay allowed.
+- Corpus: 3376/3376 attacks blocked
+  (6 new), 0/3740 benign controls
+  blocked (10 new).
+
 ## 0.21.415 - 2026-12-27
 
 - Contentstack and Kontent.ai CMS teardown
