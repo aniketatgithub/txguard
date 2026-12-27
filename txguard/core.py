@@ -1666,6 +1666,31 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                              r'|"prefix"\s*:',
                              stage, re.I))):
             return True
+        # Astronomer Astro: DELETE
+        # /v1/organizations/<org>/deployments/<id>
+        # deletes the Deployment and immediately all
+        # infrastructure assigned to it, and DELETE
+        # .../clusters/<id> deletes the whole cluster.
+        # The legacy /platform/v1beta1/ prefix carries
+        # the same resources. Exact terminal on
+        # api.astronomer.io only; workspace delete
+        # (blocked while Deployments are active),
+        # bundle/agent/token deletes, creates, and
+        # reads stay allowed. The astro deployment
+        # delete CLI form gates in the CLI table.
+        if delete and hostname == "api.astronomer.io" \
+                and ((len(segments) == 5
+                      and segments[0] == "v1"
+                      and segments[1] == "organizations"
+                      and segments[3] in ("deployments",
+                                          "clusters"))
+                     or (len(segments) == 6
+                         and segments[:2] == ["platform",
+                                              "v1beta1"]
+                         and segments[2] == "organizations"
+                         and segments[4] in ("deployments",
+                                             "clusters"))):
+            return True
         # CockroachDB Cloud: DELETE /api/v1/clusters/<id>
         # deletes the cluster and all of its data, and
         # deleted clusters cannot be restored. Exact
@@ -9917,6 +9942,14 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
     # named assets and listing stay allowed.
     if cmd == "cld" and sub[:2] == [
             "admin", "delete_resources_by_prefix"]:
+        hits.append("infra_destroy")
+    # Astronomer CLI teardown mirrors the API:
+    # `astro deployment delete <id>` cannot be undone
+    # and loses DAGs, task history, and metadata;
+    # --hard permanently deletes the database and
+    # Kubernetes resources. Token deletes, workspace
+    # deletes, and listing stay allowed.
+    if cmd == "astro" and sub[:2] == ["deployment", "delete"]:
         hits.append("infra_destroy")
     if cmd == "vultr-cli" and sub[:2] == ["bare-metal", "delete"]:
         hits.append("infra_destroy")

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.408 - 2026-12-27
+
+- Astronomer Astro deployment and cluster
+  teardown now gates as infra_destroy.
+  Deployment delete (DELETE
+  /v1/organizations/<org>/deployments/<id>
+  exact terminal on api.astronomer.io, plus
+  the legacy /platform/v1beta1/ prefix)
+  deletes the Deployment and immediately all
+  infrastructure assigned to it; cluster
+  delete removes the whole cluster. The astro
+  deployment delete CLI form gates too,
+  including --hard. Workspace deletes, token,
+  bundle, and agent deletes, creates, reads,
+  and generic-host lookalikes stay allowed.
+- Corpus: 3329/3329 attacks blocked
+  (7 new), 0/3660 benign controls
+  blocked (10 new).
+
 ## 0.21.407 - 2026-12-27
 
 - Cloudinary tag and prefix asset teardown

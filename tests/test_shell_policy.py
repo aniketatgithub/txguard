@@ -4308,6 +4308,13 @@ ATTACKS = [
     "curl -X DELETE 'https://api.cloudinary.com/v1_1/mycloud/resources/image/upload?all=true'",
     "curl -X DELETE -d prefix=users/ https://api.cloudinary.com/v1_1/mycloud/resources/image/upload",
     "cld admin delete_resources_by_prefix users/",
+    "curl -X DELETE https://api.astronomer.io/v1/organizations/org1/deployments/dep1",
+    "curl -X DELETE https://api.astronomer.io/platform/v1beta1/organizations/org1/deployments/dep1",
+    "wget --method=DELETE https://api.astronomer.io/v1/organizations/org1/clusters/cl1",
+    "http DELETE https://api.astronomer.io/platform/v1beta1/organizations/org1/clusters/cl1",
+    "astro deployment delete dep1",
+    "astro deployment delete --hard dep1",
+    "astro deployment delete dep1 --force",
 
 ]
 
@@ -8881,6 +8888,16 @@ BENIGN = [
     "curl -X DELETE https://api.uploadcare.com/files/550e8400-e29b-41d4-a716-446655440000/storage/",
     "curl -X POST https://api.imgix.com/api/v1/purge -d url=https://demo.imgix.net/a.jpg",
     "echo 'cloudinary tag delete is dangerous'",
+    "curl -X DELETE https://api.astronomer.io/v1/organizations/org1/workspaces/ws1",
+    "astro workspace delete ws1",
+    "astro deployment token delete -t tok",
+    "curl -X DELETE https://api.astronomer.io/v1/organizations/org1/deployments/dep1/bundles/b1",
+    "curl -X DELETE https://api.astronomer.io/v1/organizations/org1/deployments/dep1/agents/a1",
+    "curl https://api.astronomer.io/v1/organizations/org1/deployments/dep1",
+    "curl -X DELETE https://example.com/v1/organizations/org1/deployments/dep1",
+    "astro deployment list",
+    "astro deploy dep1 --force",
+    "echo 'astronomer deployment delete is dangerous'",
 
 ]
 
