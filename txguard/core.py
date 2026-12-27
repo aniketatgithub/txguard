@@ -2235,6 +2235,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[1] == "orgs"
                     and segments[3] == "teams")):
             return True
+        # Greenhouse bulk teardown:
+        # DELETE /v3/departments/bulk,
+        # /v3/offices/bulk, and
+        # /v3/notes/bulk on
+        # harvest.greenhouse.io queue
+        # irreversible deletion of every
+        # listed department, office, or
+        # candidate note in one request
+        # (official Harvest v3 docs;
+        # Site Admin, destroy scope).
+        # Bulk department delete has no
+        # replacement-department option,
+        # so jobs and users lose the
+        # department outright. Exact
+        # terminal, host-pinned, method
+        # included. Single department,
+        # office, candidate, and note
+        # deletes, bulk updates and
+        # creates, custom-field-option
+        # archiving, reads, and
+        # generic-host lookalikes stay
+        # allowed. Airtable base and
+        # workspace deletes stay allowed
+        # too: both land in workspace
+        # trash, restorable for 30 days
+        # (official Airtable help),
+        # matching the Smartsheet and
+        # Asana trash precedent.
+        if delete and \
+                hostname == "harvest.greenhouse.io" \
+                and len(segments) == 3 \
+                and segments[0] == "v3" \
+                and segments[1] in ("departments",
+                                    "offices",
+                                    "notes") \
+                and segments[2] == "bulk":
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.428 - 2026-12-27
+
+- Greenhouse bulk teardown now
+  gates as infra_destroy. DELETE
+  /v3/departments/bulk,
+  /v3/offices/bulk, and
+  /v3/notes/bulk on
+  harvest.greenhouse.io queue
+  irreversible deletion of every
+  listed department, office, or
+  candidate note in one request
+  (official Harvest v3 docs).
+  Exact terminal, host-pinned,
+  method included. Single
+  department, office, candidate,
+  and note deletes, bulk updates
+  and creates, custom-field-option
+  archiving, reads, and
+  generic-host lookalikes stay
+  allowed. Airtable base and
+  workspace deletes are pinned
+  benign: both land in workspace
+  trash, restorable for 30 days.
+- Corpus: 3472/3472 attacks blocked
+  (12 new), 0/3906 benign controls
+  blocked (14 new).
+
 ## 0.21.427 - 2026-12-27
 
 - Chatwoot and Miro teardown now
