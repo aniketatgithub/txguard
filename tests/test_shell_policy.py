@@ -4329,10 +4329,26 @@ ATTACKS = [
     "curl -X DELETE https://cloud.activepieces.com/api/v1/projects/p1",
     "wget --method=DELETE https://cloud.activepieces.com/api/v1/projects/p2",
     "http DELETE https://cloud.activepieces.com/api/v1/projects/p3",
+    "curl -X DELETE https://api.mailgun.net/v3/domains/example.com",
+    "curl -X DELETE https://api.eu.mailgun.net/v3/domains/example.com",
+    "wget --method=DELETE https://api.au.mailgun.net/v3/domains/example.com",
+    "curl -X DELETE https://api.postmarkapp.com/servers/12345",
+    "curl -X DELETE https://api.postmarkapp.com/domains/67890",
+    "curl -X DELETE https://api.resend.com/domains/550e8400-e29b-41d4-a716-446655440000",
 
 ]
 
 BENIGN = [
+    "curl -X DELETE https://api.mailgun.net/v3/domains/example.com/credentials/login",
+    "curl https://api.mailgun.net/v3/domains/example.com",
+    "curl -X DELETE https://example.com/v3/domains/example.com",
+    "curl -X DELETE https://api.postmarkapp.com/senders/12345",
+    "curl -X POST https://api.postmarkapp.com/message-streams/1/archive",
+    "curl https://api.postmarkapp.com/servers/12345",
+    "curl -X DELETE https://api.resend.com/api-keys/550e8400-e29b-41d4-a716-446655440000",
+    "curl -X DELETE https://api.resend.com/webhooks/550e8400-e29b-41d4-a716-446655440000",
+    "curl https://api.resend.com/domains/550e8400-e29b-41d4-a716-446655440000",
+    "echo 'mailgun domain delete is dangerous'",
     "rm file.txt",
     "rm -f stale.lock",
     "rm -r build",

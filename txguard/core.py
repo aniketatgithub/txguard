@@ -1706,6 +1706,43 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and len(segments) == 4 \
                 and segments[:3] == ["api", "v1", "projects"]:
             return True
+        # Mailgun / Postmark / Resend email teardown:
+        # DELETE /v3/domains/<name> on the Mailgun
+        # regional API hosts deletes the sending
+        # domain (the v4 domains API has no delete;
+        # DELETE stays on v3), DELETE
+        # /servers/<id> and /domains/<id> on
+        # api.postmarkapp.com permanently delete the
+        # server with all message streams and
+        # activity, or the sending domain, and
+        # DELETE /domains/<uuid> on api.resend.com
+        # permanently removes the sending domain with
+        # no restore. Exact terminal, host-pinned:
+        # the /domains/<id> shape is generic, so the
+        # host pin is load-bearing. Credential,
+        # webhook, sender-signature, stream-archive,
+        # api-key, broadcast, and contact deletes,
+        # creates, reads, and generic-host lookalikes
+        # stay allowed.
+        if delete and hostname in ("api.mailgun.net",
+                                   "api.eu.mailgun.net",
+                                   "api.au.mailgun.net") \
+                and len(segments) == 3 \
+                and segments[:2] == ["v3", "domains"]:
+            return True
+        if delete and hostname == "api.postmarkapp.com" \
+                and len(segments) == 2 \
+                and segments[0] in ("servers", "domains") \
+                and segments[1].isdigit():
+            return True
+        if delete and hostname == "api.resend.com" \
+                and len(segments) == 2 \
+                and segments[0] == "domains" \
+                and re.fullmatch(
+                    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-"
+                    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                    r"[0-9a-fA-F]{12}", segments[1]):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

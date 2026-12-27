@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.412 - 2026-12-27
+
+- Mailgun, Postmark, and Resend email
+  teardown now gates as infra_destroy.
+  DELETE /v3/domains/<name> on the Mailgun
+  regional API hosts deletes the sending
+  domain (the v4 domains API has no delete;
+  DELETE stays on v3), DELETE /servers/<id>
+  and /domains/<id> on api.postmarkapp.com
+  permanently delete the server with all
+  message streams and activity, or the
+  sending domain, and DELETE
+  /domains/<uuid> on api.resend.com
+  permanently removes the sending domain
+  with no restore. Exact terminal and
+  host-pinned, since the /domains/<id>
+  shape is generic. Credential, webhook,
+  sender-signature, stream-archive,
+  api-key, broadcast, and contact deletes,
+  creates, and reads stay allowed.
+- Corpus: 3349/3349 attacks blocked
+  (6 new), 0/3700 benign controls
+  blocked (10 new).
+
 ## 0.21.411 - 2026-12-27
 
 - Activepieces Cloud project teardown now
