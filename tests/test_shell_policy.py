@@ -4232,6 +4232,13 @@ ATTACKS = [
     "chronoctl teams delete core",
     "chronoctl service-accounts delete ci",
     "chronoctl --api-token secret buckets delete prod",
+    "mlflow gc",
+    "mlflow gc --experiment-ids 1,2",
+    "mlflow gc --older-than 30d",
+    "mlflow gc --all-workspaces",
+    "curl -X DELETE https://ml.example.com/api/2.0/mlflow/registered-models/delete",
+    "curl -X DELETE https://ml.example.com/api/2.0/preview/mlflow/registered-models/delete",
+    "curl -X POST https://api.clear.ml/projects.delete",
 
 ]
 
@@ -8682,6 +8689,14 @@ BENIGN = [
     "chronoctl buckets read prod",
     "chronoctl teams list",
     "echo 'chronoctl buckets delete is dangerous'",
+    "mlflow gc --run-ids abc,def",
+    "mlflow experiments delete -x 1",
+    "mlflow experiments restore -x 1",
+    "mlflow experiments list",
+    "curl -X DELETE https://ml.example.com/api/2.0/mlflow/registered-models/delete-tag",
+    "curl -X DELETE https://ml.example.com/api/2.0/mlflow/model-versions/delete",
+    "curl -X POST https://api.clear.ml/projects.create",
+    "echo 'mlflow gc and projects.delete are dangerous'",
 
 ]
 

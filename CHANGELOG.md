@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.21.396 - 2026-12-26
+
+MLflow and ClearML experiment-tracking
+teardown ran ungated. `mlflow gc` permanently
+deletes runs and experiments already in the
+deleted lifecycle stage, artifacts included,
+so the bare form and the --experiment-ids,
+--older-than, and --all-workspaces forms now
+gate; --run-ids alone stays allowed as scoped
+cleanup. Registered-model delete is
+irrevocable with all versions and aliases,
+so DELETE .../mlflow/registered-models/delete
+gates on any host, and ClearML project
+delete gates as POST .../projects.delete.
+Soft-delete, restore, list, single-version,
+tag, and create forms stay allowed.
+
+- Corpus: 3267/3267 attacks blocked
+  (7 new), 0/3553 benign controls
+  blocked (8 new).
+
 ## 0.21.395 - 2026-12-26
 
 Chronosphere chronoctl tenant teardown ran

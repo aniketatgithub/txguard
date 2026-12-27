@@ -4048,6 +4048,28 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                     "services") \
                 and "force=true" in query.lower():
             return True
+        # MLflow registered-model delete is
+        # irrevocable and removes the model with
+        # all versions and aliases: DELETE
+        # .../mlflow/registered-models/delete
+        # exact terminal (2.0 and 2.0/preview
+        # prefixes both end this way), any host.
+        # Single-version, tag, and alias deletes
+        # stay allowed. ClearML project delete
+        # is POST .../projects.delete exact
+        # terminal, any host; delete_contents
+        # and force live in the body, which is
+        # not inspected, so the path gates.
+        # projects.create/get_all/merge and
+        # reports.delete stay allowed.
+        if delete and len(segments) >= 3 \
+                and segments[-3:] == ["mlflow",
+                                      "registered-models",
+                                      "delete"]:
+            return True
+        if method == "POST" and segments \
+                and segments[-1] == "projects.delete":
+            return True
         # Nomad and Consul are self-hosted on arbitrary
         # hosts and share the /v1/ API shape. Namespace
         # delete (both), Consul admin partition delete,
@@ -11116,6 +11138,25 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
                            "teams", "service-accounts") \
             and sub[1] == "delete":
         hits.append("infra_destroy")
+    # MLflow gc permanently deletes runs and
+    # experiments already in the deleted
+    # lifecycle stage, artifacts and metadata
+    # included. The bare form sweeps everything
+    # deleted, and --experiment-ids, --older-than,
+    # and --all-workspaces widen it, so those
+    # gate. --run-ids alone is scoped permanent
+    # cleanup of named already-deleted runs and
+    # stays allowed, as do the soft-delete
+    # experiments/runs delete forms (restorable)
+    # and restore/list.
+    if cmd == "mlflow" and sub[:1] == ["gc"]:
+        flags = [a.split("=", 1)[0] for a in sub[1:]]
+        widening = any(f in ("--experiment-ids",
+                             "--older-than",
+                             "--all-workspaces")
+                       for f in flags)
+        if widening or "--run-ids" not in flags:
+            hits.append("infra_destroy")
     # Whole-network / DNS / edge destruction: the zone, VPC,
     # load balancer, API, distribution, tunnel, Bastion host,
     # NAT gateway, Cloud Router, VPN gateway, ExpressRoute
