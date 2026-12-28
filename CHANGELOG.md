@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.21.449 - 2026-12-27
+
+- Logto identity teardown now gates
+  as infra_destroy. On the Logto Cloud
+  API base cloud.logto.io, DELETE
+  /api/tenants/<id> deletes the whole
+  tenant (official Logto docs). On a
+  tenant Management API base
+  <tenant-id>.logto.app, DELETE
+  /api/applications/<id> deletes the
+  application and DELETE
+  /api/organizations/<id> deletes the
+  organization (official Logto docs).
+  Exact terminal, host-pinned, method
+  included. Organization member and
+  application removal, application
+  role and secret deletes, single-user
+  deletes, creates, updates, reads,
+  and generic-host or suffix-lookalike
+  hosts stay allowed.
+- Corpus: 3716/3716 attacks blocked
+  (12 new), 0/4217 benign controls
+  blocked (16 new).
+
 ## 0.21.448 - 2026-12-27
 
 - Kinde and PropelAuth identity

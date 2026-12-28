@@ -3012,6 +3012,35 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     ["api", "backend", "v1",
                      "org"])):
             return True
+        # Logto identity teardown: the Logto
+        # Cloud API base is cloud.logto.io,
+        # and DELETE /api/tenants/<id>
+        # deletes the whole tenant (official
+        # Logto docs). A tenant's Management
+        # API base is <tenant-id>.logto.app,
+        # where DELETE /api/applications/<id>
+        # deletes the application and DELETE
+        # /api/organizations/<id> deletes the
+        # organization (official Logto docs).
+        # Exact terminal, host-pinned, method
+        # included. Organization member and
+        # application removal, application
+        # role and secret deletes, single-user
+        # deletes, creates, updates, reads,
+        # and generic-host or suffix-lookalike
+        # hosts stay allowed.
+        if delete and (
+                (hostname == "cloud.logto.io"
+                 and len(segments) == 3
+                 and segments[:2] ==
+                 ["api", "tenants"])
+                or (labels[-2:] == ["logto", "app"]
+                    and len(labels) >= 3
+                    and len(segments) == 3
+                    and segments[:2] in
+                    (["api", "applications"],
+                     ["api", "organizations"]))):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
