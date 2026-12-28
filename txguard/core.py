@@ -2405,6 +2405,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                  "batch",
                                  "deleteByFileIds"]:
             return True
+        # Bullhorn bulk teardown:
+        # DELETE /rest-services/<corp>/
+        # entity/<type>/<id>,<id>,...
+        # on rest.bullhornstaffing.com
+        # (or a numbered swimlane host,
+        # rest<N>.bullhornstaffing.com)
+        # hard deletes one or more
+        # hard-deletable entities,
+        # removing them from the
+        # database, and soft deletes
+        # the rest (official Bullhorn
+        # REST API docs; the comma-
+        # separated id list is the
+        # documented multi-entity form).
+        # Exact terminal, host-pinned,
+        # method included, and only the
+        # multi-id form gates. Single
+        # entity deletes, to-many
+        # disassociation, mass updates,
+        # reads, and generic-host
+        # lookalikes stay allowed.
+        # SmartRecruiters and JazzHR
+        # stay allowed too:
+        # SmartRecruiters candidate
+        # delete is single-record only
+        # and the JazzHR API has no
+        # DELETE method at all, with no
+        # bulk form verified for either.
+        _bh = hostname.split(".")
+        if delete and len(_bh) == 3 \
+                and _bh[1:] == ["bullhornstaffing",
+                                "com"] \
+                and (_bh[0] == "rest"
+                     or (_bh[0].startswith("rest")
+                         and _bh[0][4:].isdigit())) \
+                and len(segments) == 5 \
+                and segments[0] == "rest-services" \
+                and segments[2] == "entity" \
+                and re.fullmatch(
+                    r"\d+(,\d+)+", segments[4]):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

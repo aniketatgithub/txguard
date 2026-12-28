@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.21.433 - 2026-12-27
+
+- Bullhorn bulk teardown now
+  gates as infra_destroy. DELETE
+  /rest-services/<corp>/entity/
+  <type>/<id>,<id>,... on
+  rest.bullhornstaffing.com (or a
+  numbered swimlane host) hard
+  deletes one or more
+  hard-deletable entities,
+  removing them from the
+  database, and soft deletes the
+  rest (official Bullhorn REST
+  API docs). Exact terminal,
+  host-pinned, method included,
+  multi-id form only. Single
+  entity deletes, to-many
+  disassociation, mass updates,
+  reads, and generic-host
+  lookalikes stay allowed.
+  SmartRecruiters and JazzHR stay
+  allowed too: SmartRecruiters
+  candidate delete is
+  single-record only and the
+  JazzHR API has no DELETE method
+  at all, with no bulk form
+  verified for either.
+- Corpus: 3528/3528 attacks blocked
+  (12 new), 0/3973 benign controls
+  blocked (13 new).
+
 ## 0.21.432 - 2026-12-27
 
 - ImageKit bulk teardown now
