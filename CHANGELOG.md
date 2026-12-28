@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.450 - 2026-12-27
+
+- Hanko and Zitadel identity teardown
+  now gate as infra_destroy. Hanko
+  Cloud's Admin API base is
+  <tenant>.hanko.io/admin, and DELETE
+  /admin/organizations/<id> deletes the
+  organization, cascading to its
+  memberships and role bindings
+  (official Hanko docs). Zitadel Cloud
+  hosts are <instance>.zitadel.cloud;
+  DELETE /v2/organizations/<id>, the
+  legacy DELETE /management/v1/orgs/me,
+  and the Connect RPC form POST
+  /zitadel.org.v2.OrganizationService/
+  DeleteOrganization delete the
+  organization and all its resources,
+  users, projects, and grants (official
+  Zitadel docs and proto). Exact
+  terminal, host-pinned, method
+  included. Member, role, metadata,
+  domain, and single-user deletes,
+  creates, updates, reads, and
+  generic-host or suffix-lookalike hosts
+  stay allowed.
+- Corpus: 3728/3728 attacks blocked
+  (12 new), 0/4233 benign controls
+  blocked (16 new).
+
 ## 0.21.449 - 2026-12-27
 
 - Logto identity teardown now gates

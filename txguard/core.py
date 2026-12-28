@@ -3041,6 +3041,50 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     (["api", "applications"],
                      ["api", "organizations"]))):
             return True
+        # Hanko and Zitadel identity teardown:
+        # Hanko Cloud's Admin API base is
+        # <tenant>.hanko.io/admin, and DELETE
+        # /admin/organizations/<id> deletes the
+        # organization, cascading to its
+        # memberships and role bindings
+        # (official Hanko docs). Zitadel Cloud
+        # hosts are <instance>.zitadel.cloud;
+        # DELETE /v2/organizations/<id> and the
+        # legacy DELETE /management/v1/orgs/me
+        # delete the organization and all its
+        # resources, users, projects, and
+        # grants (official Zitadel docs and
+        # proto), as does the Connect RPC form
+        # POST /zitadel.org.v2.OrganizationService/
+        # DeleteOrganization. Exact terminal,
+        # host-pinned, method included. Member,
+        # role, metadata, domain, and
+        # single-user deletes, creates, updates,
+        # reads, and generic-host or
+        # suffix-lookalike hosts stay allowed.
+        if delete and (
+                (labels[-2:] == ["hanko", "io"]
+                 and len(labels) >= 3
+                 and len(segments) == 3
+                 and segments[:2] ==
+                 ["admin", "organizations"])
+                or (labels[-2:] ==
+                    ["zitadel", "cloud"]
+                    and len(labels) >= 3
+                    and ((len(segments) == 3
+                          and segments[:2] ==
+                          ["v2", "organizations"])
+                         or segments ==
+                         ["management", "v1",
+                          "orgs", "me"]))):
+            return True
+        if method == "POST" \
+                and labels[-2:] == ["zitadel", "cloud"] \
+                and len(labels) >= 3 \
+                and segments == [
+                    "zitadel.org.v2.OrganizationService",
+                    "DeleteOrganization"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
