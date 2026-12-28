@@ -2479,6 +2479,44 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and len(segments) == 2
                     and segments[0] == "custom-objects")):
             return True
+        # Deel org-structure teardown:
+        # DELETE /rest/hris/
+        # organization_structures/<id>
+        # and the /external/<external_id>
+        # form (plus /rest/v2 equivalents)
+        # on api.letsdeel.com delete a
+        # whole HRIS org structure, the
+        # hierarchy holding its teams
+        # (official Deel developer docs).
+        # Exact terminal, host-pinned,
+        # method included. PATCH org
+        # structure, legal-entity archive,
+        # single-record deletes, bulk
+        # creates/updates, reads, and
+        # generic-host lookalikes stay
+        # allowed. Workday and Doodle
+        # stay allowed too: no official
+        # bulk-delete form verified for
+        # either (Workday Extend bulk
+        # delete is third-party documented
+        # only, Doodle public API is
+        # deprecated).
+        if delete and hostname == "api.letsdeel.com" and (
+                (len(segments) == 4
+                 and segments[:3] == ["rest", "hris",
+                                      "organization_structures"])
+                or (len(segments) == 5
+                    and segments[:4] == ["rest", "hris",
+                                         "organization_structures",
+                                         "external"])
+                or (len(segments) == 5
+                    and segments[:4] == ["rest", "v2", "hris",
+                                         "organization_structures"])
+                or (len(segments) == 6
+                    and segments[:5] == ["rest", "v2", "hris",
+                                         "organization_structures",
+                                         "external"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

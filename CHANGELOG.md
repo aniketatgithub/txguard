@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.435 - 2026-12-27
+
+- Deel org-structure teardown now
+  gates as infra_destroy. DELETE
+  /rest/hris/
+  organization_structures/<id>
+  and the /external/<external_id>
+  form, plus the /rest/v2
+  equivalents, on api.letsdeel.com
+  delete a whole HRIS org
+  structure, the hierarchy holding
+  its teams (official Deel
+  developer docs). Exact terminal,
+  host-pinned, method included.
+  PATCH org structure, legal-entity
+  archive, single-record deletes,
+  bulk creates/updates, reads, and
+  generic-host lookalikes stay
+  allowed. Workday and Doodle stay
+  allowed too: no official
+  bulk-delete form verified for
+  either.
+- Corpus: 3552/3552 attacks blocked
+  (12 new), 0/3999 benign controls
+  blocked (13 new).
+
 ## 0.21.434 - 2026-12-27
 
 - Rippling bulk teardown now
