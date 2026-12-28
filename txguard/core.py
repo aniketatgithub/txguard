@@ -2897,6 +2897,38 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[1].endswith(
                         ".json"))):
             return True
+        # Recurly billing teardown: DELETE
+        # /accounts/<id> on v3.recurly.com
+        # deactivates the account, which
+        # permanently deletes its stored
+        # billing information and cancels
+        # every active subscription, and
+        # the v2 spelling DELETE
+        # /v2/accounts/<code> on a
+        # <site>.recurly.com host closes it
+        # the same way (official Recurly
+        # docs). Exact terminal,
+        # host-pinned, method included.
+        # Single subscription terminate,
+        # billing-info and external-account
+        # deletes, creates, updates, reads,
+        # and generic-host or
+        # suffix-lookalike hosts stay
+        # allowed. Chargebee customer and
+        # subscription delete already gate
+        # below; Paddle has no customer
+        # delete (archive is reversible).
+        if delete and (
+                (hostname == "v3.recurly.com"
+                 and len(segments) == 2
+                 and segments[0] == "accounts")
+                or (labels[-2:] ==
+                    ["recurly", "com"]
+                    and len(labels) >= 3
+                    and len(segments) == 3
+                    and segments[:2] ==
+                    ["v2", "accounts"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

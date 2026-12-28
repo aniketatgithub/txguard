@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.446 - 2026-12-27
+
+- Recurly billing teardown now gates
+  as infra_destroy. DELETE
+  /accounts/<id> on v3.recurly.com
+  deactivates the account, which
+  permanently deletes its stored
+  billing information and cancels
+  every active subscription, and the
+  v2 spelling DELETE /v2/accounts/<code>
+  on a <site>.recurly.com host closes
+  it the same way (official Recurly
+  docs). Exact terminal, host-pinned,
+  method included. Single subscription
+  terminate, billing-info and
+  external-account deletes, creates,
+  updates, reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+  Chargebee customer and subscription
+  delete already gated; Paddle has no
+  customer delete (archive is
+  reversible), so no gate there.
+- Corpus: 3682/3682 attacks blocked
+  (10 new), 0/4171 benign controls
+  blocked (14 new).
+
 ## 0.21.445 - 2026-12-27
 
 - Zuora / Maxio billing teardown now
