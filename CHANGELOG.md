@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.434 - 2026-12-27
+
+- Rippling bulk teardown now
+  gates as infra_destroy. POST
+  /custom-objects/<api_name>/
+  records/bulk-delete/ on
+  rest.ripplingapis.com bulk
+  deletes listed custom-object
+  records in one request, and
+  DELETE /custom-objects/
+  <api_name>/ deletes the custom
+  object itself, the model and
+  database holding its records
+  (official Rippling developer
+  docs). Exact terminal,
+  host-pinned, method included.
+  Single record, field, and
+  category deletes, bulk
+  create/update, reads, and
+  generic-host lookalikes stay
+  allowed. Deputy, Homebase, and
+  Acuity stay allowed too: no
+  official bulk-delete form
+  verified for any of them.
+- Corpus: 3540/3540 attacks blocked
+  (12 new), 0/3986 benign controls
+  blocked (13 new).
+
 ## 0.21.433 - 2026-12-27
 
 - Bullhorn bulk teardown now

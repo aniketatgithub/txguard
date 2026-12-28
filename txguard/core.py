@@ -2446,6 +2446,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and re.fullmatch(
                     r"\d+(,\d+)+", segments[4]):
             return True
+        # Rippling bulk teardown:
+        # POST /custom-objects/<api_name>/
+        # records/bulk-delete/ on
+        # rest.ripplingapis.com bulk
+        # deletes listed custom-object
+        # records in one request, and
+        # DELETE /custom-objects/<api_name>/
+        # deletes the custom object
+        # itself, the model and database
+        # holding its records (official
+        # Rippling developer docs).
+        # Exact terminal, host-pinned,
+        # method included. Single record,
+        # field, and category deletes,
+        # bulk create/update, reads, and
+        # generic-host lookalikes stay
+        # allowed. Deputy, Homebase, and
+        # Acuity stay allowed too: no
+        # official bulk-delete form
+        # verified for any of them
+        # (Homebase public API is
+        # read-only, Acuity deletes are
+        # single-record).
+        if hostname == "rest.ripplingapis.com" and (
+                (method == "POST"
+                 and len(segments) == 4
+                 and segments[0] == "custom-objects"
+                 and segments[2:] == ["records",
+                                      "bulk-delete"])
+                or (delete
+                    and len(segments) == 2
+                    and segments[0] == "custom-objects")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
