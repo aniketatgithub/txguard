@@ -2683,6 +2683,60 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:3] ==
                     ["api", "v1", "version"])):
             return True
+        # Stream Chat teardown: POST
+        # /channels/delete on
+        # chat.stream-io-api.com bulk-deletes
+        # up to 100 channels and optionally
+        # all of their messages, async, and
+        # soft or hard deleted messages
+        # cannot be recovered (official
+        # Stream docs). POST /users/delete
+        # batch-deletes users; the default
+        # is a restorable soft delete, so it
+        # gates only when the body carries a
+        # hard or pruning mode for user,
+        # messages, or conversations, which
+        # permanently deletes the user, their
+        # messages, or their conversation
+        # channels. POST
+        # /channels/<type>/<id>/truncate
+        # gates only with hard_delete true,
+        # which permanently deletes every
+        # message in the channel; a plain
+        # truncate only hides history. The
+        # api/v2 prefixed forms are the same
+        # endpoints. Exact terminal,
+        # host-pinned, method included.
+        # Single channel, message, and device
+        # deletes, soft user deletes, user
+        # export and upsert, channel query
+        # and update, reads, and generic-host
+        # or suffix-lookalike hosts stay
+        # allowed.
+        if method == "POST" \
+                and hostname == \
+                "chat.stream-io-api.com":
+            rest = segments[2:] if \
+                segments[:2] == ["api", "v2"] \
+                else segments
+            if rest == ["channels", "delete"]:
+                return True
+            if rest == ["users", "delete"] \
+                    and re.search(
+                        r'\\?"(?:user|messages|'
+                        r'conversations)\\?"'
+                        r'\s*:\s*\\?"'
+                        r'(?:hard|pruning)\\?"',
+                        stage):
+                return True
+            if len(rest) == 4 \
+                    and rest[0] == "channels" \
+                    and rest[3] == "truncate" \
+                    and re.search(
+                        r'\\?"hard_delete\\?"'
+                        r'\s*:\s*true',
+                        stage):
+                return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

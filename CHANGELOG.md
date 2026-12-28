@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.440 - 2026-12-27
+
+- Stream Chat teardown now gates as
+  infra_destroy. POST /channels/delete
+  on chat.stream-io-api.com bulk-deletes
+  up to 100 channels and optionally all
+  of their messages, and soft or hard
+  deleted messages cannot be recovered
+  (official Stream docs). POST
+  /users/delete batch-deletes users and
+  gates only with a hard or pruning
+  mode for user, messages, or
+  conversations, since the default is a
+  restorable soft delete. POST
+  /channels/<type>/<id>/truncate gates
+  only with hard_delete true, which
+  permanently deletes every message in
+  the channel. The api/v2 prefixed forms
+  are the same endpoints. Exact
+  terminal, host-pinned, method
+  included. Single channel and message
+  deletes, soft user deletes, export,
+  upsert, channel query, plain
+  truncate, reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+- Corpus: 3612/3612 attacks blocked
+  (12 new), 0/4077 benign controls
+  blocked (16 new).
+
 ## 0.21.439 - 2026-12-27
 
 - GitBook / ReadMe docs teardown now
