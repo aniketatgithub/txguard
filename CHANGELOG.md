@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.441 - 2026-12-27
+
+- Typesense truncate now gates as
+  infra_destroy. DELETE
+  /collections/<name>/documents with
+  truncate=true removes every document
+  in the collection while keeping the
+  collection and schema intact
+  (official Typesense docs), the same
+  shape as the Meilisearch
+  delete-all-documents form already
+  gated. Typesense-shaped host only
+  (port 8108 or a typesense host
+  label, including Typesense Cloud),
+  exact terminal, method included. A
+  scoped filter_by delete-by-query,
+  truncate=false, one document,
+  search, export, update-by-query,
+  alias deletes, and generic-host
+  lookalikes stay allowed, as do
+  Meilisearch delete-by-filter and
+  delete-by-batch scoped forms.
+- Corpus: 3624/3624 attacks blocked
+  (12 new), 0/4093 benign controls
+  blocked (16 new).
+
 ## 0.21.440 - 2026-12-27
 
 - Stream Chat teardown now gates as

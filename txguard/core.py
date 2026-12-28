@@ -1605,6 +1605,20 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                      or shaped("8108", "typesense")
                      or re.search(r"\bapi-key\s*:", stage, re.I)):
             return True
+        # Typesense truncate: DELETE
+        # /collections/<name>/documents?truncate=true removes
+        # every document while keeping the collection and
+        # schema (official Typesense docs), the Meilisearch
+        # delete-all-documents shape below. A scoped
+        # filter_by delete-by-query and one document stay
+        # allowed, as does truncate=false.
+        if delete and len(segments) == 3 \
+                and segments[0] == "collections" \
+                and segments[2] == "documents" \
+                and shaped("8108", "typesense") \
+                and re.search(r"(?:^|&)truncate=true(?:&|$)",
+                              query, re.I):
+            return True
         # Meilisearch (7700): DELETE /indexes/<name> drops the
         # index, DELETE .../documents empties it. Pinecone is
         # the same /indexes/<name> shape on pinecone.io.
