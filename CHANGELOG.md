@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.447 - 2026-12-27
+
+- Clerk identity teardown now gates
+  as infra_destroy. DELETE
+  /v1/organizations/<id> on
+  api.clerk.com deletes the whole
+  organization, and the Platform API
+  spelling DELETE
+  /v1/platform/applications/<id>
+  permanently deletes the application
+  and all its instances, dev and
+  production user pools included
+  (official Clerk docs). Exact
+  terminal, host-pinned, method
+  included. Membership, single-user,
+  logo, favicon, domain, and OAuth
+  application deletes, creates,
+  updates, reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+  FastSpring, Polar, Creem, and Dodo
+  checked and closed no-gate: no API
+  account, store, or organization
+  delete exists (dashboard or support
+  only, scoped deletes).
+- Corpus: 3692/3692 attacks blocked
+  (10 new), 0/4185 benign controls
+  blocked (14 new).
+
 ## 0.21.446 - 2026-12-27
 
 - Recurly billing teardown now gates

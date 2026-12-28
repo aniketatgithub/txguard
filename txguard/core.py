@@ -2929,6 +2929,39 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[:2] ==
                     ["v2", "accounts"])):
             return True
+        # Clerk identity teardown: DELETE
+        # /v1/organizations/<id> on
+        # api.clerk.com deletes the whole
+        # organization (memberships,
+        # invitations, domains), and the
+        # Platform API spelling DELETE
+        # /v1/platform/applications/<id>
+        # permanently deletes the
+        # application and all its
+        # instances, dev and production
+        # user pools included (official
+        # Clerk docs). Exact terminal,
+        # host-pinned, method included.
+        # Membership, single-user, logo,
+        # favicon, domain, and OAuth
+        # application deletes, creates,
+        # updates, reads, and generic-host
+        # or suffix-lookalike hosts stay
+        # allowed. FastSpring, Polar,
+        # Creem, and Dodo checked this run
+        # and closed no-gate: no API
+        # account/store/organization
+        # delete exists (dashboard or
+        # support only, scoped deletes).
+        if delete and hostname == "api.clerk.com" and (
+                (len(segments) == 3
+                 and segments[:2] ==
+                 ["v1", "organizations"])
+                or (len(segments) == 4
+                    and segments[:3] ==
+                    ["v1", "platform",
+                     "applications"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
