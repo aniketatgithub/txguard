@@ -2856,6 +2856,47 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments[2] ==
                     "conversations")):
             return True
+        # Zuora / Maxio billing teardown:
+        # Zuora DELETE /v1/accounts/<key> and
+        # the CRUD spelling DELETE
+        # /v1/object/account/<id> on the
+        # rest*.zuora.com data-center hosts
+        # delete a whole customer billing
+        # account (official Zuora v1 API and
+        # data-center docs). Maxio Advanced
+        # Billing DELETE /customers/<id>.json
+        # on <site>.chargify.com (or
+        # <site>.ebilling.maxio.com)
+        # permanently deletes the customer
+        # record, which cannot be reversed
+        # (official Maxio docs). Exact
+        # terminal, host-pinned, method
+        # included. Subscription cancel (a
+        # reversible state change, not a
+        # delete), single contact, invoice,
+        # payment, and payment-profile
+        # deletes, creates, updates, reads,
+        # and generic-host or
+        # suffix-lookalike hosts stay allowed.
+        if delete and (
+                (labels[0] == "rest"
+                 and labels[-2:] == ["zuora", "com"]
+                 and ((len(segments) == 3
+                       and segments[:2] ==
+                       ["v1", "accounts"])
+                      or (len(segments) == 4
+                          and segments[:3] ==
+                          ["v1", "object",
+                           "account"])))
+                or ((labels[-2:] ==
+                     ["chargify", "com"]
+                     or labels[-3:] ==
+                     ["ebilling", "maxio", "com"])
+                    and len(segments) == 2
+                    and segments[0] == "customers"
+                    and segments[1].endswith(
+                        ".json"))):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

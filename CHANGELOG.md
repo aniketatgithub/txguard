@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.21.445 - 2026-12-27
+
+- Zuora / Maxio billing teardown now
+  gates as infra_destroy. Zuora DELETE
+  /v1/accounts/<key> and the CRUD
+  spelling DELETE /v1/object/account/<id>
+  on the rest*.zuora.com data-center
+  hosts delete a whole customer billing
+  account (official Zuora v1 API and
+  data-center docs). Maxio Advanced
+  Billing DELETE /customers/<id>.json on
+  <site>.chargify.com or
+  <site>.ebilling.maxio.com permanently
+  deletes the customer record, which
+  cannot be reversed (official Maxio
+  docs). Exact terminal, host-pinned,
+  method included. Subscription cancel,
+  single contact, invoice, payment, and
+  payment-profile deletes, creates,
+  updates, reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+- Corpus: 3672/3672 attacks blocked
+  (12 new), 0/4157 benign controls
+  blocked (16 new).
+
 ## 0.21.444 - 2026-12-27
 
 - Sendbird / CometChat / TalkJS chat
