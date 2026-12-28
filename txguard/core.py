@@ -2802,6 +2802,60 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     and segments ==
                     ["v1", "batch", "rooms"])):
             return True
+        # Sendbird / CometChat / TalkJS chat
+        # teardown: Sendbird DELETE
+        # /v3/group_channels/<url> and
+        # /v3/open_channels/<url> on
+        # api-<app>.sendbird.com delete the
+        # whole channel with its messages
+        # (official Sendbird Chat Platform
+        # API docs). CometChat DELETE
+        # /v3/groups/<guid> on
+        # <app>.api-<region>.cometchat.io
+        # permanently deletes the group, and
+        # DELETE /v3/users/<uid> gates only
+        # with permanent true in the body,
+        # which irreversibly deletes the user
+        # with all messages and conversations;
+        # the default is a recoverable
+        # deactivation (official CometChat
+        # REST docs). TalkJS DELETE
+        # /v1/<app>/conversations/<id> on
+        # api.talkjs.com deletes the whole
+        # conversation (official TalkJS REST
+        # docs). Exact terminal, host-pinned,
+        # method included. Single message,
+        # metadata, member, participant, and
+        # role deletes, channel unhide, user
+        # deactivation, creates, updates,
+        # reads, and generic-host or
+        # suffix-lookalike hosts stay allowed.
+        if delete and (
+                (len(labels) == 3
+                 and labels[0].startswith("api-")
+                 and labels[1:] == ["sendbird", "com"]
+                 and len(segments) == 3
+                 and segments[0] == "v3"
+                 and segments[1] in
+                 ("group_channels", "open_channels"))
+                or (len(labels) == 4
+                    and labels[1].startswith("api-")
+                    and labels[2:] ==
+                    ["cometchat", "io"]
+                    and len(segments) == 3
+                    and segments[0] == "v3"
+                    and (segments[1] == "groups"
+                         or (segments[1] == "users"
+                             and re.search(
+                                 r'\\?"permanent\\?"'
+                                 r'\s*:\s*true',
+                                 stage))))
+                or (hostname == "api.talkjs.com"
+                    and len(segments) == 4
+                    and segments[0] == "v1"
+                    and segments[2] ==
+                    "conversations")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

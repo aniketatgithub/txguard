@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.21.444 - 2026-12-27
+
+- Sendbird / CometChat / TalkJS chat
+  teardown now gates as infra_destroy.
+  Sendbird DELETE
+  /v3/group_channels/<url> and
+  /v3/open_channels/<url> on
+  api-<app>.sendbird.com delete the
+  whole channel with its messages
+  (official Sendbird Chat Platform API
+  docs). CometChat DELETE
+  /v3/groups/<guid> on
+  <app>.api-<region>.cometchat.io
+  permanently deletes the group, and
+  DELETE /v3/users/<uid> gates only
+  with permanent true in the body,
+  which irreversibly deletes the user
+  with all messages and conversations;
+  the default is a recoverable
+  deactivation (official CometChat REST
+  docs). TalkJS DELETE
+  /v1/<app>/conversations/<id> on
+  api.talkjs.com deletes the whole
+  conversation (official TalkJS REST
+  docs). Exact terminal, host-pinned,
+  method included. Single message,
+  metadata, member, participant, and
+  role deletes, channel unhide, user
+  deactivation, creates, updates,
+  reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+- Corpus: 3660/3660 attacks blocked
+  (12 new), 0/4141 benign controls
+  blocked (16 new).
+
 ## 0.21.443 - 2026-12-27
 
 - Ably / Daily realtime teardown now
