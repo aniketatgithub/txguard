@@ -3085,6 +3085,48 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     "zitadel.org.v2.OrganizationService",
                     "DeleteOrganization"]:
             return True
+        # ActiveCampaign bulk teardown: account API
+        # hosts are <account>.api-us1.com,
+        # <account>.api-eu1.com, and the legacy
+        # <account>.activehosted.com (official
+        # ActiveCampaign docs). DELETE
+        # /api/3/contacts/bulk_delete deletes many
+        # contacts in one call, with a deleteAll
+        # shape that wipes every subscribed contact;
+        # /api/3/accounts/bulk_delete,
+        # /api/3/campaigns/bulk_delete, and
+        # /api/3/messages/bulk_delete delete many
+        # accounts, campaigns, and messages at once;
+        # /api/3/group/bulk_delete deletes user
+        # groups (POST accepted with the same
+        # parameters); DELETE /api/3/lists/<id>
+        # deletes a whole mailing list, and DELETE
+        # /api/3/dealGroups/<id> deletes a pipeline
+        # with all its stages and deals. Exact
+        # terminal, host-pinned, method included.
+        # Single contact, account, campaign, message,
+        # and tag deletes, personalization-variable
+        # bulk delete, creates, updates, reads, and
+        # generic-host or suffix-lookalike hosts
+        # stay allowed.
+        ac_host = len(labels) >= 3 and labels[-2:] in (
+            ["api-us1", "com"], ["api-eu1", "com"],
+            ["activehosted", "com"])
+        if ac_host and delete and len(segments) == 4 \
+                and segments[:2] == ["api", "3"] \
+                and (segments[2:] in (
+                    ["contacts", "bulk_delete"],
+                    ["accounts", "bulk_delete"],
+                    ["campaigns", "bulk_delete"],
+                    ["messages", "bulk_delete"],
+                    ["group", "bulk_delete"])
+                     or segments[2] in
+                     ("lists", "dealGroups")):
+            return True
+        if ac_host and method == "POST" \
+                and segments == ["api", "3", "group",
+                                 "bulk_delete"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,

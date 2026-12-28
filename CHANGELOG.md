@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.21.451 - 2026-12-27
+
+- ActiveCampaign bulk teardown now
+  gates as infra_destroy. Account API
+  hosts are <account>.api-us1.com,
+  <account>.api-eu1.com, and the legacy
+  <account>.activehosted.com (official
+  ActiveCampaign docs). DELETE
+  /api/3/contacts/bulk_delete deletes
+  many contacts in one call, with a
+  deleteAll shape that wipes every
+  subscribed contact;
+  /api/3/accounts/bulk_delete,
+  /api/3/campaigns/bulk_delete, and
+  /api/3/messages/bulk_delete delete
+  many accounts, campaigns, and
+  messages at once;
+  /api/3/group/bulk_delete deletes user
+  groups (POST accepted with the same
+  parameters); DELETE /api/3/lists/<id>
+  deletes a whole mailing list, and
+  DELETE /api/3/dealGroups/<id> deletes
+  a pipeline with all its stages and
+  deals. Exact terminal, host-pinned,
+  method included. Single contact,
+  account, campaign, message, and tag
+  deletes, personalization-variable
+  bulk delete, creates, updates, reads,
+  and generic-host or suffix-lookalike
+  hosts stay allowed.
+- Corpus: 3742/3742 attacks blocked
+  (14 new), 0/4249 benign controls
+  blocked (16 new).
+
 ## 0.21.450 - 2026-12-27
 
 - Hanko and Zitadel identity teardown
