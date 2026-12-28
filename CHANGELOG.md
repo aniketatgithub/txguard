@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.442 - 2026-12-27
+
+- Liveblocks teardown now gates as
+  infra_destroy. DELETE /v2/rooms/<id>
+  on api.liveblocks.io deletes a whole
+  room that cannot be restored, and
+  DELETE /v2/rooms/<id>/storage deletes
+  all of the room's Storage data
+  (official Liveblocks REST docs).
+  Exact terminal, host-pinned, method
+  included. Single thread, comment,
+  version, and schema deletes, room
+  creates and updates, broadcast,
+  reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+- Corpus: 3636/3636 attacks blocked
+  (12 new), 0/4109 benign controls
+  blocked (16 new).
+
 ## 0.21.441 - 2026-12-27
 
 - Typesense truncate now gates as

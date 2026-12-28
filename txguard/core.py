@@ -2751,6 +2751,29 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                         r'\s*:\s*true',
                         stage):
                 return True
+        # Liveblocks teardown: DELETE
+        # /v2/rooms/<id> on api.liveblocks.io
+        # deletes a whole room, which is no
+        # longer accessible from the API or
+        # dashboard and cannot be restored,
+        # and DELETE /v2/rooms/<id>/storage
+        # deletes all of the room's Storage
+        # data and disconnects its users
+        # (official Liveblocks REST docs).
+        # Exact terminal, host-pinned, method
+        # included. Single thread, comment,
+        # version, schema, group, and
+        # notification deletes, room creates
+        # and updates, broadcast, reads, and
+        # generic-host or suffix-lookalike
+        # hosts stay allowed.
+        if delete \
+                and hostname == "api.liveblocks.io" \
+                and segments[:2] == ["v2", "rooms"] \
+                and (len(segments) == 3
+                     or (len(segments) == 4
+                         and segments[3] == "storage")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
