@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.436 - 2026-12-27
+
+- NetSuite batch teardown now gates
+  as infra_destroy. DELETE
+  /services/rest/record/v1/
+  <recordType>?ids=1,2 on
+  <account>.suitetalk.api.
+  netsuite.com deletes up to 100
+  listed records of one type in one
+  async batch request (official
+  Oracle NetSuite deleteList docs).
+  Gates only with 2+ ids in the ids
+  parameter, internal or eid:
+  external forms. Exact terminal,
+  account-host-pinned, method
+  included. Single-record deletes,
+  a single-id batch, batch
+  reads/creates/updates, and
+  generic-host or suffix-lookalike
+  hosts stay allowed. SAP core and
+  the SuccessFactors/Ariba/Concur
+  suites stay allowed too: OData
+  single-entity deletes on tenant
+  hosts, mass deletion is
+  body-dependent, no host pin.
+- Corpus: 3564/3564 attacks blocked
+  (12 new), 0/4013 benign controls
+  blocked (14 new).
+
 ## 0.21.435 - 2026-12-27
 
 - Deel org-structure teardown now
