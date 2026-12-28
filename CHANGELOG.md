@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.21.452 - 2026-12-27
+
+- Brevo and MailerLite list teardown
+  now gate as infra_destroy. Brevo
+  DELETE api.brevo.com/v3/contacts/
+  folders/<id> permanently deletes the
+  folder and all contact lists in it,
+  and DELETE /v3/contacts/lists/<id>
+  permanently deletes a whole contact
+  list (contacts survive, official
+  Brevo docs). MailerLite DELETE
+  connect.mailerlite.com/api/groups/<id>
+  deletes a whole subscriber group, its
+  static list (subscribers survive,
+  official MailerLite docs). Exact
+  terminal, host-pinned, method
+  included. Single contact and
+  subscriber deletes, attribute,
+  segment, and campaign deletes,
+  creates, updates, reads, and
+  generic-host or suffix-lookalike
+  hosts stay allowed. Hotjar closed
+  no-gate: its API is survey export
+  plus single-user data deletion only.
+- Corpus: 3752/3752 attacks blocked
+  (10 new), 0/4262 benign controls
+  blocked (13 new).
+
 ## 0.21.451 - 2026-12-27
 
 - ActiveCampaign bulk teardown now

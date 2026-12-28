@@ -3127,6 +3127,33 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                 and segments == ["api", "3", "group",
                                  "bulk_delete"]:
             return True
+        # Brevo and MailerLite list teardown: Brevo
+        # DELETE api.brevo.com/v3/contacts/folders/<id>
+        # permanently deletes the folder and all contact
+        # lists in it, and DELETE /v3/contacts/lists/<id>
+        # permanently deletes a whole contact list
+        # (contacts survive, official Brevo docs).
+        # MailerLite DELETE
+        # connect.mailerlite.com/api/groups/<id> deletes
+        # a whole subscriber group, its static list
+        # (subscribers survive, official MailerLite
+        # docs). Exact terminal, host-pinned, method
+        # included. Single contact and subscriber
+        # deletes, attribute, segment, and campaign
+        # deletes, creates, updates, reads, and
+        # generic-host or suffix-lookalike hosts stay
+        # allowed. Hotjar closed no-gate this run: its
+        # API is survey export plus single-user data
+        # deletion only, no site or organization delete.
+        if delete and hostname == "api.brevo.com" \
+                and len(segments) == 4 \
+                and segments[:2] == ["v3", "contacts"] \
+                and segments[2] in ("folders", "lists"):
+            return True
+        if delete and hostname == "connect.mailerlite.com" \
+                and len(segments) == 3 \
+                and segments[:2] == ["api", "groups"]:
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
