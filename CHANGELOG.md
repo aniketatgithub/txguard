@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.438 - 2026-12-27
+
+- Zoom / Wistia teardown now gates as
+  infra_destroy. Zoom DELETE
+  /v2/users/<id>?action=delete on
+  api.zoom.us permanently deletes the
+  user and, absent transfer params,
+  their meetings, webinars, and cloud
+  recordings (official Zoom developer
+  docs; the default action is
+  disassociate, unlink only). Wistia
+  DELETE /modern/folders/<id> on
+  api.wistia.com deletes a folder and
+  the media inside it, DELETE
+  .../subfolders/bulk_delete deletes
+  many subfolders with their media
+  soft-deleted, and POST /modern/bulk
+  with a delete operation batch-deletes
+  up to 1000 records (official Wistia
+  docs). Exact terminal, host-pinned,
+  method included. Disassociate,
+  single meeting, recording, media, and
+  subfolder deletes, bulk non-delete
+  operations, reads, and generic-host
+  or suffix-lookalike hosts stay
+  allowed.
+- Corpus: 3588/3588 attacks blocked
+  (12 new), 0/4045 benign controls
+  blocked (16 new).
+
 ## 0.21.437 - 2026-12-27
 
 - Sinch / Infobip bulk teardown now

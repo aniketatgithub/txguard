@@ -2597,6 +2597,56 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                                         "companies")
                     and segments[3] == "batch")):
             return True
+        # Zoom / Wistia teardown: Zoom
+        # DELETE /v2/users/<id>?action=delete
+        # on api.zoom.us permanently deletes
+        # the user and, absent transfer
+        # params, their meetings, webinars,
+        # and cloud recordings (official Zoom
+        # developer docs; the default action
+        # is disassociate, unlink only).
+        # Wistia DELETE /modern/folders/<id>
+        # on api.wistia.com deletes a folder
+        # and the media inside it, DELETE
+        # .../subfolders/bulk_delete deletes
+        # many subfolders with their media
+        # soft-deleted, and POST /modern/bulk
+        # with a delete operation batch-
+        # deletes up to 1000 records (official
+        # Wistia docs). Exact terminal,
+        # host-pinned, method included.
+        # Disassociate, single meeting,
+        # recording, media, and subfolder
+        # deletes, bulk non-delete
+        # operations, reads, and generic-host
+        # or suffix-lookalike hosts stay
+        # allowed.
+        if ((delete
+                and hostname == "api.zoom.us"
+                and len(segments) == 3
+                and segments[:2] == ["v2", "users"]
+                and "action=delete" in
+                query.lower().split("&"))
+            or (hostname == "api.wistia.com"
+                and ((delete
+                      and len(segments) == 3
+                      and segments[:2] ==
+                      ["modern", "folders"])
+                     or (delete
+                         and len(segments) == 5
+                         and segments[:2] ==
+                         ["modern", "folders"]
+                         and segments[3:] ==
+                         ["subfolders",
+                          "bulk_delete"])
+                     or (method == "POST"
+                         and segments ==
+                         ["modern", "bulk"]
+                         and re.search(
+                             r'\\?"operation\\?"'
+                             r'\s*:\s*\\?"delete\\?"',
+                             stage))))):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
