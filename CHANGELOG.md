@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.21.439 - 2026-12-27
+
+- GitBook / ReadMe docs teardown now
+  gates as infra_destroy. GitBook
+  DELETE /v1/spaces/<id> on
+  api.gitbook.com deletes a whole docs
+  space, restorable from trash only
+  within 7 days (official GitBook
+  docs). ReadMe DELETE
+  /v2/branches/<branch> on
+  api.readme.com deletes a whole
+  version/branch with its guides,
+  recipes, and reference, restorable
+  only 7 days, and the legacy DELETE
+  /api/v1/version/<version> on
+  dash.readme.com and dash.readme.io
+  (both shown in official ReadMe docs)
+  deletes a whole version. Exact
+  terminal, host-pinned, method
+  included. Collection, site, and
+  site-space deletes, restore, single
+  page, category, spec, and changelog
+  deletes, branch creates, reads, and
+  generic-host or suffix-lookalike
+  hosts stay allowed.
+- Corpus: 3600/3600 attacks blocked
+  (12 new), 0/4061 benign controls
+  blocked (16 new).
+
 ## 0.21.438 - 2026-12-27
 
 - Zoom / Wistia teardown now gates as

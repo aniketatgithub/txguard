@@ -2647,6 +2647,42 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                              r'\s*:\s*\\?"delete\\?"',
                              stage))))):
             return True
+        # GitBook / ReadMe docs teardown:
+        # GitBook DELETE /v1/spaces/<id> on
+        # api.gitbook.com deletes a whole docs
+        # space, restorable from trash only
+        # within 7 days (official GitBook
+        # docs). ReadMe DELETE
+        # /v2/branches/<branch> on
+        # api.readme.com deletes a whole
+        # version/branch with its guides,
+        # recipes, and reference, restorable
+        # only 7 days, and the legacy DELETE
+        # /api/v1/version/<version> on
+        # dash.readme.com and dash.readme.io
+        # (both shown in official ReadMe docs)
+        # deletes a whole version. Exact
+        # terminal, host-pinned, method
+        # included. Collection, site, and
+        # site-space deletes, restore, single
+        # page, category, spec, and changelog
+        # deletes, branch creates and merges,
+        # reads, and generic-host or suffix-
+        # lookalike hosts stay allowed.
+        if delete and (
+                (hostname == "api.gitbook.com"
+                 and len(segments) == 3
+                 and segments[:2] == ["v1", "spaces"])
+                or (hostname == "api.readme.com"
+                    and len(segments) == 3
+                    and segments[:2] ==
+                    ["v2", "branches"])
+                or (hostname in ("dash.readme.com",
+                                 "dash.readme.io")
+                    and len(segments) == 4
+                    and segments[:3] ==
+                    ["api", "v1", "version"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
