@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.437 - 2026-12-27
+
+- Sinch / Infobip bulk teardown now
+  gates as infra_destroy. Sinch
+  DELETE /v1/projects/<id>/contacts:
+  deleteAll on <region>.conversation.
+  api.sinch.com deletes all contacts
+  under a project plus associated
+  conversations and messages, and
+  DELETE /v1/projects/<id>/contacts
+  on <region>.conversationbatch.api.
+  sinch.com deletes a batch of up to
+  1000 contacts (official Sinch
+  developer docs; region us/eu/br).
+  Infobip DELETE /people/2/persons/
+  batch and /people/2/companies/
+  batch on <subdomain>.api.infobip.
+  com batch-delete up to 1000 persons
+  or companies (official Infobip
+  docs). Exact terminal, host-pinned,
+  method included. Single-contact/
+  person/company deletes, batch
+  creates and updates, reads, merge,
+  removing persons from a company
+  (unlink only), and generic-host or
+  suffix-lookalike hosts stay allowed.
+- Corpus: 3576/3576 attacks blocked
+  (12 new), 0/4029 benign controls
+  blocked (16 new).
+
 ## 0.21.436 - 2026-12-27
 
 - NetSuite batch teardown now gates

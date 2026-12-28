@@ -2550,6 +2550,53 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     flags=re.I).split(",")
                     if part.strip(" '\"")]) >= 2:
             return True
+        # Sinch / Infobip bulk teardown: Sinch
+        # DELETE /v1/projects/<id>/contacts:
+        # deleteAll on <region>.conversation.
+        # api.sinch.com deletes all contacts
+        # under a project plus associated
+        # conversations and messages, and
+        # DELETE /v1/projects/<id>/contacts on
+        # <region>.conversationbatch.api.
+        # sinch.com deletes a batch of up to
+        # 1000 contacts (official Sinch
+        # developer docs; region us/eu/br).
+        # Infobip DELETE /people/2/persons/
+        # batch and /people/2/companies/batch
+        # on <subdomain>.api.infobip.com
+        # batch-delete up to 1000 persons or
+        # companies (official Infobip docs).
+        # Exact terminal, host-pinned, method
+        # included. Single-contact/person/
+        # company deletes, batch creates and
+        # updates, reads, merge, removing
+        # persons from a company (unlink
+        # only), and generic-host or suffix-
+        # lookalike hosts stay allowed.
+        if delete and (
+                (re.fullmatch(
+                    r"(?:us|eu|br)\.conversation"
+                    r"\.api\.sinch\.com", hostname)
+                 and len(segments) == 4
+                 and segments[:2] == ["v1", "projects"]
+                 and segments[3].lower() in (
+                     "contacts:deleteall",
+                     "contacts%3adeleteall"))
+                or (re.fullmatch(
+                    r"(?:us|eu|br)\.conversationbatch"
+                    r"\.api\.sinch\.com", hostname)
+                    and len(segments) == 4
+                    and segments[:2] == ["v1", "projects"]
+                    and segments[3] == "contacts")
+                or (re.fullmatch(
+                    r"[a-z0-9][a-z0-9_-]*"
+                    r"\.api\.infobip\.com", hostname)
+                    and len(segments) == 4
+                    and segments[:2] == ["people", "2"]
+                    and segments[2] in ("persons",
+                                        "companies")
+                    and segments[3] == "batch")):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
