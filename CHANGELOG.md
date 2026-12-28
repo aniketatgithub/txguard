@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.21.448 - 2026-12-27
+
+- Kinde and PropelAuth identity
+  teardown now gate as infra_destroy.
+  On the Kinde tenant domain
+  <business>.kinde.com, DELETE
+  /api/v1/organization/<code>
+  permanently deletes the organization,
+  removes all its users, and deletes
+  its settings, feature flags, and
+  data irreversibly, and DELETE
+  /api/v1/applications/<id> permanently
+  deletes the client application with
+  its auth, token, and session settings
+  and API links (official Kinde docs).
+  On the PropelAuth environment Auth
+  URL, by default
+  <env>.propelauth.com, DELETE
+  /api/backend/v1/org/<id> deletes the
+  whole organization (official
+  PropelAuth docs). Exact terminal,
+  tenant-host-pinned, method included.
+  Org invite, member, role, and
+  permission deletes, application
+  connection removal, single-user
+  deletes, remove_user forms,
+  pending-invite deletes, creates,
+  updates, reads, and generic-host or
+  suffix-lookalike hosts stay allowed.
+  Privy checked and closed no-gate:
+  its API deletes single users only,
+  and app deletion is undocumented
+  dashboard-only.
+- Corpus: 3704/3704 attacks blocked
+  (12 new), 0/4201 benign controls
+  blocked (16 new).
+
 ## 0.21.447 - 2026-12-27
 
 - Clerk identity teardown now gates

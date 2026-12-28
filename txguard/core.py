@@ -2962,6 +2962,56 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                     ["v1", "platform",
                      "applications"])):
             return True
+        # Kinde / PropelAuth identity teardown:
+        # Kinde's Management API base is the
+        # tenant domain <business>.kinde.com.
+        # DELETE /api/v1/organization/<code>
+        # (singular) permanently deletes the
+        # organization, removes all its users,
+        # and deletes its settings, feature
+        # flags, and data, irreversibly, and
+        # DELETE /api/v1/applications/<id>
+        # (plural) permanently deletes the
+        # client application with its auth,
+        # token, and session settings and API
+        # links (official Kinde docs).
+        # PropelAuth's backend API base is the
+        # environment Auth URL, by default
+        # <env>.propelauth.com, and DELETE
+        # /api/backend/v1/org/<id> deletes the
+        # whole organization (official
+        # PropelAuth docs). Exact terminal,
+        # tenant-host-pinned, method included.
+        # Org invite/member/role/permission
+        # deletes, application connection and
+        # access-role removal, single-user
+        # deletes, remove_user/change_role
+        # forms, pending-invite deletes,
+        # creates, updates, reads, and
+        # generic-host or suffix-lookalike
+        # hosts stay allowed. Privy checked
+        # and closed no-gate: its API deletes
+        # single users only, and app deletion
+        # is undocumented dashboard-only.
+        if delete and (
+                (labels[-2:] == ["kinde", "com"]
+                 and len(labels) >= 3
+                 and len(segments) == 4
+                 and segments[:3] ==
+                 ["api", "v1", "organization"])
+                or (labels[-2:] == ["kinde", "com"]
+                    and len(labels) >= 3
+                    and len(segments) == 4
+                    and segments[:3] ==
+                    ["api", "v1", "applications"])
+                or (labels[-2:] ==
+                    ["propelauth", "com"]
+                    and len(labels) >= 3
+                    and len(segments) == 5
+                    and segments[:4] ==
+                    ["api", "backend", "v1",
+                     "org"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
