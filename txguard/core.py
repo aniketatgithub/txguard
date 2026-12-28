@@ -2774,6 +2774,34 @@ def _http_db_wipe(cmd: str, args: list[str], stage: str) -> bool:
                      or (len(segments) == 4
                          and segments[3] == "storage")):
             return True
+        # Ably / Daily realtime teardown:
+        # Ably DELETE /v1/apps/<id> on
+        # control.ably.net deletes the whole
+        # application with its channels, keys,
+        # rules, queues, and namespaces, no
+        # undelete (official Ably Control API
+        # OpenAPI). Daily DELETE
+        # /v1/batch/rooms on api.daily.co
+        # batch-deletes up to 1000 rooms per
+        # request (official Daily REST docs).
+        # Exact terminal, host-pinned, method
+        # included. Ably namespace, queue,
+        # rule, and key deletes, app creates,
+        # updates, and lists, Daily
+        # single-room delete (the name can be
+        # recreated), room creates, updates,
+        # and presence, batch room create,
+        # recording and transcript single
+        # deletes, reads, and generic-host or
+        # suffix-lookalike hosts stay allowed.
+        if delete and (
+                (hostname == "control.ably.net"
+                 and len(segments) == 3
+                 and segments[:2] == ["v1", "apps"])
+                or (hostname == "api.daily.co"
+                    and segments ==
+                    ["v1", "batch", "rooms"])):
+            return True
         # FusionAuth (self-hosted, arbitrary host):
         # DELETE /api/tenant/<id> permanently deletes
         # the tenant plus all its users, applications,
@@ -8655,6 +8683,16 @@ def _stage_hits(stage: str, depth: int) -> list[str]:
         hits.append("infra_destroy")
     if cmd == "helm" and sub[:1] in (["uninstall"], ["delete"]) \
             and not dry_run:
+        hits.append("infra_destroy")
+    # Ably CLI mirror of the app delete above:
+    # ably apps delete permanently deletes an
+    # app, the bare form deletes the currently
+    # selected app, and --force only skips the
+    # confirmation prompt, which is not a
+    # safety boundary for an agent (official
+    # Ably CLI docs). Apps list/create/update
+    # stay allowed.
+    if cmd == "ably" and sub[:2] == ["apps", "delete"]:
         hits.append("infra_destroy")
     if cmd in ("fly", "flyctl") and sub[:2] == ["apps", "destroy"]:
         hits.append("infra_destroy")

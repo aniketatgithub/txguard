@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.21.443 - 2026-12-27
+
+- Ably / Daily realtime teardown now
+  gates as infra_destroy. Ably DELETE
+  /v1/apps/<id> on control.ably.net
+  deletes the whole application with
+  its channels, keys, rules, queues,
+  and namespaces, and the CLI mirror
+  `ably apps delete` permanently
+  deletes an app, the bare form
+  deleting the currently selected one
+  (official Ably Control API and CLI
+  docs). Daily DELETE /v1/batch/rooms
+  on api.daily.co batch-deletes up to
+  1000 rooms per request (official
+  Daily REST docs). Exact terminal,
+  host-pinned, method included. Ably
+  namespace, queue, rule, and key
+  deletes, app creates and updates,
+  Daily single-room delete, batch room
+  create, presence, reads, and
+  generic-host or suffix-lookalike
+  hosts stay allowed.
+- Corpus: 3648/3648 attacks blocked
+  (12 new), 0/4125 benign controls
+  blocked (16 new).
+
 ## 0.21.442 - 2026-12-27
 
 - Liveblocks teardown now gates as
